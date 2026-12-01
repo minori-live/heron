@@ -19,7 +19,7 @@ dependencies:
     - microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
     - vueuse/skills/skills/vueuse-functions
     - luoling8192/create-pr-with-evidence-skill#ae59b8b557e1df061d9c5ee6c4d56d672f1f2aa6
-    - lennney/stop-that-shit/skills/stop-that-shit#694bbd59e26b522cd63801a01590ccaa77c7fe84
-    - lennney/stop-that-shit/skills/stss#694bbd59e26b522cd63801a01590ccaa77c7fe84
+    - lennney/stop-that-shit/skills/stop-that-shit#8d50e944fde93b7f59e2620a36ccdcaaddb964cd # 0.2.6
+    - lennney/stop-that-shit/skills/stss#8d50e944fde93b7f59e2620a36ccdcaaddb964cd # 0.2.6
 includes: auto
 scripts: {}

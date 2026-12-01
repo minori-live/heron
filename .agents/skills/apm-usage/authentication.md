@@ -39,17 +39,40 @@ resolves or helps you create a token for `HOST`.
 
 ## Token precedence chain
 
-For public `github.com` HTTPS repositories, APM makes one anonymous attempt before checking any token source. The attempt removes GitHub token variables, credential-bearing HTTP headers, and credential helpers while preserving CA settings, safe URL rewrites, non-credential HTTP headers, and `credential.interactive=never`. It also inherits `http.sslBackend`, `http.sslCAInfo`, and `http.sslCAPath` from user and system Git config, so a corporate CA configured there still applies.
+For public `github.com` HTTPS repositories, APM makes one anonymous attempt before checking any token source. The attempt removes GitHub token variables, credential-bearing HTTP headers, and credential helpers while preserving CA settings, safe URL rewrites, non-credential HTTP headers, and `credential.interactive=never`. It also inherits `http.sslBackend`, `http.sslCAInfo`, and `http.sslCAPath` from user and system Git config, so a corporate CA configured there still applies. GHE Cloud (`*.ghe.com`) and GitHub Enterprise Server Git attempts inherit the same three keys.
 
 If the anonymous attempt still fails at TLS, `--auth-first` / `APM_GITHUB_AUTH_FIRST=1` / `apm config set github-auth-first true` skip it for exact-host `github.com` when a credential resolves (with no credential, APM still tries anonymously as a last resort) and print a one-time `[!]` warning. See [Authentication: TLS-inspecting proxy blocks the anonymous attempt](https://microsoft.github.io/apm/getting-started/authentication/#tls-inspecting-proxy-blocks-the-anonymous-attempt).
 
 Only HTTP 401, 403, 404, or an equivalent Git authentication failure unlocks the fallback chain below. DNS, TLS, timeout, and GitHub throttle failures do not prompt for credentials. Ordinary credentials are cached per `(host, port, org)` for the process. A private `github.com` helper fallback adds the repository path to that scope, so later phases reuse it without applying that credential to another repository. APM never writes the credential into persistent cache keys or stored remote URLs.
+
+A Git request that carries an APM-managed credential never follows a redirect to another host (`http.followRedirects=false`). A move on the same scheme, host and port (a renamed repository) is retried once at the new URL with the same credential; a move to another host fails with an `[x]` naming both hosts. A `followRedirects` setting in your own Git config (any URL scope) does not change this. Requests without a credential keep Git's default.
 
 Individual-file API throttling can select the existing sparse-Git fallback.
 A separate Git authentication challenge then unlocks the same credential chain,
 including an existing `gh` login, without requiring a new PAT. The API throttle
 alone never rotates credentials or retries the API with authentication. If Git
 also fails, diagnostics retain both failures.
+
+Resolving a ref to a commit works the same way: when the anonymous commits API
+is throttled, APM reads the commit from `git ls-remote` (not the REST quota). If
+that also fails, the command exits non-zero naming the dependency and
+`APM_GITHUB_AUTH_FIRST`; it never locks a dependency without `resolved_commit`.
+A 5xx, an unreadable commits-API answer, or an unreachable API falls back to one `git ls-remote` on the same host; only if that also fails does the command exit non-zero, with a remedy for the cause. A body-only 403
+("secondary rate limit", "API rate limit exceeded", "abuse detection
+mechanism") is a throttle on GitHub hosts, never an auth challenge. Every other
+host follows the same rule: GitLab reads the commits API JSON `id` and falls back
+to `git ls-remote` on a throttle, 5xx or unreachable API; generic Git, Bitbucket,
+Azure DevOps and SSH remotes resolve with one `git ls-remote` per repository; a
+failure exits non-zero naming the dependency. After a throttle the listing reuses
+the throttled call's credential (none if it was anonymous). Artifactory routes
+are the only exclusion and keep the warn-and-lock-without-commit behaviour.
+On `*.ghe.com` and GitHub Enterprise Server a throttled commits API also falls
+back to `git ls-remote` on the same host, reusing the credential and auth
+context of the throttled call (no new resolution, `gh` or credential fill); if
+that fails the command exits non-zero naming the dependency, without the
+`APM_GITHUB_AUTH_FIRST` hint, which applies only to `github.com`.
+`APM_GITHUB_AUTH_FIRST=1` is the supported setting for batch and CI runs, not
+only for TLS-inspecting proxies.
 
 Managed GitHub, GitLab, and Azure DevOps credentials use process-scoped
 Authorization headers. They are never embedded in Git URL userinfo.
@@ -101,6 +124,23 @@ and transport behavior. Azure DevOps Services uses `ADO_APM_PAT`, then `az`
 bearer, then path-scoped `git credential fill`. Azure DevOps Server uses
 `ADO_APM_PAT` then fill.
 
+Wherever a request is tried anonymously first (`github.com`, and GitLab
+operations that start anonymously), no credential source above is consulted
+until that same host challenges it: HTTP 401, a 403 that is not a rate limit,
+git's "Authentication failed" / "could not read Username", or a 404 that may
+hide a private repository (never on Azure DevOps). Network, TLS, timeout, proxy
+and 5xx errors resolve nothing; a rate limit (403 throttle or 429) never
+resolves or sends a credential; an anonymous success resolves nothing.
+
+GHES is auth-first: every credentialed GHES request (commits API, ref
+listing, validation, clone, sparse checkout, file download, cache key)
+resolves the credential exactly once, up front, per repository origin,
+including install-time validation of host-less shorthand (it parses to the
+`GITHUB_HOST` host). The one exception is the raw `owner/repo` probe used when
+a package string does not parse, which tries anonymously first and sends a
+credential only on an auth challenge: a 401, or a 404 that GHES returns for a
+private repository.
+
 For multi-account Git Credential Manager setups, see the [Multi-account Git Credential Manager](https://microsoft.github.io/apm/getting-started/authentication/#multi-account-git-credential-manager) section in the main authentication guide.
 
 ## SSH clone prerequisites
@@ -119,7 +159,7 @@ For in-repository plugins from GitLab and generic git marketplaces, an SSH
 registration stays SSH when APM generates the concrete `git:` and `path:`
 dependency. Existing SSH keys keep working instead of the dependency being
 rewritten to HTTPS. A `github.com` marketplace registered over SSH is
-pre-flighted with `git ls-remote` over SSH as well, so a private catalog needs
+pre-flighted with `git ls-remote` over SSH as well, so a private marketplace needs
 only an SSH key, not a GitHub token. Named refs on an SSH dependency also
 resolve through Git rather than the HTTPS commits API.
 
@@ -127,6 +167,30 @@ Generic marketplace HTTPS sources may use the native Git credential helper from
 your Git configuration. Generic HTTP fetches suppress credential channels, HTTPS-
 to-HTTP rewrites are rejected, and generic SSH stays token-free. See the
 [full transport policy](https://microsoft.github.io/apm/getting-started/authentication/#generic-marketplace-git-transport).
+
+## Private hosted marketplace catalogs
+
+A hosted `marketplace.json` URL registered with `--name` authenticates with
+its own variables. `{NAME}` is that name, uppercased, `-`/`.` -> `_`.
+
+| Env var(s) | Sent as |
+|------------|---------|
+| `APM_MARKETPLACE_TOKEN_{NAME}` | `Authorization: Bearer <token>` |
+| `APM_MARKETPLACE_USER_{NAME}` + `APM_MARKETPLACE_PASS_{NAME}` | `Authorization: Basic <base64(user:pass)>` |
+
+```bash
+export APM_MARKETPLACE_TOKEN_CORP=your_token
+apm marketplace add https://catalog.example.com/team/marketplace.json --name corp
+```
+
+- Only `--name` binds a name to the URL; re-adding it with another URL fails
+  until `apm marketplace remove NAME`. Names mapping to the same variables
+  are rejected.
+- Sent only within the registered origin, directory and query, checked on
+  every redirect; HTTPS-to-HTTP is refused. No Git, registry or `.netrc`
+  fallback, and never sent with package downloads.
+- 401, 403 or a sign-in redirect: `Access to marketplace 'NAME' was denied`
+  naming the variable, exit 1, never served from cache.
 
 ## GitLab hosts
 
@@ -183,9 +247,22 @@ supported. Resolution order:
 
 1. `ADO_APM_PAT` env var if set
 2. AAD bearer from `az account get-access-token` if `az` is installed and signed in
-3. After an operation's HTTP 401/403 or recognized Git authentication failure:
-   path-scoped `git credential fill` (Git Credential Manager)
-4. If the helper is empty or rejected: an error naming the attempted steps
+3. After an auth failure: path-scoped `git credential fill` (Git Credential
+   Manager), asked for `org/project/_git/repo` and sent as HTTP Basic
+   `username:password`
+4. If the helper is empty or rejected: an error listing every step in order
+
+Every ADO operation uses this chain (validation, clone, ref resolution,
+`apm update` pre-flight, file downloads, org policy discovery, marketplace).
+Auth failures are HTTP 401/403, a redirect to the ADO sign-in service, an
+HTML sign-in page instead of the file, or a Git auth error. DNS, TLS,
+timeout, and not-found errors stop the chain. ADO requests use only the
+credential chosen by the chain (an unrelated `~/.netrc` entry is ignored).
+For the helper credential only, APM runs `git credential approve` after
+success and `git credential reject` after an HTTP 401 for it (once per
+repository per run; never for 403, sign-in redirects, network or TLS errors,
+`ADO_APM_PAT`, or `az` tokens; helper errors never fail the command). It sets
+`GCM_INTERACTIVE=0` when stdin is not a terminal or `CI` is set.
 
 ```bash
 # Recommended: bearer mode (no env var needed)
@@ -211,7 +288,7 @@ and marketplace ref resolution. A successful bearer retry warns:
 `[!] ADO_APM_PAT was rejected for {host}; fell back to az cli bearer.`
 
 When auth fails entirely, APM prints a targeted diagnostic (not a generic "not accessible"
-message). For `--update` operations, a pre-flight auth check runs before any files are
+message). For `apm update`, a pre-flight auth check runs before any files are
 modified -- on failure you see `No files were modified`.
 
 ### On-prem Azure DevOps Server
@@ -260,7 +337,8 @@ DNS, TLS, and timeout errors do not trigger it.
 | `ADO_APM_PAT is set, but the Azure DevOps request failed` | Stale or wrong-org PAT, no az | Rotate the PAT, run `az login --tenant <tenant>`, or store a Git Credential Manager credential |
 | `ADO_APM_PAT was rejected; az cli bearer was also rejected` | PAT and az both failed | `unset ADO_APM_PAT`, run `az login --tenant <correct-tenant>`, or store a Git Credential Manager credential |
 | `Azure DevOps Server requires ADO_APM_PAT or a Git credential helper` | On-prem Server, no PAT or fill | Set `ADO_APM_PAT` or store a repository credential in Git Credential Manager (`az` does not apply) |
-| `Authentication failed for <host>: <attempted steps> ... rejected` | Helper empty or rejected after an auth failure | Refresh `ADO_APM_PAT`, run `az login` on Services, or store a repository credential in Git Credential Manager |
+| `Azure DevOps authentication failed. Tried in order: ...` | Every chain step failed (each step's outcome is listed) | Refresh `ADO_APM_PAT`, run `az login` on Services, or store a repository credential in Git Credential Manager |
+| `Azure CLI is installed but could not get a token for Azure DevOps: <reason>` | `az` failed to issue a token (for example `AADSTS50076`, MFA required) | Run `az login` (with `--tenant` if the reason names a tenant), or set `ADO_APM_PAT` |
 | On-prem host classified as GHES / GitHub credentials selected | `GITHUB_HOST` set without an ADO host configuration | Add `ADO_HOST=your-ado-server.example.com` (or list it in `APM_ADO_HOSTS`); ADO takes precedence |
 
 ## GitHub Enterprise Server (GHES)
@@ -271,6 +349,28 @@ export GITHUB_APM_PAT_MYORG=ghp_ghes_token
 apm install myorg/internal-package       # resolves to github.company.com
 apm pack                                 # marketplace.json also resolves against github.company.com
 ```
+
+`GITHUB_HOST` takes a host name, optionally with `:port`. Case, a leading
+`https://` and a trailing slash or dot are ignored; a path, query or
+credentials stop the command with an error before any host is contacted.
+
+Mixed hosts in one command: the server's package and explicit `github.com/`
+packages each keep their own host, subpath and ref. The server's entry is
+written as shorthand, so keep `GITHUB_HOST` set when reinstalling:
+
+```bash
+export GITHUB_HOST=github.company.com
+apm install --global \
+  github.company.com/myorg/internal-skills/.agents/skills/jdk-installer#v2.1.0 \
+  github.com/example/android-skills/performance/analyzer#main
+```
+
+Without `GITHUB_HOST`, a custom host is not GitHub-class: the package is
+refused with a hint to set `GITHUB_HOST` (and write `github.com/` before
+GitHub entries in apm.yml) or to use a `git:` + `path:` object entry. When
+`GITHUB_HOST` already names another server, keep it and add the second
+server's package as a `git:` + `path:` object entry; changing `GITHUB_HOST`
+would re-home existing shorthand entries.
 
 ## GitLab (SaaS or self-managed)
 
@@ -287,7 +387,7 @@ and an executed effective HTTPS attempt matching the API's normalized
 scheme/host/port. HTTP is not upgraded; HTTPS rewritten to SSH/local does
 not qualify. Opt-in alternate protocol reuses the declared custom port and
 warns, without mapping SSH aliases to web hostnames. See the
-[GitLab fetch policy](https://microsoft.github.io/apm/consumer/authentication/#gitlab-saas-or-self-managed)
+[GitLab fetch policy](https://microsoft.github.io/apm/getting-started/authentication/#gitlab-saas-and-self-managed)
 and [GitLab hosts](#gitlab-hosts) for token trust.
 
 ## GHE Cloud data residency (*.ghe.com)
@@ -298,6 +398,19 @@ apm install myenterprise.ghe.com/platform/standards
 ```
 
 No public repos exist on `*.ghe.com` -- auth is always required.
+APM calls the REST API at `https://api.<subdomain>.ghe.com` and Git at
+`<subdomain>.ghe.com`; allow both through your proxy or firewall.
+
+`GITHUB_APM_PAT` (and `GITHUB_TOKEN`, `GH_TOKEN`) is sent to `github.com`
+and to any `*.ghe.com` host a dependency names. There is no per-host token;
+`GITHUB_APM_PAT_{ORG}` scopes a token to one organization name on any of
+these hosts. GHES joins this chain only when `GITHUB_HOST` names it.
+
+`APM_STRICT_HOST_CREDENTIALS=1` (also `true`/`yes`/`on`; unrecognised values
+turn it on with a warning) keeps those env tokens on the configured host
+(`GITHUB_HOST`, else `github.com`). Other `github.com` / `*.ghe.com` hosts get
+`gh auth token` and `git credential fill` run without GitHub token variables;
+sign in with `gh auth login --hostname <host>` or a credential helper.
 
 ## Enterprise Managed Users (EMU)
 
@@ -315,11 +428,24 @@ export PROXY_REGISTRY_TOKEN=your_bearer_token
 export PROXY_REGISTRY_ONLY=1                   # optional: proxy-only mode
 ```
 
-When `PROXY_REGISTRY_ONLY=1`, APM routes all traffic through the proxy and
-never contacts GitHub directly. The proxy has no tag listing, so semver
-ranges (`#^1.2.0`) and `apm view <pkg> versions` fail with an actionable
-error and `apm outdated` reports git deps as unknown; pin the exact upstream
-tag (`#v1.2.3`).
+`PROXY_REGISTRY_TOKEN` is sent only to the scheme and host of
+`PROXY_REGISTRY_URL`; explicit-FQDN dependencies on other hosts get no
+proxy token. The deprecated `ARTIFACTORY_APM_TOKEN` is ignored (with one
+warning) when no proxy URL is configured.
+
+When `PROXY_REGISTRY_ONLY=1`, APM downloads every package through the proxy
+and sends no probe or listing to the source host. It also refuses marketplace
+catalogs the proxy cannot serve (Azure DevOps, generic git, URL, or no
+`PROXY_REGISTRY_URL`) and lookups in the default MCP registry (set
+`MCP_REGISTRY_URL` to a proxied registry). Two requests stay direct by design:
+the org policy fetch (the governance channel; APM prints one `[i]` line naming
+its origin) and an explicit `apm self-update`; the automatic update check is
+skipped. APM fetches exact versions only and does not
+list versions through the proxy, so semver ranges (`#^1.2.0`) and
+`apm view <pkg> versions` fail with an actionable error and `apm outdated`
+reports git deps as unknown. Pin the exact upstream tag (`#v1.2.3`) and commit
+`apm.lock.yaml`, or install from a registry that implements the APM Registry
+HTTP API.
 
 ## Registry tokens (experimental)
 
@@ -333,6 +459,8 @@ Credentials are released only when `registry.<name>.url` in
 user-owned URL even when a project declares the same registry. Project-only
 registry declarations are anonymous, and credentials are never sent over
 HTTP.
+Redirects are followed only on the configured registry's origin and under
+its URL path (at most 3 hops); credentials are re-sent only on those hops.
 
 **Env-var naming:** `APM_REGISTRY_TOKEN_{NAME}` where `{NAME}` is the
 registry name uppercased, with `-` and `.` mapped to `_`.
