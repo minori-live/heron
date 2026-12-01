@@ -70,7 +70,7 @@ serde_json = "1"
 thiserror = "2"
 tokio = { version = "1.53.1", default-features = false, features = ["macros", "rt-multi-thread", "sync", "time"] }
 ts-rs = { version = "12", features = ["serde-compat", "no-serde-warnings"] }
-windows = "0.62.2"
+windows = "0.101.0"
 heron-dsp-core = { path = "crates/dsp-core" }
 heron-dsp-resample = { path = "crates/dsp-resample" }
 heron-rubberband-sys = { path = "crates/rubberband-sys" }
