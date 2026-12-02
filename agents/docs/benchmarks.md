@@ -12,7 +12,11 @@ Run `cargo run --release --locked -p heron-project-document --example studio_imp
 
 On a Windows Ryzen 9 5950X, importing 268,435,445 frames took 37.447 seconds and saving immediately afterward took 0.110 seconds. Fixture generation was outside the timed import. The canonical BWF occupied 2,147,499,944 bytes. The Windows process working set peaked at 24.54 MiB over the complete example. The saved project with all 16 regions occupied 2,148,061,096 bytes and reopening and checking its catalog took 0.104 seconds.
 
-Set `HERON_BENCH_PROJECT` to the generated `multitrack.hrs` and `HERON_BENCH_DEVICE` to a native desktop `audio-device.json` for the intended audio interface. Run `cargo test --locked -p heron-native-desktop multitrack_device_playback -- --ignored --nocapture`. The test deploys the Studio graph, starts playback and prints transport frames, output callbacks, and XRUNs before playback, after one second and after a further 60 seconds.
+Set `HERON_BENCH_PROJECT` to the generated `multitrack.hrs` and `HERON_BENCH_DEVICE` to a native desktop `audio-device.json` for the intended audio interface. Run `cargo test --release --locked -p heron-native-desktop multitrack_device_playback -- --ignored --nocapture`. The test deploys the Studio graph, starts playback and prints transport frames, output callbacks, and XRUNs before playback, after one second and after a further 60 seconds.
+
+The initial debug run with other compilation active reported 46 additional XRUNs across 6,000 output callbacks. WASAPI used 480 frames at 48 kHz with 512 requested. Investigation found that publishing the next decoded window could discard up to 250 ms of audio ahead of the playhead. Refill now retains the unread tail when publishing the next window.
+
+With the corrected refill and the optimized build, the same physical output played 2,880,000 frames over 60 seconds with other compilation active. The callback counter advanced from 109 to 6,109 and the XRUN counter stayed at zero. The selected input was NDI Webcam Audio and the selected output was the K2723UD NVIDIA HDMI audio device. Both measurements used the 16-track fixture above and the same 480-frame WASAPI callback size.
 
 Heron uses Criterion for repeatable microbenchmarks of the native mixer, render
 path, media cache, and recorder. These results describe code performance on one

@@ -77,13 +77,17 @@ pub(crate) fn release_authority(bin: &Path) -> bool {
     {
         return false;
     }
-    !std::env::args_os().skip(1).any(|a| {
-        let a = a.to_string_lossy();
+    let harness = |a: &str| {
         a.starts_with("--inspect")
             || a.starts_with("--remote-debugging")
             || a.starts_with("--test")
             || a.starts_with("--enable-automation")
-    })
+    };
+    !std::env::args_os()
+        .skip(1)
+        .any(|a| harness(&a.to_string_lossy()))
+        && !std::env::var_os("NODE_OPTIONS")
+            .is_some_and(|options| options.to_string_lossy().split_whitespace().any(harness))
 }
 
 impl Diagnostics {

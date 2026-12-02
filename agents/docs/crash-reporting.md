@@ -25,6 +25,9 @@ and tracing, and attaches no project or audio files.
 companion, then crashes two disposable child processes. The localhost ingest
 server checks that revocation produces zero requests and a fresh consented crash
 delivers a native minidump. Only the smoke build exports the test crash hook.
+On Windows this test observed zero requests from the revoked process and one
+Crashpad minidump from the consented process. Production ingestion and
+server-side symbolication remain separate release checks.
 
 `mise run native:stage-symbols` checks debug IDs for the desktop and both probe
 executables against their Windows PDBs, macOS dSYMs or Linux ELF debug data.

@@ -28,8 +28,11 @@ static CHINESE: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
     visit(&mut entries, &english, &chinese);
     for catalog in [
         include_str!("../locales/zh.json"),
+        include_str!("../locales/workspace-zh.json"),
         include_str!("../locales/live-zh.json"),
+        include_str!("../locales/midi-control-zh.json"),
         include_str!("../locales/updates-zh.json"),
+        include_str!("../locales/device-recovery-zh.json"),
     ] {
         let additions: HashMap<String, String> =
             serde_json::from_str(catalog).expect("native Chinese catalog");

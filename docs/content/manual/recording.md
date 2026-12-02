@@ -8,6 +8,12 @@ description: Arm tracks, monitor inputs, and capture audio or MIDI safely.
 Recording requires an active audio engine. Arm one or more audio tracks, instrument
 tracks, or both before pressing Record.
 
+### Record in native Studio
+
+Start the audio device, then select an instrument channel. **MIDI input** chooses the keyboard or controller and **MIDI channel** selects one of its 16 channels. **All inputs** and **All channels** accept any source. Select **Arm MIDI track** on each instrument to include it. Studio remembers these choices in the project.
+
+Place the playhead and select **Record MIDI**. Any armed audio tracks record their selected hardware inputs during the same pass. **Stop** places each MIDI region at the starting musical position. Saving includes its original event journal in the project file. If recording was interrupted, reopen the project and choose **Recover recording** for the group or **Recover take** for one track.
+
 ## Prepare the system
 
 1. Open **Settings → Audio → Devices**.

@@ -5,7 +5,6 @@ use crate::{
 use heron_dsp_runtime::protocol::LiveMixerSendTap;
 use heron_project_storage::{StorageTransaction, Value};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SendSettings {
@@ -36,32 +35,11 @@ pub(super) fn check_connection(
     source: &str,
     target: &str,
 ) -> Result<()> {
-    let sql = "SELECT id,output_id FROM mixer_channel WHERE visible=1 AND output_id IS NOT NULL
-        UNION ALL SELECT source_id,target_id FROM mixer_send WHERE visible=1";
-    let rows = query(tx.connection(), sql, [])?;
-    let mut edges = HashMap::<&str, Vec<&str>>::new();
-    for row in &rows {
-        let [from, to] = row.as_slice() else {
-            return Err(DocumentError::InvalidDocument);
-        };
-        edges
-            .entry(from.to_text().ok_or(DocumentError::InvalidDocument)?)
-            .or_default()
-            .push(to.to_text().ok_or(DocumentError::InvalidDocument)?);
+    if crate::plugin_audio::connections(tx, false, None)?.can_connect(source, target) {
+        Ok(())
+    } else {
+        Err(DocumentError::InvalidCommand)
     }
-    let mut next = vec![target];
-    let mut visited = HashSet::new();
-    while let Some(channel) = next.pop() {
-        if channel == source {
-            return Err(DocumentError::InvalidCommand);
-        }
-        if visited.insert(channel)
-            && let Some(outputs) = edges.get(channel)
-        {
-            next.extend(outputs)
-        }
-    }
-    Ok(())
 }
 
 impl StudioDocument {

@@ -22,24 +22,29 @@ impl HostedPlugin {
                 |processor| {
                     let mut component_stream = MemoryStream::from_slice(component_state);
                     let restore_component = !component_state.is_empty() || !self.has_ara_archive;
-                    if restore_component { require_success("IComponent::setState", unsafe {
-                        // SAFETY: the component is initialized but inactive, and
-                        // the stream remains valid for this synchronous call.
-                        ((*component_table(processor.component())).set_state)(
-                            processor.component().as_ptr(),
-                            component_stream.as_interface(),
-                        )
-                    })?; }
+                    if restore_component {
+                        require_success("IComponent::setState", unsafe {
+                            // SAFETY: the component is initialized but inactive, and
+                            // the stream remains valid for this synchronous call.
+                            ((*component_table(processor.component())).set_state)(
+                                processor.component().as_ptr(),
+                                component_stream.as_interface(),
+                            )
+                        })?;
+                    }
                     if let Some(controller) = &self.controller {
                         component_stream.rewind();
-                        if restore_component && let Err(error) =
-                            controller_sync_result("IEditController::setComponentState", unsafe {
-                                // SAFETY: controller and stream are live on the UI thread.
-                                ((*controller_table(controller)).set_component_state)(
-                                    controller.as_ptr(),
-                                    component_stream.as_interface(),
-                                )
-                            })
+                        if restore_component
+                            && let Err(error) = controller_sync_result(
+                                "IEditController::setComponentState",
+                                unsafe {
+                                    // SAFETY: controller and stream are live on the UI thread.
+                                    ((*controller_table(controller)).set_component_state)(
+                                        controller.as_ptr(),
+                                        component_stream.as_interface(),
+                                    )
+                                },
+                            )
                         {
                             eprintln!("VST3 controller state synchronization rejected: {error}");
                         }
@@ -78,7 +83,8 @@ impl HostedPlugin {
                         stream.as_interface(),
                     )
                 };
-                if self.has_ara_archive && ResultCode::decode(result) == ResultCode::NotImplemented {
+                if self.has_ara_archive && ResultCode::decode(result) == ResultCode::NotImplemented
+                {
                     return Ok(Vec::new());
                 }
                 require_success("IComponent::getState", result)?;

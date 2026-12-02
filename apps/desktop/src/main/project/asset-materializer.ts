@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import type { ProjectGraphSnapshot } from "@heron/contracts"
 import type { AssetContentHash } from "@heron/project-db/protocol"
-import type { AudioMediaLocation, NativeAssetLocation } from "../audio-host/wire/graph"
-export type { NativeAssetLocation } from "../audio-host/wire/graph"
+import type { AudioMediaLocation, NativeAssetLocation } from "../audio-host"
+export type { NativeAssetLocation } from "../audio-host"
 
 interface LargeObjectAssetReader {
   assetContentHashes(ids: string[]): Promise<AssetContentHash[]>

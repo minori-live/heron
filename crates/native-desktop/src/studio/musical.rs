@@ -7,6 +7,7 @@ use nsh_core::{
     prelude::*,
 };
 use std::{io, path::PathBuf, rc::Rc};
+mod markers;
 
 fn select_file(session: Rc<Session>, preview: Signal<Option<(PathBuf, MidiFilePreview)>>) {
     if session.busy.get_untracked() {
@@ -58,6 +59,7 @@ pub fn panel(session: Rc<Session>, state: &Snapshot) -> impl IntoElement {
     let meter = music.time_signature_events[0];
     view()
         .gap_2()
+        .child(markers::panel(session.clone(), music))
         .child(
             view()
                 .flex_row()
@@ -150,7 +152,6 @@ pub fn panel(session: Rc<Session>, state: &Snapshot) -> impl IntoElement {
                                             );
                                             return;
                                         }
-                                        let frame = session.audio.host.telemetry();
                                         let tempo = include_tempo.get_untracked();
                                         let start_tick = if tempo {
                                             0
@@ -158,11 +159,7 @@ pub fn panel(session: Rc<Session>, state: &Snapshot) -> impl IntoElement {
                                             map.as_ref()
                                                 .ok()
                                                 .and_then(|m| {
-                                                    m.frame_to_tick(
-                                                        frame.position_frames,
-                                                        frame.sample_rate,
-                                                    )
-                                                    .ok()
+                                                    super::timeline::musical_playhead(&session, m)
                                                 })
                                                 .unwrap_or(0)
                                         };

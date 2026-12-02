@@ -83,7 +83,80 @@ impl AudioPlacement {
     }
 }
 
+pub(super) fn restore_split(
+    conn: &std::sync::Arc<turso_core::Connection>,
+    right: &Value,
+    saved: &Value,
+    redo: bool,
+) -> Result<()> {
+    let bytes = saved.to_blob().ok_or(DocumentError::InvalidDocument)?;
+    let (left, placement): (String, AudioPlacement) =
+        rmp_serde::from_slice(bytes).map_err(|_| DocumentError::InvalidDocument)?;
+    query(
+        conn,
+        "UPDATE audio_clip_region SET settings=?1 WHERE clip_id=?2",
+        [blob(&placement.bytes()?)?, text(&left)],
+    )?;
+    query(
+        conn,
+        "UPDATE audio_clip SET visible=?1 WHERE id=?2",
+        [Value::from_i64(i64::from(redo)), right.clone()],
+    )?;
+    Ok(())
+}
+
 impl StudioDocument {
+    pub fn split_audio_region(
+        &mut self,
+        id: &str,
+        frame: i64,
+        expected: i64,
+        op: &str,
+    ) -> Result<i64> {
+        self.mixer_edit(
+            "split-region",
+            &[id.as_bytes(), &frame.to_le_bytes()],
+            expected,
+            op,
+            |tx, revision| {
+                let conn = tx.connection();
+                let rows = query(conn, &format!("{SELECT_REGION} AND c.id=?1"), [text(id)])?;
+                let (clip, _) = decode(rows.first().ok_or(DocumentError::InvalidCommand)?)?;
+                let rate = query(conn, "SELECT sample_rate FROM asset WHERE id=?1", [text(&clip.asset_id)])?;
+                let rate = rate.first().and_then(|row| row.first()).and_then(Value::as_int)
+                    .and_then(|n| u64::try_from(n).ok()).ok_or(DocumentError::InvalidDocument)?;
+                let previous = &clip.placement;
+                let distance = frame.checked_sub(previous.start_frame)
+                    .and_then(|v| u64::try_from(v).ok()).ok_or(DocumentError::InvalidCommand)?;
+                let length = u64::try_from(u128::from(distance) * u128::from(rate) / 48_000)
+                    .map_err(|_| DocumentError::InvalidCommand)?;
+                if length == 0 || length >= previous.length {
+                    return Err(DocumentError::InvalidCommand);
+                }
+                let mut left = previous.clone();
+                left.length = length;
+                left.fade_in = left.fade_in.min(length);
+                left.fade_out = 0;
+                let mut right = previous.clone();
+                right.start_frame = frame;
+                right.source_offset += length;
+                right.length -= length;
+                right.fade_in = 0;
+                right.fade_out = right.fade_out.min(right.length);
+                query(conn, "INSERT INTO audio_clip(id,asset_id,channel_id,start_frame) VALUES (?1,?2,?3,?4)",
+                    [text(op), text(&clip.asset_id), text(&right.channel_id), Value::from_i64(frame)])?;
+                for (key, placement) in [(id, &left), (op, &right)] {
+                    query(conn, "INSERT OR REPLACE INTO audio_clip_region(settings,clip_id) VALUES (?1,?2)",
+                        [blob(&placement.bytes()?)?, text(key)])?;
+                }
+                let entry = |placement: &AudioPlacement| {
+                    let bytes = rmp_serde::to_vec(&(id, placement)).map_err(|_| DocumentError::InvalidCommand)?;
+                    blob(&bytes)
+                };
+                record_values(conn, revision, "audio-split", op, entry(previous)?, entry(&left)?)
+            },
+        )
+    }
     pub fn clips(&self) -> Result<Vec<AudioClip>> {
         let tx = self.working.db().read_transaction()?;
         let mut clips = query(tx.connection(), SELECT_REGION, [])?

@@ -693,7 +693,7 @@ fn streaming_clip_prefetches_and_restarts_after_a_seek_generation() {
             channels: 2,
         },
         48_000,
-        4_800,
+        144_000,
     )
     .unwrap();
     let (mut stream, frames) = spawn_streaming_clip(
@@ -702,8 +702,23 @@ fn streaming_clip_prefetches_and_restarts_after_a_seek_generation() {
         0,
     )
     .unwrap();
-    assert_eq!(frames, 4_800);
+    assert_eq!(frames, 144_000);
     assert!(stream.sample_at(0).is_some());
+
+    // At the refill watermark playback still needs the last half second from
+    // the active window. Once the worker swaps, the next frame must be ready.
+    let cursor = 72_000;
+    let previous = stream.control.active_window.load(Ordering::Acquire);
+    assert!(stream.poll_sample_at(cursor).is_some());
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while stream.control.active_window.load(Ordering::Acquire) == previous {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "prefetch never published"
+        );
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(stream.sample_at(cursor + 1).is_some());
 
     let mut refilled = false;
     for frame in 1_234..1_334 {

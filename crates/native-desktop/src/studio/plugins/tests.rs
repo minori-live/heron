@@ -5,6 +5,8 @@ use heron_project_document::{OpenMode, midi::MidiNoteChange, studio_plugins::Plu
 use std::time::Duration;
 
 mod ara;
+mod missing;
+mod routing;
 
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires the pinned Heron VST3 bundle installed in target/bundles"]
@@ -72,6 +74,7 @@ async fn portable_rack_restores_native_state_and_bounces_midi_with_isolated_proc
             locator: entry.portable_locator(),
             builtin: Some(builtin_id),
             ara_factory_class_id: None,
+            audio: Default::default(),
         };
         state = doc
             .edit(Edit::Plugin(PluginEdit::Add(slot)), &state, id.into())
@@ -130,6 +133,8 @@ async fn portable_rack_restores_native_state_and_bounces_midi_with_isolated_proc
                 .state_id
                 > 0
         );
+        let missing = missing::add_unavailable_gain(&doc, &mut state, fixture.path()).await;
+        routing::studio_slots(&doc, &mut state).await;
         let copy = fixture.path().join("portable.hrs");
         doc.edit(Edit::SaveCopy(copy.clone()), &state, "save-copy".into())
             .await
@@ -139,12 +144,21 @@ async fn portable_rack_restores_native_state_and_bounces_midi_with_isolated_proc
             .unwrap();
         assert!(plugin_instance::state(&audio, &gain).await.is_err());
         doc.close(true).await.unwrap();
-        let (reopened, state) = Document::open(copy, recovery, Some(OpenMode::Ask))
+        let saved = std::fs::read(&copy).unwrap();
+        let (reopened, mut state) = Document::open(copy.clone(), recovery, Some(OpenMode::Ask))
             .await
             .unwrap();
-        rack.deploy(&audio, &reopened, &state, "reopen".into())
+        assert!(missing_sources(&state.plugins).contains_key("missing-gain"));
+        let unavailable = rack
+            .deploy(&audio, &reopened, &state, "reopen".into())
             .await
             .unwrap();
+        assert_eq!(unavailable.keys().collect::<Vec<_>>(), ["missing-gain"]);
+        routing::assert_graph(&audio).await;
+        missing
+            .verify_bypass_and_restore(&rack, &audio, &reopened, &mut state)
+            .await;
+        assert_eq!(std::fs::read(&copy).unwrap(), saved);
         let gain = rack.active.borrow()["gain"].handle.clone();
         let ControlResult::PluginParameters { parameters } = audio
             .request(ControlCommand::PluginParameters {

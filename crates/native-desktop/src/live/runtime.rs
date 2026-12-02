@@ -241,13 +241,13 @@ pub(super) async fn deploy(
             channel_id: p.channel.clone(),
             role: role.into(),
             slot_order: p.slot,
-            audio_mode: Default::default(),
-            duplicate_mono_output: false,
+            audio_mode: p.audio.mode,
+            duplicate_mono_output: p.audio.duplicate_mono_output,
             enabled: rig
                 .scalar(&Field::PluginEnabled { id: p.id.clone() })
                 .map_err(|e| e.to_string())?
                 != 0.0,
-            aux_input_buses: vec![],
+            aux_input_buses: p.audio.buses.clone(),
             latency_samples,
             tail_samples,
         });
@@ -279,7 +279,19 @@ pub(super) async fn load_slot(
     } else {
         p.locator.clone()
     };
-    crate::plugin_instance::load(audio, instance, locator, p.instrument, state, rate, None).await
+    crate::plugin_instance::load(
+        audio,
+        instance,
+        crate::plugin_instance::Load {
+            locator,
+            instrument: p.instrument,
+            state,
+            rate,
+            ara_factory_class_id: None,
+            routing: &p.audio,
+        },
+    )
+    .await
 }
 
 async fn set_parameter(

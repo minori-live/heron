@@ -13,6 +13,7 @@ pub struct ResolvedPlugin {
     pub slot: u32,
     pub locator: PluginLocator,
     pub instrument: bool,
+    pub audio: crate::plugin_audio::PluginAudio,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -68,7 +69,7 @@ impl LiveDocument {
         let mut plugins = Vec::new();
         for row in query(
             tx.connection(),
-            "SELECT id,channel,slot,locator,role FROM live_plugin ORDER BY channel,slot",
+            "SELECT p.id,p.channel,p.slot,p.locator,p.role,a.routing FROM live_plugin p LEFT JOIN plugin_audio a ON a.slot_id=p.id ORDER BY p.channel,p.slot",
             [],
         )? {
             let id = row[0]
@@ -78,6 +79,7 @@ impl LiveDocument {
             add(Field::PluginEnabled { id: id.clone() })?;
             add(Field::PluginState { id: id.clone() })?;
             plugins.push(ResolvedPlugin {
+                audio: crate::plugin_audio::PluginAudio::decode(row[5].to_blob())?,
                 instrument: match row[4].to_text() {
                     Some("instrument") => true,
                     Some("effect") => false,

@@ -43,7 +43,7 @@ async fn rendered_track_reopens_from_one_file_and_edits_restore_the_source() {
             .await
             .unwrap();
         let graph = arrangement::graph(&state, 48_000).unwrap();
-        let (first, last) = source_range(&graph).unwrap();
+        let (first, last) = source_range(&graph, "audio-1").unwrap();
         assert_eq!((first, last), (200, 712));
         let rendered = temp.path().join("Freeze.wav");
         let mode = TrackFreezeMode::PreFader;

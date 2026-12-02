@@ -9,9 +9,37 @@ output routing and Sends share a cycle check. Send destination, tap, gain,
 bypass and removal participate in document history. The Studio timeline and
 Mixer commit those edits through the same document worker as Save and Bounce.
 
-Studio stores the hardware input and monitor switch for each audio track. Capture
-arms the selected track on its dedicated engine graph. The capture graph sends
-the selected mono channel or stereo pair to the recorder before monitoring.
+Splitting a region creates a second placement of the same asset and trims the
+first in one undo step. Musical-time edits store tempo and meter maps by tick.
+The key signature lane has a separate undoable map. The first marker in each
+map stays at tick zero. Reading a Studio catalog from earlier native previews
+upgrades its private working copy. The published file changes on Save.
+
+Studio stores the input, monitoring and record-enable settings for each audio
+track. An input selects a hardware channel or pair, or a logical application
+identity resolved at graph activation. With no armed tracks, Record uses the
+selected track. Otherwise all armed audio and instrument tracks share the same
+transport start position. Each audio track contributes one or two channels to
+one interleaved recorder stream in mixer order, before monitoring.
+
+The working directory holds that stream and a journal for each track with its
+channel slice, BWF origin and timeline position. Stop splits complete frames
+into per-track BWF files in bounded blocks, embeds the results and places each
+region at the shared start. Following interruption, each take can be recovered
+or discarded independently. The source stream stays available until Save or
+Discard retires the final journal. The saved project contains the embedded
+assets and their regions.
+
+The native Studio audio test sends a constant stereo reference through the
+mock duplex device, records its left and right inputs on separate mono tracks
+and checks the recovered levels against +0.25 and −0.50. The document recovery
+test interrupts an interleaved write, recovers one track, reopens and recovers
+the other. On Windows, `cargo test -p heron-native-desktop
+windows_process_loopback_records_two_regions -- --ignored` starts an owned
+silent WASAPI session. It verifies the selected PID, two recording starts and
+stops, stereo region placement and portable reopen. It uses the mock device
+for Studio output. macOS uses a Core Audio process tap under the same project
+contract. The Windows run does not exercise macOS recording permission.
 
 Track freeze renders either the source or the pre-fader signal using separate
 offline plug-in instances. One document transaction publishes the render extent,

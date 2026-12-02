@@ -8,6 +8,9 @@ use std::fs::{self, File};
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
+mod group;
+pub use group::CaptureSlice;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Take {
     pub id: String,
@@ -15,12 +18,15 @@ pub struct Take {
     pub start_frame: i64,
     pub sample_rate: u32,
     pub channels: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capture: Option<CaptureSlice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingTake {
     pub take: Take,
     pub path: PathBuf,
+    pub capture_path: PathBuf,
     pub placed: bool,
 }
 
@@ -42,7 +48,7 @@ impl PendingTake {
         let now: chrono::DateTime<chrono::Utc> = std::time::SystemTime::now().into();
         Ok(heron_dsp_runtime::protocol::RecordingStartConfig {
             path: self
-                .path
+                .capture_path
                 .to_str()
                 .ok_or(DocumentError::InvalidCommand)?
                 .to_owned(),
@@ -52,7 +58,12 @@ impl PendingTake {
             origination_time: now.format("%H:%M:%S").to_string(),
             time_reference,
             sample_rate: self.take.sample_rate,
-            channels: self.take.channels.into(),
+            channels: self
+                .take
+                .capture
+                .as_ref()
+                .map_or(self.take.channels, |c| c.total)
+                .into(),
         })
     }
 }
@@ -146,6 +157,7 @@ impl StudioDocument {
             start_frame,
             sample_rate,
             channels,
+            capture: None,
         };
         fs::create_dir_all(&self.takes_path)?;
         let dir = journal_path(&self.takes_path, &id)?;
@@ -174,8 +186,13 @@ impl StudioDocument {
         let placed = self
             .operation_revision(&format!("take-place-{id}"))?
             .is_some();
+        let capture_path = match &take.capture {
+            Some(slice) => slice.path(&self.takes_path, take.channels)?,
+            None => dir.join("audio.bwf"),
+        };
         Ok(PendingTake {
             take,
+            capture_path,
             path: dir.join("audio.bwf"),
             placed,
         })
@@ -220,9 +237,12 @@ impl StudioDocument {
         if journal.placed {
             return Ok(());
         }
+        if journal.take.capture.is_some() && !journal.path.try_exists()? {
+            group::separate(std::slice::from_ref(&journal), repair)?;
+        }
         let mut original = File::open(&journal.path)?;
         let mut repaired;
-        let file = if repair {
+        let file = if repair && journal.take.capture.is_none() {
             // Recover a copy. Keep the only capture byte-for-byte until saved.
             repaired = tempfile::NamedTempFile::new_in(&self.takes_path)?;
             io::copy(&mut original, repaired.as_file_mut())?;
@@ -276,7 +296,12 @@ impl StudioDocument {
     }
 
     pub fn discard_take(&self, id: &str) -> Result<()> {
-        retire(&self.takes_path, id)
+        let group = self.read_take(id).ok().and_then(|take| take.take.capture);
+        retire(&self.takes_path, id)?;
+        if let Some(group) = group {
+            group.retire_if_unused(&self.takes_path)?;
+        }
+        Ok(())
     }
 
     pub(super) fn clean_saved_takes(&self) -> Result<()> {

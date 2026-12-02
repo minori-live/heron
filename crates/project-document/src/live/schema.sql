@@ -12,6 +12,7 @@ CREATE TABLE live_plugin (
     role TEXT NOT NULL, UNIQUE(channel,role,slot)
 );
 CREATE TABLE live_channel(id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, output TEXT);
+CREATE TABLE plugin_audio(slot_id TEXT PRIMARY KEY, routing BLOB NOT NULL);
 CREATE TABLE live_send(id TEXT PRIMARY KEY, source TEXT NOT NULL, destination TEXT NOT NULL, tap TEXT NOT NULL);
 CREATE TABLE live_hardware_input(channel TEXT PRIMARY KEY, inputs BLOB NOT NULL);
 CREATE TABLE live_midi_route(channel TEXT PRIMARY KEY, route BLOB NOT NULL);
@@ -32,5 +33,5 @@ CREATE TABLE live_history (
     undone INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE live_history_state (revision INTEGER NOT NULL, oid INTEGER NOT NULL, PRIMARY KEY(revision,oid));
-INSERT INTO live_document VALUES(1,1,randomblob(16),0);
+INSERT INTO live_document VALUES(1,2,randomblob(16),0);
 INSERT INTO live_layer VALUES ('project',NULL,'Project','project');

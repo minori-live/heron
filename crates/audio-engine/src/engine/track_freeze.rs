@@ -69,28 +69,28 @@ fn isolate_track(
             "freeze track channel was not found".to_owned(),
         ));
     }
-    let routed_output = graph
+    // A private output isolates the render while the sidechain sources keep
+    // their own faders, routing and post-pan signal in the graph.
+    let mut output = graph
         .channels
         .iter()
-        .find(|channel| channel.id == channel_id)
-        .and_then(|channel| channel.output_channel_id.clone())
-        .filter(|output_id| {
-            graph
-                .channels
-                .iter()
-                .any(|channel| channel.id == *output_id && channel.kind == "output")
-        });
-    let output_id = routed_output
-        .or_else(|| {
-            graph
-                .channels
-                .iter()
-                .find(|channel| channel.kind == "output")
-                .map(|channel| channel.id.clone())
-        })
+        .find(|c| c.kind == "output")
+        .cloned()
         .ok_or_else(|| {
-            EngineError::InvalidConfiguration("freeze requires an Output channel".to_owned())
+            EngineError::InvalidConfiguration("freeze requires an Output channel".into())
         })?;
+    let mut output_id = "freeze-output".to_owned();
+    while graph.channels.iter().any(|c| c.id == output_id) {
+        output_id.push('-');
+    }
+    output.id = output_id.clone();
+    output.system_role = None;
+    output.output_channel_id = None;
+    output.output_bus = None;
+    output.output_format = None;
+    output.input_source = None;
+    output.input_channels.clear();
+    graph.channels.push(output);
     graph.latency_policy = heron_dsp_runtime::protocol::LiveLatencyPolicy::Normal;
     graph
         .sends
@@ -128,8 +128,11 @@ fn isolate_track(
             } else {
                 channel.hardware_output_channels.clear();
             }
-        } else {
+        } else if channel.kind == "output" {
+            // The mixer requires every output strip to retain a hardware pair.
+            // Only the private freeze output may contribute to the file.
             channel.muted = true;
+        } else {
             channel.hardware_output_channels.clear();
         }
     }
@@ -491,6 +494,66 @@ mod tests {
             "delay must not be compensated twice"
         );
         std::fs::remove_file(path).expect("remove freeze file");
+    }
+
+    #[test]
+    fn freeze_prints_sidechain_processing_without_mixing_the_key_into_the_file() {
+        struct Listen;
+        impl AudioPluginProcessor for Listen {
+            fn clone_box(&self) -> Box<dyn AudioPluginProcessor> {
+                Box::new(Self)
+            }
+            fn process_block(
+                &mut self,
+                frames: &mut [[f32; 2]],
+                sidechains: &dyn SidechainSource,
+                _: &ProcessContext,
+            ) -> ProcessOutcome {
+                let key = sidechains
+                    .frames(heron_audio_plugin::AudioPortToken::new(1))
+                    .expect("key bus");
+                for (frame, key) in frames.iter_mut().zip(key) {
+                    *frame = [key[0] * 0.25, key[1] * 0.25];
+                }
+                ProcessOutcome::Processed
+            }
+        }
+        let path =
+            std::env::temp_dir().join(format!("heron-freeze-key-{}.wav", std::process::id()));
+        let mut req = request(TrackFreezeMode::PreFader, path.clone());
+        let mut key = channel("key", "instrument");
+        key.gain_db = 0.;
+        key.pan = 0.;
+        req.graph.channels.push(key);
+        let mut generator = plugin("gen", "instrument", 0, 0);
+        generator.channel_id = "key".into();
+        req.graph.plugins.push(generator);
+        let listen = req
+            .graph
+            .plugins
+            .iter_mut()
+            .find(|p| p.instance_id == "insert")
+            .unwrap();
+        listen.latency_samples = 0;
+        listen
+            .aux_input_buses
+            .push(heron_dsp_runtime::protocol::LivePluginAuxInputBus {
+                input_port_key: "vst3:audio:input:1".into(),
+                channels: 2,
+                name: "Key".into(),
+                source_channel_id: Some("key".into()),
+            });
+        req.plugin_slots.insert(
+            "gen".into(),
+            AudioPluginProcessorHandle::new(ImpulseProcessor { frame: 67 }),
+        );
+        req.plugin_slots
+            .insert("insert".into(), AudioPluginProcessorHandle::new(Listen));
+        render_track_freeze(req, &AtomicBool::new(false), |_| {}).unwrap();
+        let left = read_left(&path);
+        assert!((left[67] - 0.25).abs() < 1e-4, "{}", left[67]);
+        assert!(left[255].abs() < 1e-4);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

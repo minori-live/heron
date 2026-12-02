@@ -1,5 +1,6 @@
 mod bounce;
 mod freeze;
+pub(crate) mod midi_control;
 mod midi_record;
 mod mixer;
 mod musical;
@@ -8,12 +9,14 @@ mod plugins;
 mod record;
 mod sends;
 mod timeline;
+mod workspace;
 use std::{
     cell::{Cell, RefCell},
     path::PathBuf,
     rc::Rc,
     sync::Arc,
 };
+pub(crate) use workspace::{Tab, navigation, panel};
 
 use heron_dsp_runtime::protocol::{ControlCommand, ControlResult};
 use heron_project_document::OpenMode;
@@ -33,15 +36,21 @@ type AssetWaveform = (String, Vec<(f32, f32)>);
 pub struct Session {
     pub(super) tasks: crate::tasks::WindowTasks,
     pub(super) meters: Signal<Vec<heron_audio_host::runtime::embedded::EmbeddedMeter>>,
+    pub(crate) recovered_device: Signal<Option<heron_dsp_runtime::protocol::AudioEngineConfig>>,
     audio: Arc<AudioSession>,
     rack: plugins::Rack,
+    unavailable_plugins: Signal<std::collections::BTreeMap<String, String>>,
     editor: Rc<crate::editor::Editor>,
     deployed: Cell<bool>,
+    pending_seek: Cell<Option<i64>>,
     selected: Signal<String>,
+    selected_region: Signal<String>,
     waveform: Signal<Option<AssetWaveform>>,
+    bouncing: Signal<bool>,
+    cancel_bounce: Signal<bool>,
     wave_cancel: RefCell<Option<Arc<std::sync::atomic::AtomicBool>>>,
-    capture: Signal<Option<String>>,
-    midi_capture: Signal<Option<String>>,
+    capture: Signal<Option<record::Capture>>,
+    midi_capture: Signal<Vec<String>>,
     importing: Signal<bool>,
     import_control: RefCell<Option<Arc<heron_project_document::audio_import::ImportControl>>>,
     stopping_capture: Cell<bool>,
@@ -64,6 +73,20 @@ impl Session {
     pub fn has_document(&self) -> bool {
         self.document.borrow().is_some()
     }
+    pub(crate) fn project_path(&self) -> Option<PathBuf> {
+        self.state
+            .with_untracked(|state| state.as_ref().map(|s| s.path.clone()))
+    }
+    pub(crate) fn capture_finalizing(&self) -> bool {
+        self.stopping_capture.get()
+    }
+    pub(crate) async fn restore_device_graph(&self) -> Result<(), String> {
+        let document = self.document.borrow().clone();
+        if let (Some(doc), Some(snapshot)) = (document, self.state.get_untracked()) {
+            self.deploy(&doc, &snapshot).await?;
+        }
+        Ok(())
+    }
     async fn capture_plugins(
         &self,
         doc: &Document,
@@ -78,7 +101,7 @@ impl Session {
     }
 
     pub async fn dirty(&self) -> Result<bool, String> {
-        self.finish_midi_capture().await?;
+        self.finish_capture().await?;
         if self.busy.get_untracked() {
             return Err("Wait for the current document operation".into());
         }
@@ -100,24 +123,42 @@ impl Session {
         {
             self.editor.release().await?;
         }
-        self.rack
+        let mut unavailable = self
+            .rack
             .deploy(&self.audio, doc, state, self.next_operation())
             .await?;
+        // Disabled and frozen slots are absent from the playback graph.
+        // Keep their diagnostic until the processor can actually be loaded.
+        self.unavailable_plugins.with_untracked(|previous| {
+            for (id, reason) in previous {
+                if state.plugins.iter().any(|p| &p.slot.id == id)
+                    && self.rack.active_handle(id).is_none()
+                {
+                    unavailable
+                        .entry(id.clone())
+                        .or_insert_with(|| reason.clone());
+                }
+            }
+        });
+        self.unavailable_plugins.set(unavailable);
         self.deployed.set(true);
         Ok(())
     }
 
-    pub fn open_initial(self: &Rc<Self>, path: PathBuf) {
+    pub(crate) fn current_path(&self) -> Option<PathBuf> {
+        self.state.with(|s| s.as_ref().map(|s| s.path.clone()))
+    }
+    pub fn open_initial(self: &Rc<Self>, path: PathBuf, create: bool) {
         self.busy.set(true);
         let session = self.clone();
         self.tasks.spawn(async move {
-            session.load(path, Some(OpenMode::Ask)).await;
+            session.load(path, (!create).then_some(OpenMode::Ask)).await;
             session.busy.set(false);
         });
     }
 
     pub async fn release(&self, choice: crate::app::CloseChoice) -> Result<(), String> {
-        self.finish_midi_capture().await?;
+        self.finish_capture().await?;
         if self.busy.get_untracked() {
             return Err("Wait for the current document operation".into());
         }
@@ -148,6 +189,7 @@ impl Session {
             self.clear_waveform();
             self.recover.set(None);
             self.deployed.set(false);
+            self.pending_seek.set(None);
             self.selected.set("audio-1".into());
             Ok(())
         }
@@ -164,7 +206,9 @@ impl Session {
         Rc::new(Self {
             tasks: crate::tasks::WindowTasks::here(),
             meters: signal(Vec::new()),
+            recovered_device: signal(None),
             rack: plugins::Rack::default(),
+            unavailable_plugins: signal(Default::default()),
             editor,
             document: RefCell::default(),
             epoch: audio.host.session_epoch(),
@@ -177,11 +221,15 @@ impl Session {
             status,
             recover: signal(None),
             selected: signal("audio-1".into()),
+            selected_region: signal(String::new()),
             deployed: Cell::new(false),
+            pending_seek: Cell::new(None),
             waveform: signal(None),
+            bouncing: signal(false),
+            cancel_bounce: signal(false),
             wave_cancel: RefCell::default(),
             capture: signal(None),
-            midi_capture: signal(None),
+            midi_capture: signal(Vec::new()),
             stopping_capture: Cell::new(false),
         })
     }
@@ -190,6 +238,126 @@ impl Session {
         let index = self.operation.get();
         self.operation.set(index + 1);
         format!("native-{}-{index}", self.epoch)
+    }
+    pub(crate) fn perform_command(self: &Rc<Self>, id: &str) {
+        match id {
+            "edit.split-at-playhead" => {
+                let id = self.selected_region.get_untracked();
+                if let Some(frame) = timeline::playhead(self)
+                    && !id.is_empty()
+                {
+                    self.edit(Edit::SplitRegion(id, frame));
+                } else {
+                    self.status.set(crate::i18n::message(
+                        "Select an audio region and place the playhead inside it",
+                    ));
+                }
+            }
+            "transport.toggle-playback" if self.audio.host.telemetry().transport_state == 0 => {
+                self.play()
+            }
+            "transport.toggle-playback" => self.stop_transport(),
+            "recording.toggle" if self.capture.get_untracked().is_some() => self.stop_armed(),
+            "recording.toggle" => self.start_armed(),
+            "transport.toggle-loop" | "transport.go-to-start" => {
+                if self.busy.get_untracked() {
+                    return;
+                }
+                let s = self.clone();
+                let cycle = id == "transport.toggle-loop";
+                self.tasks.spawn(async move {
+                    use heron_dsp_runtime::protocol::{ControlResult, TransportControl};
+                    let result = async {
+                        if cycle {
+                            let ControlResult::TransportSnapshot { transport } =
+                                s.audio.request(ControlCommand::TransportSnapshot).await?
+                            else {
+                                return Err("Missing transport state".to_owned());
+                            };
+                            let cmd = TransportControl {
+                                kind: "set-loop".into(),
+                                position_frames: None,
+                                loop_enabled: Some(!transport.loop_enabled),
+                                loop_start_tick: Some(
+                                    transport.loop_start_tick.unwrap_or_default(),
+                                ),
+                                loop_end_tick: Some(
+                                    transport.loop_end_tick.filter(|n| *n > 0).unwrap_or(3840),
+                                ),
+                            };
+                            s.audio
+                                .request(ControlCommand::Transport { command: cmd })
+                                .await?;
+                        } else {
+                            s.seek_to(0).await?;
+                        }
+                        Ok(())
+                    }
+                    .await;
+                    if let Err(e) = result {
+                        s.status.set(e);
+                    }
+                });
+            }
+            _ => {}
+        }
+    }
+
+    async fn seek_to(&self, project_frame: i64) -> Result<(), String> {
+        self.pending_seek.set(Some(project_frame));
+        self.apply_pending_seek().await
+    }
+
+    async fn apply_pending_seek(&self) -> Result<(), String> {
+        let Some(project_frame) = self.pending_seek.get() else {
+            return Ok(());
+        };
+        let clock = self.audio.host.telemetry();
+        if clock.sample_rate == 0 {
+            return Ok(());
+        }
+        let frame = i64::try_from(
+            i128::from(project_frame) * i128::from(clock.sample_rate)
+                / i128::from(arrangement::PROJECT_SAMPLE_RATE),
+        )
+        .map_err(|_| "Invalid recording position")?;
+        if !self.deployed.get() || clock.graph_revision == 0 {
+            let doc = self
+                .document
+                .borrow()
+                .clone()
+                .ok_or("Open a Studio document")?;
+            let state = self.state.get_untracked().ok_or("Open a Studio document")?;
+            self.deploy(&doc, &state).await?;
+        }
+        self.audio.position_transport("seek", Some(frame)).await?;
+        // Transport commands are queued. A stopped mixer parks exactly on the
+        // requested frame. During playback it advances beyond it each callback.
+        let first = self.audio.host.telemetry().callback_generation;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            let ControlResult::TransportSnapshot { transport } = self
+                .audio
+                .request(ControlCommand::TransportSnapshot)
+                .await?
+            else {
+                return Err("Could not read the transport position".into());
+            };
+            if self.pending_seek.get() != Some(project_frame) {
+                return Ok(());
+            }
+            if transport.position_frames == frame
+                || (transport.state != "stopped"
+                    && self.audio.host.telemetry().callback_generation >= first.saturating_add(2))
+            {
+                self.pending_seek.set(None);
+                return Ok(());
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err("The audio device did not apply the seek".into());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
     }
 
     pub fn play(self: &Rc<Self>) {
@@ -207,6 +375,7 @@ impl Session {
                         .clone()
                         .ok_or("Open a Studio document")?;
                     session.deploy(&doc, &state).await?;
+                    session.apply_pending_seek().await?;
                 }
                 session.audio.transport("play").await
             }
@@ -292,49 +461,6 @@ impl Session {
             session.wave_cancel.take();
         });
     }
-    fn pick(self: &Rc<Self>, create: bool) {
-        if self.busy.get_untracked() || self.recover.get_untracked().is_some() {
-            return;
-        }
-        if self.state.get_untracked().is_some_and(|s| s.dirty) {
-            self.status.set(crate::i18n::message(
-                "Save the open project before switching projects",
-            ));
-            return;
-        }
-        let session = self.clone();
-        self.busy.set(true);
-        self.tasks.spawn(async move {
-            let filter = FileFilter::new("Heron Studio", ["hrs", "heron"]);
-            let result = if create {
-                pick_save_path(
-                    SaveDialog::new()
-                        .title(crate::i18n::message("New Studio project"))
-                        .file_name("Untitled.hrs")
-                        .filter(filter),
-                )
-                .await
-            } else {
-                pick_paths(
-                    OpenDialog::files()
-                        .title(crate::i18n::message("Open Studio project"))
-                        .filter(filter),
-                )
-                .await
-                .map(|paths| paths.and_then(|v| v.into_iter().next()))
-            };
-            match result {
-                Ok(Some(path)) => {
-                    session
-                        .load(path, if create { None } else { Some(OpenMode::Ask) })
-                        .await
-                }
-                Ok(None) => {}
-                Err(error) => session.status.set(error),
-            }
-            session.busy.set(false);
-        });
-    }
 
     async fn load(&self, path: PathBuf, mode: Option<OpenMode>) {
         let Some(dir) = data_dir() else {
@@ -392,12 +518,24 @@ impl Session {
                     return;
                 }
                 self.deployed.set(false);
+                self.pending_seek.set(None);
                 self.selected.set("audio-1".into());
+                self.selected_region.set(String::new());
                 self.clear_waveform();
                 self.document.replace(Some(document));
+                let slots = state.plugins.clone();
+                match blocking(move || plugins::missing_sources(&slots)).await {
+                    Ok(unavailable) => {
+                        self.unavailable_plugins.set(unavailable);
+                        self.status.set(String::new());
+                    }
+                    Err(error) => {
+                        self.unavailable_plugins.set(Default::default());
+                        self.status.set(error.to_string());
+                    }
+                }
                 self.state.set(Some(state));
                 self.recover.set(None);
-                self.status.set(String::new());
             }
             Err(OpenError::Recovery) => {
                 self.recover.set(Some(path));
@@ -421,7 +559,7 @@ impl Session {
         });
     }
 
-    fn edit(self: &Rc<Self>, command: Edit) {
+    pub(crate) fn edit(self: &Rc<Self>, command: Edit) {
         if self.busy.get_untracked() {
             return;
         }
@@ -446,6 +584,9 @@ impl Session {
                         | Edit::SaveCopy(_)
                         | Edit::Undo
                         | Edit::Redo
+                        | Edit::Plugin(
+                            heron_project_document::studio_plugins::PluginEdit::Audio { .. }
+                        )
                         | Edit::Plugin(heron_project_document::studio_plugins::PluginEdit::Remove(
                             _
                         ))
@@ -481,205 +622,4 @@ impl Session {
             session.busy.set(false);
         });
     }
-}
-
-pub fn panel(session: Rc<Session>) -> impl IntoElement {
-    let file = session.clone();
-    let save = session.clone();
-    let undo = session.clone();
-    let redo = session.clone();
-    let toggle = session.clone();
-    let transport = nsh_core::element::desktop::MenuItem::new("Play / Stop")
-        .shortcut("space")
-        .shortcut_when(nsh_core::keymap::When::NotEditing)
-        .on_select(move || {
-            if toggle.audio.host.telemetry().transport_state == 0 {
-                toggle.play();
-            } else {
-                toggle.stop_transport();
-            }
-        });
-    crate::app::document_menu(
-        move || file.pick(false),
-        move || save.edit(Edit::Save),
-        move || undo.edit(Edit::Undo),
-        move || redo.edit(Edit::Redo),
-        Some(transport),
-    );
-    let audio = Arc::clone(&session.audio);
-    let status = session.status;
-    let piano = session.clone();
-    let new = session.clone();
-    let open = session.clone();
-    let recovery = session.clone();
-    let cancel = session.clone();
-    view()
-        .gap_2()
-        .child(dynamic(move || {
-            let cancel = cancel.clone();
-            cancel.importing.get().then(|| {
-                action("Cancel import", move || {
-                    if let Some(control) = cancel.import_control.borrow().as_ref()
-                        && control.cancel()
-                    {
-                        cancel.status.set("Cancelling audio import".into());
-                    }
-                })
-            })
-        }))
-        .child(
-            view()
-                .flex_row()
-                .gap_2()
-                .items_center()
-                .child(crate::i18n::caption("Studio").text_lg())
-                .child(action("New project", move || new.pick(true)))
-                .child(action("Open project", move || open.pick(false))),
-        )
-        .child(timeline::panel(session.clone()))
-        .child(piano_roll::view(piano))
-        .child(dynamic(move || {
-            recovery.recover.get().map(|_| {
-                let recover = recovery.clone();
-                let saved = recovery.clone();
-                let cancel = recovery.clone();
-                view()
-                    .flex_row()
-                    .gap_2()
-                    .items_center()
-                    .child(crate::i18n::caption("Unsaved edits were found"))
-                    .child(action("Recover edits", move || {
-                        recover.choose_recovery(OpenMode::Recover)
-                    }))
-                    .child(action("Discard edits and open saved", move || {
-                        saved.choose_recovery(OpenMode::Saved)
-                    }))
-                    .child(action("Cancel", move || {
-                        if !cancel.busy.get_untracked() {
-                            cancel.recover.set(None);
-                        }
-                    }))
-            })
-        }))
-        .child(dynamic(move || {
-            session.state.get().map(|state| {
-                let add = session.clone();
-                let save = session.clone();
-                let undo = session.clone();
-                let redo = session.clone();
-                let copy = session.clone();
-                let import = session.clone();
-                let title = state.path.file_name().unwrap_or_default().to_string_lossy();
-                let dirty = if state.dirty {
-                    format!(" · {}", crate::i18n::message("unsaved"))
-                } else {
-                    String::new()
-                };
-                let file = state.path.clone();
-                view()
-                    .gap_2()
-                    .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
-                            .items_center()
-                            .child(text(format!("{title}{dirty}")).flex_1())
-                            .child(action("Undo", move || undo.edit(Edit::Undo)))
-                            .child(action("Redo", move || redo.edit(Edit::Redo)))
-                            .child(action("Import audio", move || import.file_edit(false)))
-                            .child(action("Save a copy", move || copy.file_edit(true)))
-                            .child(action("Save", move || save.edit(Edit::Save))),
-                    )
-                    .child(mixer::add_controls(add))
-                    .child(plugins::panel(session.clone(), &state))
-                    .child(bounce::panel(session.clone()))
-                    .child(freeze::panel(session.clone()))
-                    .child(record::panel(session.clone(), &state))
-                    .child(midi_record::panel(session.clone(), &state))
-                    .child(musical::panel(session.clone(), &state))
-                    .child(
-                        state
-                            .channels
-                            .into_iter()
-                            .map(|channel| mixer::strip(channel, session.clone()))
-                            .collect::<Vec<_>>(),
-                    )
-                    .child(
-                        state
-                            .assets
-                            .into_iter()
-                            .map(|asset| {
-                                let audio = Arc::clone(&audio);
-                                let tasks = session.tasks;
-                                let path = file.clone();
-                                let place = session.clone();
-                                let asset_id = asset.id.clone();
-                                let wave = session.clone();
-                                let wave_file = path.clone();
-                                let wave_asset = asset.clone();
-                                let selected = asset.id.clone();
-                                let waveform = session.waveform;
-                                view()
-                                    .gap_2()
-                                    .child(
-                                        view()
-                                            .flex_row()
-                                            .gap_2()
-                                            .items_center()
-                                            .child(text(asset.name.clone()))
-                                            .child(action("Place at playhead", move || {
-                                                let position = place.audio.host.telemetry();
-                                                let rate = position.sample_rate.max(1);
-                                                let frames = u128::from(position.position_frames)
-                                                    * u128::from(arrangement::PROJECT_SAMPLE_RATE)
-                                                    / u128::from(rate);
-                                                if let Ok(start_frame) = i64::try_from(frames) {
-                                                    place.edit(Edit::Place {
-                                                        asset_id: asset_id.clone(),
-                                                        channel_id: place.selected.get_untracked(),
-                                                        start_frame,
-                                                    });
-                                                }
-                                            }))
-                                            .child(action("Waveform", move || {
-                                                wave.waveform(wave_file.clone(), wave_asset.clone())
-                                            }))
-                                            .child(action("Audition", move || {
-                                                let audio = Arc::clone(&audio);
-                                                let path = path.to_string_lossy().into_owned();
-                                                let media_range =
-                                                    Some(arrangement::media_range(&asset));
-                                                tasks.spawn(async move {
-                                                    match audio
-                                                        .request(
-                                                            ControlCommand::StartAssetAudition {
-                                                                path,
-                                                                media_range,
-                                                                hardware_outputs: [1, 2],
-                                                            },
-                                                        )
-                                                        .await
-                                                    {
-                                                        Ok(ControlResult::Accepted) => {
-                                                            status.set(String::new())
-                                                        }
-                                                        Err(error) => status.set(error),
-                                                        _ => status.set(crate::i18n::message(
-                                                            "Unexpected audition response",
-                                                        )),
-                                                    }
-                                                });
-                                            })),
-                                    )
-                                    .child(dynamic(move || {
-                                        waveform
-                                            .get()
-                                            .filter(|(id, _)| *id == selected)
-                                            .map(|(_, peaks)| crate::wave::draw(peaks))
-                                    }))
-                            })
-                            .collect::<Vec<_>>(),
-                    )
-            })
-        }))
 }

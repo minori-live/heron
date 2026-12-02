@@ -102,6 +102,7 @@ async fn reopened_ara_archive_bounces_both_sources_from_private_offline_graph() 
         },
         builtin: None,
         ara_factory_class_id: Some(factory.clone()),
+        audio: Default::default(),
     };
     state = doc
         .edit(Edit::Plugin(PluginEdit::Add(slot)), &state, "slot".into())

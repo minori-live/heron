@@ -7,6 +7,9 @@ export default defineConfig({
   testDir: "./tests",
   outputDir: "./test-results",
   fullyParallel: true,
+  workers: process.env.HERON_STORYBOOK_WORKERS
+    ? Number(process.env.HERON_STORYBOOK_WORKERS)
+    : undefined,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? "github" : "list",

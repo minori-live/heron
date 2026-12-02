@@ -26,6 +26,7 @@ fn opaque_envelopes_and_slot_history_survive_portable_studio_copy() {
         },
         builtin: None,
         ara_factory_class_id: Some("00000000000000000000000000000004".into()),
+        audio: Default::default(),
     };
     doc.edit_plugin(&PluginEdit::Add(slot.clone()), 0, "insert")
         .unwrap();

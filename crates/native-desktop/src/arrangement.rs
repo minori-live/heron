@@ -75,24 +75,35 @@ pub fn graph(state: &Snapshot, sample_rate: u32) -> Result<LiveMixerGraph, Strin
         .map(|c| channel(c, &state.channels))
         .collect::<Result<Vec<_>, _>>()?;
     for channel in channels.iter_mut().filter(|c| c.kind == "audio") {
-        let mut input = state.inputs.get(&channel.id).copied().unwrap_or_default();
-        if let Some((id, width)) = &state.armed_audio
-            && id == &channel.id
-        {
+        let mut input = state.inputs.get(&channel.id).cloned().unwrap_or_default();
+        if let Some((_, width)) = state.armed_audio.iter().find(|(id, _)| id == &channel.id) {
             input.stereo = *width == 2;
             channel.record_armed = true;
         }
-        channel.input_source = Some("hardware".into());
+        channel.input_source = Some(
+            if input.application.is_some() {
+                "application"
+            } else {
+                "hardware"
+            }
+            .into(),
+        );
         channel.input_channels = input.channels();
+        channel.application_capture = input.application;
         channel.input_monitoring = input.monitoring;
     }
-    if let Some(id) = &state.armed_midi {
+    for id in &state.armed_midi {
         let channel = channels
             .iter_mut()
             .find(|c| c.kind == "instrument" && c.id == *id)
             .ok_or("Select an instrument track for recording")?;
         channel.record_armed = true;
         channel.input_monitoring = true;
+        if let Some(input) = state.midi_inputs.get(id) {
+            channel.midi_input_port_id = input.port_id.clone();
+            channel.midi_input_port_name = input.port_name.clone();
+            channel.midi_input_channel = input.channel;
+        }
     }
     if !["audio-1", "master", "output-1-2"]
         .iter()

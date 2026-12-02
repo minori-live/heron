@@ -35,7 +35,22 @@ pub(crate) struct Class {
     pub(crate) class_id: String,
     pub(crate) name: String,
     pub(crate) categories: Vec<String>,
+    #[serde(default)]
+    pub(crate) supported_audio_modes: Vec<PluginAudioMode>,
+    #[serde(default)]
+    pub(crate) buses: Vec<ProbeBus>,
     pub(crate) ara: Option<AraClass>,
+}
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProbeBus {
+    pub index: u32,
+    pub direction: String,
+    pub kind: String,
+    pub name: String,
+    pub channels: u32,
+    #[serde(default)]
+    pub port_key: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -45,6 +60,12 @@ pub(crate) struct AraClass {
 }
 
 pub(crate) fn probe(path: &Path) -> Result<Vec<Class>, String> {
+    scan(path, true)
+}
+pub(crate) fn probe_layouts(path: &Path) -> Result<Vec<Class>, String> {
+    scan(path, false)
+}
+fn scan(path: &Path, soft: bool) -> Result<Vec<Class>, String> {
     let name = match format(path)? {
         PluginFormat::Vst3 => "heron-vst3-probe",
         PluginFormat::Clap => "heron-clap-probe",
@@ -52,18 +73,24 @@ pub(crate) fn probe(path: &Path) -> Result<Vec<Class>, String> {
     let helper = std::env::current_exe()
         .map_err(|e| e.to_string())?
         .with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-    probe_with(path, &helper)
+    run_probe(path, &helper, soft)
 }
 
+#[cfg(test)]
 pub(crate) fn probe_with(path: &Path, helper: &Path) -> Result<Vec<Class>, String> {
+    run_probe(path, helper, true)
+}
+fn run_probe(path: &Path, helper: &Path, soft: bool) -> Result<Vec<Class>, String> {
     let mut command = Command::new(helper);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000); // CREATE_NO_WINDOW for the packaged console probe.
     }
+    if soft {
+        command.arg("--soft");
+    }
     let output = command
-        .arg("--soft")
         .arg("--")
         .arg(path)
         .output()

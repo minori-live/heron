@@ -6,3 +6,5 @@ CREATE TABLE IF NOT EXISTS studio_plugin(
 );
 CREATE TABLE IF NOT EXISTS studio_plugin_chunk(state_id INTEGER NOT NULL, ordinal INTEGER NOT NULL, chunk_key TEXT NOT NULL,
     oid INTEGER NOT NULL UNIQUE, size INTEGER NOT NULL CHECK(size >= 0), PRIMARY KEY(state_id,ordinal));
+CREATE TABLE IF NOT EXISTS studio_plugin_alias(slot_id TEXT PRIMARY KEY REFERENCES studio_plugin(id), alias TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS plugin_audio(slot_id TEXT PRIMARY KEY REFERENCES studio_plugin(id), routing BLOB NOT NULL);

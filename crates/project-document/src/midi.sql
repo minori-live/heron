@@ -14,6 +14,9 @@ CREATE TABLE IF NOT EXISTS midi_clip (
     length_ticks INTEGER NOT NULL CHECK(length_ticks>0), note_count INTEGER NOT NULL CHECK(note_count>=0), events BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS midi_clip_by_edit ON midi_clip(edit_id);
+CREATE TABLE IF NOT EXISTS key_signature_edit (
+    edit_id TEXT PRIMARY KEY REFERENCES musical_edit(id), events BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS midi_note_edit (
     edit_id TEXT PRIMARY KEY REFERENCES musical_edit(id), clip_id TEXT NOT NULL REFERENCES midi_clip(id),
     note_id TEXT NOT NULL, note BLOB

@@ -82,6 +82,40 @@ pub fn fingerprint(
 
 type Stored = Option<(FreezeSource, String)>;
 
+pub fn sidechain_sources(
+    channel: &str,
+    mode: TrackFreezeMode,
+    channels: &[crate::Channel],
+    sends: &[crate::sends::StudioSend],
+    slots: &[StudioPlugin],
+) -> std::collections::BTreeSet<String> {
+    let mut graph = crate::plugin_audio::Connections::default();
+    for ch in channels {
+        if let Some(target) = &ch.output_id {
+            graph.add(&ch.id, target);
+        }
+    }
+    for send in sends {
+        if send.settings.enabled {
+            graph.add(&send.source, &send.target);
+        }
+    }
+    let mut tapped = Vec::new();
+    for p in slots.iter().filter(|p| p.enabled) {
+        for bus in &p.slot.audio.buses {
+            if let Some(src) = &bus.source_channel_id {
+                graph.add(src, &p.slot.channel);
+                if p.slot.channel == channel
+                    && (mode == TrackFreezeMode::PreFader || p.slot.instrument)
+                {
+                    tapped.push(src.clone());
+                }
+            }
+        }
+    }
+    graph.upstream(tapped)
+}
+
 pub(super) fn publish(
     tx: &StorageTransaction<'_>,
     revision: i64,

@@ -1,29 +1,12 @@
 use super::{Session, midi, runtime, worker::State};
 use crate::i18n::message;
-use crate::{app::action, audio::AudioSession, plugin_instance};
-use heron_dsp_runtime::protocol::{ControlCommand, ControlResult, PluginParameter};
+use crate::{app::action, plugin_instance};
 use heron_project_document::live::{Field, FieldValue};
 use nsh_base::{SliderValue, slider};
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
-pub(super) async fn list(
-    audio: &AudioSession,
-    instance: &str,
-) -> Result<Vec<PluginParameter>, String> {
-    match audio
-        .request(ControlCommand::PluginParameters {
-            instance_id: instance.into(),
-        })
-        .await?
-    {
-        ControlResult::PluginParameters { parameters } => Ok(parameters
-            .into_iter()
-            .filter(|p| !p.hidden && !p.read_only && p.automatable)
-            .collect()),
-        _ => Err("The plug-in did not return its parameters".into()),
-    }
-}
+pub(super) use crate::plugin_instance::controllable_parameters as list;
 
 async fn inspect(s: &Session, id: String) -> Result<(), String> {
     let active = s.active_ids.borrow().get(&id).cloned();

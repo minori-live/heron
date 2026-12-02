@@ -109,6 +109,15 @@ fn write_preference(path: PathBuf, config: AudioEngineConfig) -> Result<(), Stri
     Ok(())
 }
 
+pub(crate) async fn save_replacement(config: AudioEngineConfig) -> Result<(), String> {
+    if let Some(path) = preference_file() {
+        blocking(move || write_preference(path, config))
+            .await
+            .map_err(|e| e.to_string())??;
+    }
+    Ok(())
+}
+
 pub fn panel(
     session: Arc<AudioSession>,
     studio: std::rc::Rc<crate::studio::Session>,
@@ -126,6 +135,16 @@ pub fn panel(
         changing: signal(false),
     };
     let init = Arc::clone(&session);
+    let replaced = studio.recovered_device;
+    let changed = session.clone();
+    effect(move || {
+        if let Some(config) = replaced.get() {
+            replaced.set(None);
+            selection.buffer.set(config.buffer_size);
+            selection.saved.set(Some(config.clone()));
+            selection.query(changed.clone(), config.backend, status);
+        }
+    });
     selection.tasks.spawn(async move {
         if let Some(path) = preference_file() {
             match blocking(move || read_preference(path)).await {
@@ -234,7 +253,7 @@ pub fn panel(
                     let session = Arc::clone(&stop);
                     let studio=studio.clone();
                     selection.tasks.spawn(async move {
-                        if let Err(e)=studio.finish_midi_capture().await {
+                        if let Err(e)=studio.finish_capture().await {
                             selection.changing.set(false);
                             status.set(e);
                             return;

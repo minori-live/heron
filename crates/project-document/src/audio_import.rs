@@ -40,13 +40,22 @@ pub struct PreparedAudio {
 pub struct ImportControl(AtomicU8);
 
 impl ImportControl {
+    const RUNNING: u8 = 0;
+    const CANCELLED: u8 = 1;
+    const COMMITTING: u8 = 2;
+
     pub fn cancel(&self) -> bool {
         self.0
-            .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+            .compare_exchange(
+                Self::RUNNING,
+                Self::CANCELLED,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
             .is_ok()
     }
     pub(super) fn check(&self) -> Result<()> {
-        if self.0.load(Ordering::Acquire) == 1 {
+        if self.0.load(Ordering::Acquire) == Self::CANCELLED {
             Err(DocumentError::ImportCancelled)
         } else {
             Ok(())
@@ -54,7 +63,12 @@ impl ImportControl {
     }
     pub(super) fn commit(&self) -> Result<()> {
         self.0
-            .compare_exchange(0, 2, Ordering::AcqRel, Ordering::Acquire)
+            .compare_exchange(
+                Self::RUNNING,
+                Self::COMMITTING,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
             .map(|_| ())
             .map_err(|_| DocumentError::ImportCancelled)
     }

@@ -56,6 +56,14 @@ Application capture follows the selected application rather than the current
 output device. Heron converts the source to the project sample rate and applies
 bounded clock-drift correction. It does not install a virtual audio device.
 
+In native Studio, select an audio track and use **Choose application audio**.
+On Windows, start playback in the source app so it appears in the list.
+Use **Monitor input** to listen, or arm the track and press **Record armed
+tracks** to record it alongside other inputs. **Check capture status** shows
+the capture state and dropped frames. **Use hardware input** restores the
+track's previous hardware channel. The project remembers the selected program
+when you reopen it.
+
 ### Choosing a Windows backend
 
 Start with WASAPI when using ordinary Windows audio devices. For a dedicated

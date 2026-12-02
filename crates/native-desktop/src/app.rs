@@ -15,6 +15,9 @@ use nsh_platform_macos as platform;
 use nsh_platform_windows as platform;
 
 use crate::{audio::AudioSession, devices, editor, studio};
+mod commands;
+mod shortcuts;
+pub(crate) use shortcuts::COMMANDS;
 
 #[derive(Clone, PartialEq, Props)]
 struct WindowProps {
@@ -127,63 +130,15 @@ pub fn action(
         .child(text(move || name.text()).text_color(rgb(0xffffff)))
 }
 
-pub(crate) fn document_menu(
-    open: impl Fn() + Clone + 'static,
-    save: impl Fn() + Clone + 'static,
-    undo: impl Fn() + Clone + 'static,
-    redo: impl Fn() + Clone + 'static,
-    transport: Option<desktop::MenuItem>,
-) {
-    use crate::i18n::message;
-    use desktop::MenuItem;
-    use nsh_core::desktop::MenuRole;
-    effect(move || {
-        let mut menus = vec![
-            MenuItem::submenu(
-                message("File"),
-                [
-                    MenuItem::new(message("Open…"))
-                        .shortcut("mod+o")
-                        .on_select(open.clone()),
-                    MenuItem::new(message("Save"))
-                        .shortcut("mod+s")
-                        .on_select(save.clone()),
-                ],
-            ),
-            MenuItem::submenu(
-                message("Edit"),
-                [
-                    MenuItem::new(message("Undo"))
-                        .shortcut("mod+z")
-                        .on_select(undo.clone()),
-                    MenuItem::new(message("Redo"))
-                        .shortcut("mod+shift+z")
-                        .on_select(redo.clone()),
-                    MenuItem::separator(),
-                    MenuItem::role(MenuRole::Cut),
-                    MenuItem::role(MenuRole::Copy),
-                    MenuItem::role(MenuRole::Paste),
-                    MenuItem::role(MenuRole::SelectAll),
-                ],
-            ),
-        ];
-        if let Some(transport) = transport.clone() {
-            menus.push(MenuItem::submenu(
-                message("Transport"),
-                [transport.label(message("Play / Stop"))],
-            ));
-        }
-        desktop::set_application_menu(menus);
-    });
-}
-
 #[derive(Clone, PartialEq)]
 enum Destination {
     Live,
     Studio,
+    Close,
     Quit,
     Install,
     Open(PathBuf),
+    Create(PathBuf),
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum CloseChoice {
@@ -193,10 +148,12 @@ pub enum CloseChoice {
 }
 
 struct Shell {
+    shortcuts: shortcuts::Bindings,
+    tab: Signal<studio::Tab>,
     studio: Rc<studio::Session>,
     editor: Rc<editor::Editor>,
     live: Signal<bool>,
-    live_path: Signal<Option<PathBuf>>,
+    live_session: Rc<crate::live::Session>,
     live_ready: Signal<bool>,
     pending: Signal<Option<Destination>>,
     switching: Signal<bool>,
@@ -204,16 +161,23 @@ struct Shell {
     updates: Option<Rc<crate::updates::Updates>>,
     analysis_busy: Signal<bool>,
     live_open: Signal<bool>,
+    recovering_device: Signal<bool>,
 }
 
 impl Shell {
     fn update_idle(&self) -> bool {
         self.studio.update_idle()
+            && !self.recovering_device.get_untracked()
             && !self.analysis_busy.get_untracked()
             && (!self.live.get_untracked() || self.live_ready.get_untracked())
     }
     fn request(self: &Rc<Self>, goal: Destination) {
         if self.switching.get_untracked() || self.pending.get_untracked().is_some() {
+            return;
+        }
+        if let Destination::Open(path) = &goal
+            && self.current_path().as_ref() == Some(path)
+        {
             return;
         }
         if goal == Destination::Install
@@ -225,9 +189,10 @@ impl Shell {
             return;
         }
         if self.live.get_untracked() && !self.live_ready.get_untracked() {
-            self.status.set(crate::i18n::message(
-                "Finish the active Live operation and save the show before leaving",
-            ));
+            self.status
+                .set(crate::i18n::message("Stop Perform before closing the show"));
+        } else if self.live.get_untracked() && self.live_session.dirty() {
+            self.pending.set(Some(goal));
         } else if !self.live.get_untracked() {
             self.switching.set(true);
             let shell = self.clone();
@@ -236,12 +201,12 @@ impl Shell {
                 shell.switching.set(false);
                 match dirty {
                     Ok(true) => shell.pending.set(Some(goal)),
-                    Ok(false) => shell.leave(goal, CloseChoice::Recover),
+                    Ok(false) => shell.clean_transition(goal),
                     Err(error) => shell.status.set(error),
                 }
             });
         } else {
-            self.leave(goal, CloseChoice::Recover);
+            self.clean_transition(goal);
         }
     }
 
@@ -257,7 +222,9 @@ impl Shell {
                     return Err(crate::i18n::message("Stop audio before installing"));
                 }
                 shell.editor.release().await?;
-                if !shell.live.get_untracked() {
+                if shell.live.get_untracked() {
+                    shell.live_session.release(choice).await?;
+                } else {
                     shell.studio.release(choice).await?;
                 }
                 if goal == Destination::Install {
@@ -280,27 +247,21 @@ impl Shell {
             .await;
             match result {
                 Ok(()) => {
+                    shell.tab.set(studio::Tab::Arrange);
                     shell.pending.set(None);
                     shell.status.set(String::new());
                     match goal {
                         Destination::Live => {
-                            shell.live_path.set(None);
                             shell.live.set(true);
                         }
                         Destination::Studio => shell.live.set(false),
+                        Destination::Close => {}
                         Destination::Quit | Destination::Install => {
                             desktop::quit();
                             return;
                         }
-                        Destination::Open(path) => {
-                            if is_live_path(&path) {
-                                shell.live_path.set(Some(path));
-                                shell.live.set(true);
-                            } else {
-                                shell.live.set(false);
-                                shell.studio.open_initial(path);
-                            }
-                        }
+                        Destination::Open(path) => shell.load(path, false),
+                        Destination::Create(path) => shell.load(path, true),
                     }
                 }
                 Err(error) => shell.status.set(error),
@@ -330,24 +291,40 @@ fn workspace(
     let studio = studio::Session::new(Arc::clone(&session), editor.clone(), status);
     session.drive(clock, studio.meters);
     if !initial_live && let Some(path) = &initial {
-        studio.open_initial(path.clone());
+        studio.open_initial(path.clone(), false);
     }
-    let live_path = signal(if initial_live { initial } else { None });
     let live = signal(initial_live);
+    let tab = signal(studio::Tab::Arrange);
     let live_ready = signal(true);
     let live_open = signal(false);
+    let live_session = crate::live::session(Arc::clone(&session), status, live_ready, live_open);
+    if initial_live && let Some(path) = initial {
+        live_session.open_initial(path, false);
+    }
     let analysis_busy = signal(false);
+    let recovering_device = signal(false);
+    let recovery = crate::device_recovery::panel(
+        session.clone(),
+        studio.clone(),
+        live,
+        live_session.clone(),
+        recovering_device,
+        status,
+    );
     let shell = Rc::new(Shell {
+        shortcuts: shortcuts::Bindings::new(),
+        tab,
         studio: studio.clone(),
         editor: editor.clone(),
         live,
-        live_path,
+        live_session: live_session.clone(),
         live_ready,
         pending: signal(None),
         switching: signal(false),
         status,
         updates: crate::updates::Updates::eligible(handoff),
         analysis_busy,
+        recovering_device,
         live_open,
     });
     let quit = shell.clone();
@@ -367,8 +344,22 @@ fn workspace(
         }
     });
     let switch = shell.clone();
+    shell.install_menu();
+    let keys = shell.clone();
+    let midi_controls = studio::midi_control::panel(
+        studio.clone(),
+        live,
+        tab,
+        Rc::new(move |id| keys.command(id)),
+    );
+    let files = Rc::downgrade(&shell);
+    let choose: Rc<dyn Fn(bool)> = Rc::new(move |create| {
+        if let Some(shell) = files.upgrade() {
+            shell.pick(create)
+        }
+    });
+    let choose_live = choose.clone();
     let dialog = shell.clone();
-    let live_audio = Arc::clone(&session);
     let play = studio.clone();
     let stop = studio.clone();
     let device_studio = studio.clone();
@@ -386,16 +377,14 @@ fn workspace(
         )
     });
     let switching = shell.switching;
-    let main = view()
-        .disabled(move || switching.get())
-        .p(px(24.0))
-        .gap(px(16.0))
-        .bg(rgb(0x19222c))
-        .text_color(rgb(0xebeff3))
-        .child(menu_bar().title_class("px-2"))
-        .child(crate::i18n::preferences(status))
-        .child(diagnostics.preferences(status))
-        .child(updates)
+    let compact = || window().width.0 < 820.;
+    let menu = view()
+        .h(px(44.))
+        .px(px(16.))
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .child(view().flex_1().child(menu_bar().title_class("px-2")))
         .child(dynamic(move || {
             let target = if live.get() {
                 Destination::Studio
@@ -411,7 +400,63 @@ fn workspace(
                 },
                 move || switch.request(target.clone()),
             )
-        }))
+        }));
+    let navigation = view()
+        .style_with(move |style| {
+            if compact() {
+                style.h(px(88.)).gap_1()
+            } else {
+                style.h(px(48.)).flex_row().items_center()
+            }
+        })
+        .px(px(16.))
+        .gap_2()
+        .child(studio::navigation(tab, live))
+        .child(when(
+            move || !live.get(),
+            move || {
+                let play = play.clone();
+                let stop = stop.clone();
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(text(move || clock.get()).px(px(12.)))
+                    .child(action("Play", move || play.play()))
+                    .child(action("Stop", move || stop.stop_transport()))
+            },
+        ));
+    let settings = view()
+        .gap_2()
+        .style_with(move |s| {
+            if tab.get() == studio::Tab::Settings {
+                s
+            } else {
+                s.hidden()
+            }
+        })
+        .child(crate::i18n::preferences(status))
+        .child(shell.shortcuts.settings(status))
+        .child(midi_controls)
+        .child(diagnostics.preferences(status))
+        .child(updates)
+        .child(when(
+            move || !live.get(),
+            move || devices::panel(Arc::clone(&session), device_studio.clone(), status),
+        ))
+        .child(when(
+            move || !live.get(),
+            move || editor::panel(editor.clone()),
+        ))
+        .child(when(
+            move || !live.get(),
+            move || crate::analysis::panel(Arc::clone(&analysis_audio), analysis_busy),
+        ));
+    let main = view()
+        .px(px(16.))
+        .py(px(10.))
+        .gap(px(10.))
+        .child(recovery)
         .child(dynamic(move || {
             dialog.pending.get().map(|goal| {
                 let save = dialog.clone();
@@ -437,60 +482,58 @@ fn workspace(
                     .child(action("Cancel", move || cancel.pending.set(None)))
             })
         }))
+        .child(text(move || status.get()).style_with(move |s| {
+            if status.get().is_empty() {
+                s.hidden()
+            } else {
+                s
+            }
+        }))
         .child(when(
             move || !live.get(),
-            move || {
-                let play = play.clone();
-                let stop = stop.clone();
-                view()
-                    .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
-                            .items_center()
-                            .child(crate::i18n::caption("Transport").text_lg())
-                            .child(text(move || clock.get()))
-                            .child(action("Play", move || play.play()))
-                            .child(action("Stop", move || stop.stop_transport())),
-                    )
-                    .child(studio::panel(studio.clone()))
-            },
+            move || studio::panel(studio.clone(), tab, choose.clone()),
         ))
         .child(when(
             move || live.get(),
             move || {
-                let audio = Arc::clone(&live_audio);
-                dynamic(move || {
-                    crate::live::panel(
-                        Arc::clone(&audio),
-                        status,
-                        live_path.get(),
-                        live_ready,
-                        live_open,
-                    )
-                })
+                view()
+                    .style_with(move |s| {
+                        if tab.get() == studio::Tab::Settings {
+                            s.hidden()
+                        } else {
+                            s
+                        }
+                    })
+                    .child(crate::live::panel(
+                        live_session.clone(),
+                        choose_live.clone(),
+                    ))
             },
         ))
-        .child(when(
-            move || !live.get(),
-            move || devices::panel(Arc::clone(&session), device_studio.clone(), status),
-        ))
-        .child(when(
-            move || !live.get(),
-            move || editor::panel(editor.clone()),
-        ))
-        .child(when(
-            move || !live.get(),
-            move || crate::analysis::panel(Arc::clone(&analysis_audio), analysis_busy),
-        ))
-        .child(text(move || status.get()));
-    // Size the scroll viewport independently of its content. NSH culls
-    // scroll descendants on Windows when a flex-only viewport starts at zero.
-    scroll()
-        .style_with(|style| {
-            let bounds = window();
-            style.w(bounds.width).h(bounds.height)
-        })
+        .child(settings);
+    let viewport = element_ref();
+    let reset = viewport;
+    let pending = shell.pending;
+    effect(move || {
+        let _ = (tab.get(), live.get(), pending.get());
+        reset.scroll_to(point(px(0.), px(0.)), false);
+    });
+    view()
         .bg(rgb(0x19222c))
-        .child(main)
+        .text_color(rgb(0xebeff3))
+        .disabled(move || switching.get())
+        .child(menu)
+        .child(navigation)
+        .child(
+            scroll()
+                .element_ref(&viewport)
+                .style_with(move |style| {
+                    let bounds = window();
+                    let header = if compact() { 132. } else { 92. };
+                    style
+                        .w(bounds.width)
+                        .h(px((bounds.height.0 - header).max(1.)))
+                })
+                .child(main),
+        )
 }

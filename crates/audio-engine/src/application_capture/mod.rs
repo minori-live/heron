@@ -49,6 +49,18 @@ pub(crate) const APPLICATION_CAPTURE_STATUS_UNSUPPORTED: u32 = 6;
 pub(crate) const APPLICATION_CAPTURE_STATUS_ERROR: u32 = 7;
 pub(crate) const APPLICATION_CAPTURE_STATUS_PERMISSION_DENIED: u32 = 8;
 
+#[cfg(any(windows, target_os = "macos"))]
+fn unique_capture_target<T>(mut matches: impl Iterator<Item = T>) -> Result<T, u32> {
+    let first = matches
+        .next()
+        .ok_or(APPLICATION_CAPTURE_STATUS_TARGET_MISSING)?;
+    if matches.next().is_some() {
+        Err(APPLICATION_CAPTURE_STATUS_AMBIGUOUS_TARGET)
+    } else {
+        Ok(first)
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum ApplicationCaptureError {
     #[error("invalid application capture configuration: {0}")]

@@ -161,7 +161,6 @@ pub(super) fn spawn_streaming_clip(
         .audio_frame_reader()
         .map_err(|error| audio_error("clip prefetch failed", error))?;
     let prefetch_threshold = (target_sample_rate as usize / 2).max(1);
-    let overlap = (target_sample_rate as usize / 4).max(1);
     let needs_src = format.sample_rate != target_sample_rate;
     let mut streaming_src = if needs_src {
         Some(
@@ -210,21 +209,17 @@ pub(super) fn spawn_streaming_clip(
                     let covered = active_generation == generation
                         && requested >= active_start
                         && requested < active_end;
-                    if covered && active_end.saturating_sub(requested) > prefetch_threshold {
+                    if covered
+                        && (active_end == target_frames
+                            || active_end - requested > prefetch_threshold)
+                    {
                         return Ok(());
                     }
 
-                    // SRC must not rewind into already-produced output; skip the
-                    // native-rate overlap refill and continue from active_end.
-                    let window_start = if covered {
-                        if needs_src {
-                            active_end
-                        } else {
-                            active_end.saturating_sub(overlap)
-                        }
-                    } else {
-                        requested
-                    };
+                    // Publishing a window that starts ahead of the current cursor
+                    // drops the tail still playing from the previous window. Carry
+                    // that tail and continue decoding from its end, including SRC.
+                    let window_start = requested;
                     let window_count = capacity.min(target_frames.saturating_sub(window_start));
                     if window_count == 0 {
                         return Ok(());
@@ -240,9 +235,19 @@ pub(super) fn spawn_streaming_clip(
                     }
 
                     let window = &worker_control.windows[inactive];
-                    let mut written = 0usize;
+                    let carried = if covered {
+                        (active_end - requested).min(window_count)
+                    } else {
+                        0
+                    };
+                    for i in 0..carried {
+                        window.store(i, active_window.load(requested - active_start + i));
+                    }
+                    let decode_start = window_start + carried;
+                    let decode_count = window_count - carried;
+                    let mut written = carried;
                     if let Some(src) = streaming_src.as_mut() {
-                        if window_start != src.next_output_frame() {
+                        if decode_start != src.next_output_frame() {
                             prime_streaming_seek(
                                 &mut SeekPrimeContext {
                                     src,
@@ -253,11 +258,11 @@ pub(super) fn spawn_streaming_clip(
                                     source_rate: format.sample_rate,
                                     target_rate: target_sample_rate,
                                 },
-                                window_start,
+                                decode_start,
                             )?;
                         }
                         let mut reached_end = src.input_finalized();
-                        while src.available_frames() < window_count && !reached_end {
+                        while src.available_frames() < decode_count && !reached_end {
                             if generation != worker_control.generation.load(Ordering::Acquire) {
                                 break;
                             }
@@ -289,29 +294,29 @@ pub(super) fn spawn_streaming_clip(
                             }
                         }
                         output_buffer.clear();
-                        src.retrieve_interleaved(&mut output_buffer, window_count);
+                        src.retrieve_interleaved(&mut output_buffer, decode_count);
                         let stereo = interleaved_to_stereo(&output_buffer, source_channels);
-                        for output_index in 0..window_count {
+                        for output_index in 0..decode_count {
                             if generation != worker_control.generation.load(Ordering::Acquire) {
                                 break;
                             }
                             if output_index >= stereo.len() {
                                 break;
                             }
-                            window.store(output_index, stereo[output_index]);
+                            window.store(carried + output_index, stereo[output_index]);
                             written += 1;
                         }
                     } else {
-                        source_buffer.resize(window_count.saturating_mul(source_channels), 0.0);
+                        source_buffer.resize(decode_count.saturating_mul(source_channels), 0.0);
                         frame_reader
-                            .locate(window_start as u64)
+                            .locate(decode_start as u64)
                             .map_err(|error| error.to_string())?;
                         let read_frames = frame_reader
                             .read_frames(&mut source_buffer)
                             .map_err(|error| error.to_string())?
                             as usize;
                         source_buffer.truncate(read_frames.saturating_mul(source_channels));
-                        for output_index in 0..window_count {
+                        for output_index in 0..decode_count {
                             if generation != worker_control.generation.load(Ordering::Acquire) {
                                 break;
                             }
@@ -324,7 +329,7 @@ pub(super) fn spawn_streaming_clip(
                             } else {
                                 left
                             };
-                            window.store(output_index, [left, right]);
+                            window.store(carried + output_index, [left, right]);
                             written += 1;
                         }
                     }

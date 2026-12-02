@@ -29,11 +29,10 @@ use windows::core::{IUnknown, Interface, PCSTR, PCWSTR, PWSTR, implement};
 
 use super::{
     APPLICATION_CAPTURE_STATUS_CAPTURING, APPLICATION_CAPTURE_STATUS_ERROR,
-    APPLICATION_CAPTURE_STATUS_TARGET_MISSING, APPLICATION_CAPTURE_STATUS_UNSUPPORTED,
-    ApplicationCaptureBackend, ApplicationCaptureCounters, ApplicationCaptureError,
-    ApplicationCaptureFrame, ApplicationCaptureLogicalTarget, ApplicationCaptureRegistry,
-    ApplicationCaptureSnapshot, ApplicationCaptureState, ApplicationCaptureTargetDescriptor,
-    PreparedApplicationCapture,
+    APPLICATION_CAPTURE_STATUS_UNSUPPORTED, ApplicationCaptureBackend, ApplicationCaptureCounters,
+    ApplicationCaptureError, ApplicationCaptureFrame, ApplicationCaptureLogicalTarget,
+    ApplicationCaptureRegistry, ApplicationCaptureSnapshot, ApplicationCaptureState,
+    ApplicationCaptureTargetDescriptor, PreparedApplicationCapture,
 };
 
 const PROCESS_LOOPBACK_DEVICE_INTERFACE: PCWSTR = windows::core::w!("VAD\\Process_Loopback");
@@ -89,29 +88,28 @@ impl ApplicationCaptureBackend for WindowsApplicationCaptureBackend {
             self.registry.register(&prepared.state);
             return Ok(prepared);
         }
-        let descriptor = self.enumerate_targets().into_iter().find(|candidate| {
-            candidate
-                .logical_target
-                .executable_path
-                .eq_ignore_ascii_case(&target.executable_path)
-        });
-        let Some(descriptor) = descriptor else {
-            let descriptor = ApplicationCaptureTargetDescriptor {
-                runtime_id: format!("windows-missing:{}", target.executable_path),
-                process_id: 0,
-                display_name: target.executable_name.clone(),
-                executable_path: target.executable_path.clone(),
-                logical_target: target.clone(),
-                channel_count: 2,
-                status: "target-missing".to_owned(),
-            };
-            let prepared = PreparedApplicationCapture::silent(
-                descriptor,
-                session_sample_rate,
-                APPLICATION_CAPTURE_STATUS_TARGET_MISSING,
-            )?;
-            self.registry.register(&prepared.state);
-            return Ok(prepared);
+        let candidates = self
+            .enumerate_targets()
+            .into_iter()
+            .filter(|candidate| target.matches_application(&candidate.logical_target));
+        let descriptor = match super::unique_capture_target(candidates) {
+            Ok(found) => found,
+            Err(status) => {
+                let name = super::application_capture_status_name(status);
+                let descriptor = ApplicationCaptureTargetDescriptor {
+                    runtime_id: format!("windows-{name}:{}", target.executable_path),
+                    process_id: 0,
+                    display_name: target.executable_name.clone(),
+                    executable_path: target.executable_path.clone(),
+                    logical_target: target.clone(),
+                    channel_count: 2,
+                    status: name.to_owned(),
+                };
+                let prepared =
+                    PreparedApplicationCapture::silent(descriptor, session_sample_rate, status)?;
+                self.registry.register(&prepared.state);
+                return Ok(prepared);
+            }
         };
         let (prepared, producer) = PreparedApplicationCapture::new(
             descriptor.clone(),

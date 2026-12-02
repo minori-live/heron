@@ -22,16 +22,7 @@ pub(super) fn playback(state: &Snapshot) -> Result<Cow<'_, Snapshot>, String> {
     let mut playback = Cow::Borrowed(state);
     for track in &state.freezes {
         let source = &track.source;
-        if fingerprint(
-            &source.channel,
-            source.mode,
-            &state.clips,
-            &state.musical,
-            &state.plugins,
-        )
-        .map_err(|e| e.to_string())?
-            != source.fingerprint
-        {
+        if track_fingerprint(state, &source.channel, source.mode)? != source.fingerprint {
             continue;
         }
         let result = playback.to_mut();
@@ -65,14 +56,60 @@ pub(super) fn playback(state: &Snapshot) -> Result<Cow<'_, Snapshot>, String> {
     Ok(playback)
 }
 
-fn source_range(graph: &LiveMixerGraph) -> Result<(u64, u64), String> {
+fn track_fingerprint(
+    state: &Snapshot,
+    channel: &str,
+    mode: TrackFreezeMode,
+) -> Result<[u8; 32], String> {
+    use sha2::{Digest, Sha256};
+    let content = |id: &str, mode| {
+        fingerprint(id, mode, &state.clips, &state.musical, &state.plugins)
+            .map_err(|e| e.to_string())
+    };
+    let own = content(channel, mode)?;
+    let sources = heron_project_document::freeze::sidechain_sources(
+        channel,
+        mode,
+        &state.channels,
+        &state.sends,
+        &state.plugins,
+    );
+    if sources.is_empty() {
+        return Ok(own);
+    }
+    let mut hash = Sha256::new();
+    hash.update(own);
+    for ch in state.channels.iter().filter(|c| sources.contains(&c.id)) {
+        let bytes = serde_json::to_vec(&(
+            &ch.id,
+            &ch.output_id,
+            ch.input_bus,
+            ch.gain_db,
+            ch.pan,
+            ch.muted,
+            content(&ch.id, TrackFreezeMode::PreFader)?,
+        ))
+        .map_err(|e| e.to_string())?;
+        hash.update(bytes);
+    }
+    for send in state
+        .sends
+        .iter()
+        .filter(|s| sources.contains(&s.source) && sources.contains(&s.target))
+    {
+        hash.update(serde_json::to_vec(send).map_err(|e| e.to_string())?);
+    }
+    Ok(hash.finalize().into())
+}
+
+fn source_range(graph: &LiveMixerGraph, channel: &str) -> Result<(u64, u64), String> {
     let tempo = TempoMap::new(
         graph.tempo_events.clone(),
         graph.time_signature_events.clone(),
     )
     .map_err(|e| e.to_string())?;
     let (mut first, mut last) = (u64::MAX, 0);
-    for c in &graph.clips {
+    for c in graph.clips.iter().filter(|c| c.channel_id == channel) {
         first = first.min(
             c.start_frame
                 .try_into()
@@ -85,7 +122,7 @@ fn source_range(graph: &LiveMixerGraph) -> Result<(u64, u64), String> {
                 .ok_or("Invalid clip end")?,
         );
     }
-    for c in &graph.midi_clips {
+    for c in graph.midi_clips.iter().filter(|c| c.channel_id == channel) {
         let end = c
             .start_tick
             .checked_add(c.length_ticks)
@@ -180,20 +217,32 @@ async fn freeze(
         )
         .await?;
     let mut graph = arrangement::graph(&state, arrangement::PROJECT_SAMPLE_RATE)?;
-    graph.clips.retain(|c| c.channel_id == channel);
-    graph.midi_clips.retain(|c| c.channel_id == channel);
-    graph.sends.clear();
-    let (first, last) = source_range(&graph)?;
+    let keys = heron_project_document::freeze::sidechain_sources(
+        &channel,
+        mode,
+        &state.channels,
+        &state.sends,
+        &state.plugins,
+    );
+    let (first, last) = source_range(&graph, &channel)?;
+    graph
+        .clips
+        .retain(|c| c.channel_id == channel || keys.contains(&c.channel_id));
+    graph
+        .midi_clips
+        .retain(|c| c.channel_id == channel || keys.contains(&c.channel_id));
+    graph.sends.retain(|s| keys.contains(&s.source_channel_id));
     let source = FreezeSource {
-        fingerprint: fingerprint(&channel, mode, &state.clips, &state.musical, &state.plugins)
-            .map_err(|e| e.to_string())?,
+        fingerprint: track_fingerprint(&state, &channel, mode)?,
         mode,
         channel: channel.clone(),
         start_frame: first.try_into().map_err(|_| "Invalid freeze position")?,
     };
     let mut selected = state.clone();
     selected.plugins.retain(|p| {
-        p.slot.channel == channel && (mode == TrackFreezeMode::PreFader || p.slot.instrument)
+        keys.contains(&p.slot.channel)
+            || (p.slot.channel == channel
+                && (mode == TrackFreezeMode::PreFader || p.slot.instrument))
     });
     let staging = tempfile::tempdir().map_err(|e| e.to_string())?;
     let path = staging.path().join("Freeze.wav");

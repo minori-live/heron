@@ -117,22 +117,30 @@ pub(super) fn rack(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
                                     if let Some(id) = &class.builtin {
                                         locator.artifact_path = format!("builtin:{id}");
                                     }
+                                    let id = s.operation();
                                     let edit = if instrument {
                                         LiveEdit::AddInstrument {
-                                            id: s.operation(),
+                                            id: id.clone(),
                                             channel: channel.clone(),
                                             locator,
                                         }
                                     } else {
                                         LiveEdit::AddPlugin {
-                                            id: s.operation(),
+                                            id: id.clone(),
                                             channel: channel.clone(),
                                             slot,
                                             locator,
                                         }
                                     };
                                     options.set(None);
-                                    s.edit(vec![edit])
+                                    let mut edits = vec![edit];
+                                    if !class.audio.is_default() {
+                                        edits.push(LiveEdit::ConfigurePlugin {
+                                            id,
+                                            audio: class.audio.clone(),
+                                        });
+                                    }
+                                    s.edit(edits)
                                 })
                                 .into_element(),
                             );
@@ -142,6 +150,34 @@ pub(super) fn rack(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
                     })
                 }))
                 .into_element(),
+            );
+        }
+        let sources = crate::plugin_routing::Sources::live(&state.rig);
+        for p in &state.rig.plugins {
+            let id = p.id.clone();
+            let edit = s.clone();
+            let controls = crate::plugin_routing::panel(
+                s.tasks,
+                crate::plugin_routing::Slot {
+                    locator: p.locator.clone(),
+                    builtin: None,
+                    instrument: p.instrument,
+                    audio: p.audio.clone(),
+                },
+                sources.for_channel(&p.channel),
+                move |audio| {
+                    edit.edit(vec![LiveEdit::ConfigurePlugin {
+                        id: id.clone(),
+                        audio,
+                    }])
+                },
+            );
+            rows.push(
+                view()
+                    .gap_1()
+                    .child(text(format!("{} · {}", p.channel, p.locator.native_id)))
+                    .child(controls)
+                    .into_element(),
             );
         }
     } else {

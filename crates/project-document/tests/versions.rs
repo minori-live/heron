@@ -5,6 +5,33 @@ use std::fs::{self, File};
 use std::io::{Seek, Write};
 
 #[test]
+fn version_one_live_adds_sidechain_storage_in_the_private_copy() {
+    use heron_project_document::live::LiveDocument;
+    let dir = tempfile::tempdir().unwrap();
+    let saved = dir.path().join("show.hrl");
+    let work = dir.path().join("working");
+    LiveDocument::create(&saved, &work)
+        .unwrap()
+        .discard()
+        .unwrap();
+    let legacy = dir.path().join("legacy.db");
+    fs::copy(&saved, &legacy).unwrap();
+    let mut db = ProjectStorage::open_working(&legacy).unwrap();
+    let schema = db.schema_transaction().unwrap();
+    schema
+        .connection()
+        .execute("DROP TABLE plugin_audio; UPDATE live_document SET format_version=1")
+        .unwrap();
+    schema.commit().unwrap();
+    db.snapshot_to(File::create(&saved).unwrap()).unwrap();
+    let before = fs::read(&saved).unwrap();
+    let doc = LiveDocument::open(&saved, &work, OpenMode::Saved).unwrap();
+    assert!(doc.activation("project").unwrap().plugins.is_empty());
+    doc.discard().unwrap();
+    assert_eq!(fs::read(saved).unwrap(), before);
+}
+
+#[test]
 fn version_one_studio_gains_native_tables_without_rewriting_its_saved_generation() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v1.hrs");
@@ -20,7 +47,7 @@ fn version_one_studio_gains_native_tables_without_rewriting_its_saved_generation
         .unwrap();
     let mut db = ProjectStorage::open_working(&image).unwrap();
     let schema = db.schema_transaction().unwrap();
-    schema.connection().execute("DROP TABLE studio_plugin_chunk; DROP TABLE studio_plugin; DROP TABLE mixer_send; DROP TABLE audio_clip_region; UPDATE studio SET format_version=1").unwrap();
+    schema.connection().execute("DROP TABLE plugin_audio; DROP TABLE studio_plugin_alias; DROP TABLE studio_plugin_chunk; DROP TABLE studio_plugin; DROP TABLE mixer_send; DROP TABLE audio_clip_region; UPDATE studio SET format_version=1").unwrap();
     schema.commit().unwrap();
     let mut snapshot = tempfile::tempfile().unwrap();
     db.snapshot_to(&mut snapshot).unwrap();

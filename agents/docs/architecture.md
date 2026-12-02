@@ -389,6 +389,24 @@ may identify a complete BWF/RF64 byte range within a project, including its
 stable asset ID. Prefetch pins the backing file at graph preparation and seeks
 relative to that range. ARA identifies embedded sources by asset ID within its
 document and reads them at their native sample rate on non-realtime threads.
+Studio retains the probed VST3 class's ARA factory ID alongside the locator,
+and its document archive in the slot's opaque state envelope. Playback uses
+the slot's active ARA instance. Bounce and freeze bind the requested regions
+to dedicated offline instances. Embedded source and modification identities
+survive a project copy, a new runtime handle and a change in physical extent.
+The Windows integration test uses Celemony's [ARA SDK 2.3.0 reference VST3](https://github.com/Celemony/ARA_SDK/tree/releases/2.3.0).
+It imports two 48 kHz sources, deletes the originals, deploys playback with
+the mock device, saves a nonempty ARA archive in a project copy, reopens it
+and checks samples from both regions in a float WAV bounce. The reference
+plug-in can store its entire state in the ARA archive and returns
+`kNotImplemented` for ordinary VST3 component state.
+
+Build the desktop's `heron-vst3-probe` in `target/debug` and set
+`HERON_TEST_ARA_PLUGIN` to the absolute path of the built reference VST3.
+Run `cargo test --locked -p heron-native-desktop reopened_ara_archive -- --ignored`.
+This exercises native Studio on Windows. Commercial ARA editors,
+ASIO playback and other operating systems need separate validation.
+
 Waveform analysis reads the same bounded source in 4,096-frame blocks and
 retains the peak pyramid. It can rebuild the display without a complete PCM
 buffer or an additional temporary copy of the project asset.

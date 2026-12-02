@@ -42,11 +42,20 @@ pub struct MidiImport {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct MusicalArrangement {
+    pub key_signature_events: Vec<KeySignature>,
     pub midi_clips: Vec<LiveMidiClip>,
     /// Source or operation identities, in the same order as each runtime note batch.
     pub note_ids: BTreeMap<String, Vec<String>>,
     pub tempo_events: Vec<TempoEvent>,
     pub time_signature_events: Vec<TimeSignatureEvent>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeySignature {
+    pub tick: u64,
+    /// Positive values count sharps, negative values count flats.
+    pub fifths: i8,
+    pub minor: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -147,9 +156,47 @@ fn stored_tick(value: &Value) -> Result<u64> {
 }
 
 impl StudioDocument {
+    pub fn replace_key_signatures(
+        &mut self,
+        events: &[KeySignature],
+        expected: i64,
+        op: &str,
+    ) -> Result<i64> {
+        if events.first().is_none_or(|e| e.tick != 0)
+            || events.iter().any(|e| !(-7..=7).contains(&e.fifths))
+            || events.windows(2).any(|p| p[0].tick >= p[1].tick)
+        {
+            return Err(DocumentError::InvalidCommand);
+        }
+        let encoded = pack(&events)?;
+        self.mixer_edit(
+            "key-signatures",
+            &[&encoded],
+            expected,
+            op,
+            |tx, revision| {
+                insert_edit(tx, revision, op, None)?;
+                query(
+                    tx.connection(),
+                    "INSERT INTO key_signature_edit(edit_id,events) VALUES(?1,?2)",
+                    [text(op), blob(&encoded)?],
+                )?;
+                Ok(())
+            },
+        )
+    }
     pub fn musical_arrangement(&self) -> Result<MusicalArrangement> {
         let tx = self.working.db().read_transaction()?;
         let map = tempo_map(&tx)?;
+        let keys = query(
+            tx.connection(),
+            "SELECT k.events FROM key_signature_edit k JOIN musical_edit e ON e.id=k.edit_id WHERE e.visible=1 ORDER BY e.revision DESC LIMIT 1",
+            [],
+        )?;
+        let key_signature_events = match keys.first() {
+            Some(row) => unpack(&row[0])?,
+            None => vec![KeySignature::default()],
+        };
         let mut midi_clips = Vec::new();
         for row in query(
             tx.connection(),
@@ -174,6 +221,7 @@ impl StudioDocument {
         let note_ids = edit::apply_changes(&tx, &mut midi_clips)?;
         midi_clips.sort_by(|a, b| (a.start_tick, &a.id).cmp(&(b.start_tick, &b.id)));
         Ok(MusicalArrangement {
+            key_signature_events,
             midi_clips,
             note_ids,
             tempo_events: map.tempo_events().to_owned(),
@@ -295,7 +343,15 @@ impl StudioDocument {
             };
             for (index, track) in parsed.tracks.into_iter().enumerate() {
                 if let Some(channel) = targets.get(&index) {
-                    insert_clip(&tx, op, &id, channel, start, track)?;
+                    insert_clip(
+                        &tx,
+                        op,
+                        &format!("{op}/{}", track.source_track),
+                        &id,
+                        channel,
+                        start,
+                        track,
+                    )?;
                 }
             }
             commit(tx, op, &digest, revision)
@@ -379,6 +435,7 @@ fn imported_map(plan: &MidiImport, parsed: &NormalizedSmf) -> Result<Option<Temp
 fn insert_clip(
     tx: &StorageTransaction<'_>,
     edit: &str,
+    clip_id: &str,
     source_id: &str,
     channel: &str,
     start: u64,
@@ -392,13 +449,12 @@ fn insert_clip(
         return Err(DocumentError::InvalidCommand);
     }
     let index = i64::try_from(track.source_track).map_err(|_| DocumentError::InvalidCommand)?;
-    let clip_id = format!("{edit}/{index}");
     let note_count = i64::try_from(track.notes.len()).map_err(|_| DocumentError::InvalidCommand)?;
     let events = pack(&ClipEvents::from(track))?;
     query(tx.connection(),
         "INSERT INTO midi_clip(id,edit_id,source_id,source_track,channel_id,start_tick,length_ticks,note_count,events)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-        [text(&clip_id), text(edit), text(source_id), Value::from_i64(index), text(channel),
+        [text(clip_id), text(edit), text(source_id), Value::from_i64(index), text(channel),
          Value::from_i64(start as i64), Value::from_i64(length as i64), Value::from_i64(note_count), blob(&events)?],
     )?;
     Ok(())

@@ -16,6 +16,7 @@ fn add(session: &Rc<Session>, choice: Choice) {
         locator,
         builtin,
         ara_factory_class_id,
+        audio,
     } = choice;
     if instrument && ch.kind != "instrument" {
         session
@@ -43,6 +44,7 @@ fn add(session: &Rc<Session>, choice: Choice) {
         locator,
         builtin,
         ara_factory_class_id,
+        audio,
     })));
 }
 

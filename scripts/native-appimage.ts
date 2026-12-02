@@ -31,7 +31,8 @@ async function linuxdeploy(directory: string, architecture: string, digest: stri
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
     const url = `https://github.com/linuxdeploy/linuxdeploy/releases/download/${version}/${name}`
     const response = await fetch(url)
-    if (!response.ok) throw new Error(`Downloading ${name} failed (${response.status})`)
+    if (!response.ok)
+      throw new Error(`Downloading ${name} failed (${response.status})`, { cause: error })
     bytes = Buffer.from(await response.arrayBuffer())
   }
   if (createHash("sha256").update(bytes).digest("hex") !== digest) {

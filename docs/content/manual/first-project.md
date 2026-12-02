@@ -8,6 +8,13 @@ vstTrademark: true
 
 This walkthrough gets sound through Heron and saves a small session.
 
+In the native desktop preview, open **Settings** to select and start your audio
+device. Use **Mixer** to add a track and **Import audio** to bring in a recording.
+In **Library**, choose **Place at playhead**. **Arrangement** shows the region
+and its waveform. The transport and workspace tabs stay visible while you
+scroll. **Save a copy** produces a single file you can move to another native
+installation. Open projects saved by Electron 0.9.1 in that version.
+
 ## 1. Check the audio device
 
 Open **Settings**, then choose **Audio → Devices**.

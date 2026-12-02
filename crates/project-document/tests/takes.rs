@@ -57,6 +57,85 @@ fn recover_an_interrupted_take_even_after_discarding_project_edits() {
     assert_eq!(copy.assets().unwrap()[0].frame_count, 2);
 }
 #[test]
+fn two_tracks_recover_independently_from_the_same_interrupted_capture() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pair.hrs");
+    let recovery = dir.path().join("working");
+    let mut doc = StudioDocument::create(&path, &recovery).unwrap();
+    doc.add_channel("right", "Right", "audio", 0, "right")
+        .unwrap();
+    doc.save().unwrap();
+    let takes = doc
+        .reserve_audio_group(
+            &[("audio-1".into(), 1), ("right".into(), 1)],
+            480,
+            48_000,
+            "session",
+        )
+        .unwrap();
+    let capture = &takes[0].capture_path;
+    assert_eq!(capture, &takes[1].capture_path);
+    assert_eq!(takes[0].recording_config(480).unwrap().channels, 2);
+    let mut wave =
+        bwavfile::WaveWriter::create(capture, audio_import::float_format(48_000, 2)).unwrap();
+    wave.write_broadcast_metadata(&audio_import::broadcast_metadata(
+        "paired",
+        "Heron",
+        "2026-12-03",
+        "00:00:00",
+        480,
+        String::new(),
+    ))
+    .unwrap();
+    let mut writer = wave.audio_frame_writer().unwrap();
+    writer.write_frames(&[0.5_f32, -0.4, 0.25, -0.2]).unwrap();
+    writer.end().unwrap();
+    OpenOptions::new()
+        .append(true)
+        .open(capture)
+        .unwrap()
+        .write_all(&[1, 2, 3])
+        .unwrap();
+    let original = fs::read(capture).unwrap();
+    drop(doc);
+
+    let mut doc = StudioDocument::open(&path, &recovery, OpenMode::Ask).unwrap();
+    doc.finish_take(&takes[1].take.id, true).unwrap();
+    doc.save().unwrap();
+    assert!(!takes[1].path.exists());
+    assert_eq!(fs::read(capture).unwrap(), original);
+    assert_eq!(doc.pending_takes().unwrap().len(), 1);
+    drop(doc);
+    let mut doc = StudioDocument::open(&path, &recovery, OpenMode::Ask).unwrap();
+    doc.finish_take(&takes[0].take.id, true).unwrap();
+    let mut reader = bwavfile::WaveReader::open(&takes[0].path).unwrap();
+    assert_eq!(
+        reader
+            .broadcast_extension()
+            .unwrap()
+            .unwrap()
+            .time_reference,
+        480
+    );
+    let mut samples = [0f32; 2];
+    reader
+        .audio_frame_reader()
+        .unwrap()
+        .read_frames(&mut samples)
+        .unwrap();
+    assert_eq!(samples, [0.5, 0.25]);
+    doc.save().unwrap();
+    assert!(!capture.exists());
+    assert_eq!(doc.assets().unwrap().len(), 2);
+    assert!(
+        doc.clips()
+            .unwrap()
+            .iter()
+            .all(|c| c.placement.start_frame == 480)
+    );
+}
+
+#[test]
 fn interrupted_midi_capture_recovers_notes_and_controls_in_a_single_undoable_region() {
     use heron_dsp_runtime::{
         midi_journal::{MidiJournalHeader, MidiJournalRecord, MidiJournalWriter},
@@ -112,7 +191,10 @@ fn interrupted_midi_capture_recovers_notes_and_controls_in_a_single_undoable_reg
     let captured = fs::read(&cfg.path).unwrap();
     drop(doc);
     let mut doc = StudioDocument::open(&path, &recovery, OpenMode::Saved).unwrap();
-    assert_eq!(doc.midi_take_inventory().unwrap().0, [take.clone()]);
+    assert_eq!(
+        doc.midi_take_inventory().unwrap().0,
+        std::slice::from_ref(&take)
+    );
     doc.finish_midi_take(&take.id).unwrap();
     let revision = doc.revision().unwrap();
     doc.finish_midi_take(&take.id).unwrap();
@@ -160,4 +242,80 @@ fn interrupted_midi_capture_recovers_notes_and_controls_in_a_single_undoable_reg
         .copy_midi_source(&reopened.midi_sources().unwrap()[0].id, &mut bytes)
         .unwrap();
     assert_eq!(bytes, captured);
+}
+#[test]
+fn armed_midi_routes_survive_reopen_and_commit_all_takes_in_one_revision() {
+    use heron_dsp_runtime::midi_journal::{
+        MidiJournalHeader, MidiJournalRecord, MidiJournalWriter,
+    };
+    use heron_project_document::MidiTrackInput;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("set.hrs");
+    let work = dir.path().join("work");
+    let mut doc = StudioDocument::create(&path, &work).unwrap();
+    let tracks = vec!["keys".to_string(), "bass".to_string()];
+    for (i, id) in tracks.iter().enumerate() {
+        doc.add_channel(
+            id,
+            id,
+            "instrument",
+            doc.revision().unwrap(),
+            &format!("add-{id}"),
+        )
+        .unwrap();
+        let input = MidiTrackInput {
+            armed: true,
+            port_id: Some(format!("port-{i}")),
+            port_name: Some(id.clone()),
+            channel: Some(i as u8),
+        };
+        doc.set_midi_track_input(id, &input, doc.revision().unwrap(), &format!("route-{id}"))
+            .unwrap();
+    }
+    doc.save().unwrap();
+    drop(doc);
+    let mut doc = StudioDocument::open(&path, &work, OpenMode::Saved).unwrap();
+    assert!(doc.track_inputs().unwrap().is_empty());
+    let takes = doc.reserve_midi_group(&tracks, 480, "duet").unwrap();
+    let ids = takes.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+    for (i, t) in takes.iter().enumerate() {
+        let config = &t.recording;
+        assert_eq!(config.port_id, Some(format!("port-{i}")));
+        assert_eq!(config.channel, Some(i as u8));
+        let header = MidiJournalHeader {
+            source_id: config.source_id.clone(),
+            clip_id: config.clip_id.clone(),
+            track_id: config.track_id.clone(),
+        };
+        let mut journal = MidiJournalWriter::create(&config.path, &header).unwrap();
+        journal
+            .append(&MidiJournalRecord {
+                timestamp_micros: 500,
+                transport_frame: None,
+                transport_tick: Some(505),
+                port_key: 0,
+                bytes: vec![0x90 | i as u8, 60 + i as u8, 100],
+            })
+            .unwrap();
+        journal.flush().unwrap();
+        if i == 0 {
+            assert!(doc.finish_midi_group(&ids).is_err());
+            assert!(doc.musical_arrangement().unwrap().midi_clips.is_empty());
+        }
+    }
+    let before = doc.revision().unwrap();
+    doc.finish_midi_group(&ids).unwrap();
+    doc.finish_midi_group(&ids).unwrap();
+    assert_eq!(doc.revision().unwrap(), before + 1);
+    assert_eq!(doc.musical_arrangement().unwrap().midi_clips.len(), 2);
+    let undone = doc.undo(before + 1, "undo-recording").unwrap();
+    assert!(doc.musical_arrangement().unwrap().midi_clips.is_empty());
+    doc.redo(undone, "redo-recording").unwrap();
+    doc.save().unwrap();
+    assert!(doc.midi_take_inventory().unwrap().0.is_empty());
+    assert!(
+        takes
+            .iter()
+            .all(|t| !std::path::Path::new(&t.recording.path).exists())
+    );
 }

@@ -1,11 +1,11 @@
+mod settings;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
 use heron_dsp_runtime::{
     protocol::{
-        BounceChannelMode, BounceDither, BounceEncoding, BounceJobState, BounceNormalization,
-        BounceOutputRenderRequest, ControlCommand, ControlResult, LiveMixerGraph,
+        BounceJobState, BounceOutputRenderRequest, ControlCommand, ControlResult, LiveMixerGraph,
     },
     tempo::TempoMap,
 };
@@ -18,76 +18,87 @@ use super::Session;
 use crate::{app::action, arrangement, document::Snapshot};
 
 pub fn panel(session: Rc<Session>) -> impl IntoElement {
-    let active = signal(false);
-    let cancelled = signal(false);
+    let expanded = signal(false);
+    let settings = settings::Settings::new();
+    let form_session = session.clone();
+    let cancelled = session.cancel_bounce;
+    let active = session.bouncing;
     view()
-        .flex_row()
         .gap_2()
         .child(action("Bounce output", move || {
-            if session.busy.get_untracked() {
-                return;
-            }
-            let Some(state) = session.state.get_untracked() else {
-                return;
-            };
-            let session = session.clone();
-            session.busy.set(true);
-            session.tasks.spawn(async move {
-                let result = async {
-                    let selected = pick_save_path(
-                        SaveDialog::new()
-                            .title(crate::i18n::message("Bounce output"))
-                            .file_name("Mix.wav")
-                            .filter(FileFilter::new("WAV, FLAC or MP3", ["wav", "flac", "mp3"])),
-                    )
-                    .await?;
-                    let Some(path) = selected else {
-                        return Ok(String::new());
-                    };
-                    active.set(true);
-                    cancelled.set(false);
-                    render(&session, &state, path, cancelled).await
-                }
-                .await;
-                session
-                    .status
-                    .set(result.unwrap_or_else(|error: String| error));
-                active.set(false);
-                session.busy.set(false);
-            });
+            expanded.set(!expanded.get_untracked())
         }))
+        .child(when(
+            move || expanded.get(),
+            move || {
+                let state = form_session.state.get_untracked()?;
+                Some(
+                    settings.form(
+                        state
+                            .channels
+                            .into_iter()
+                            .filter(|c| c.kind == "output")
+                            .map(|c| (c.id, c.name))
+                            .collect(),
+                    ),
+                )
+            },
+        ))
         .child(dynamic(move || {
-            active
-                .get()
-                .then(|| action("Cancel bounce", move || cancelled.set(true)))
+            let session = session.clone();
+            expanded.get().then(|| {
+                action("Export audio", move || {
+                    if session.busy.get_untracked() {
+                        return;
+                    }
+                    let Some(state) = session.state.get_untracked() else {
+                        return;
+                    };
+                    let export = match settings.read() {
+                        Ok(v) => v,
+                        Err(e) => {
+                            session.status.set(e);
+                            return;
+                        }
+                    };
+                    let session = session.clone();
+                    session.busy.set(true);
+                    session.tasks.spawn(async move {
+                        let result = async {
+                            let extension = export.extension();
+                            let selected = pick_save_path(
+                                SaveDialog::new()
+                                    .title(crate::i18n::message("Bounce output"))
+                                    .file_name(format!("Mix.{extension}"))
+                                    .filter(FileFilter::new(extension.to_uppercase(), [extension])),
+                            )
+                            .await?;
+                            let Some(path) = selected else {
+                                return Ok(String::new());
+                            };
+                            if !path
+                                .extension()
+                                .is_some_and(|suffix| suffix.eq_ignore_ascii_case(extension))
+                            {
+                                return Err(format!("Choose a .{extension} destination"));
+                            }
+                            active.set(true);
+                            cancelled.set(false);
+                            render(&session, state, path, cancelled, export).await
+                        }
+                        .await;
+                        session
+                            .status
+                            .set(result.unwrap_or_else(|error: String| error));
+                        active.set(false);
+                        session.busy.set(false);
+                    });
+                })
+            })
         }))
 }
 
-fn encoding(path: &Path) -> Result<BounceEncoding, String> {
-    match path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "wav" => Ok(BounceEncoding::WavFloat),
-        "flac" => Ok(BounceEncoding::Flac {
-            bits: 24,
-            compression: 5,
-            dither: BounceDither::Off,
-        }),
-        "mp3" => Ok(BounceEncoding::Mp3Cbr { kbps: 320 }),
-        _ => Err("Choose a WAV, FLAC or MP3 destination".into()),
-    }
-}
-
-fn end_frame(graph: &LiveMixerGraph) -> Result<u64, String> {
-    let tempo = TempoMap::new(
-        graph.tempo_events.clone(),
-        graph.time_signature_events.clone(),
-    )
-    .map_err(|e| e.to_string())?;
+fn end_frame(graph: &LiveMixerGraph, tempo: &TempoMap) -> Result<u64, String> {
     let mut end = 0;
     for clip in &graph.clips {
         let stop = clip
@@ -116,19 +127,35 @@ fn end_frame(graph: &LiveMixerGraph) -> Result<u64, String> {
 
 async fn render(
     session: &Session,
-    state: &Snapshot,
+    state: Snapshot,
     destination: PathBuf,
     cancelled: Signal<bool>,
+    export: settings::Export,
 ) -> Result<String, String> {
-    let encoding = encoding(&destination)?;
-    let playback = super::freeze::playback(state)?;
+    let doc = session
+        .document
+        .borrow()
+        .clone()
+        .ok_or("Open a Studio document")?;
+    let captured = session.capture_plugins(&doc, state).await?;
+    let playback = super::freeze::playback(&captured)?;
     let state = playback.as_ref();
     let graph = arrangement::graph(state, arrangement::PROJECT_SAMPLE_RATE)?;
-    let end_frame = end_frame(&graph)?;
+    let tempo = TempoMap::new(
+        graph.tempo_events.clone(),
+        graph.time_signature_events.clone(),
+    )
+    .map_err(|e| e.to_string())?;
+    let range = settings::frames(
+        &tempo,
+        graph.sample_rate,
+        end_frame(&graph, &tempo)?,
+        export.bars,
+    )?;
     let output_channel_id = graph
         .channels
         .iter()
-        .find(|c| c.kind == "output")
+        .find(|c| c.kind == "output" && c.id == export.output)
         .ok_or("No output channel")?
         .id
         .clone();
@@ -150,37 +177,32 @@ async fn render(
             .revision
             .try_into()
             .map_err(|_| "Invalid document revision")?,
-        target_sample_rate: graph.sample_rate,
+        target_sample_rate: export.rate,
         graph,
         output_channel_id,
-        start_frame: 0,
-        end_frame,
-        channel_mode: BounceChannelMode::Stereo,
-        include_tail: true,
-        encoding,
-        normalization: BounceNormalization::Off,
+        start_frame: range.start,
+        end_frame: range.end,
+        channel_mode: export.mode,
+        include_tail: export.tail,
+        encoding: export.encoding,
+        normalization: export.normalization,
         scratch_path: path_string(&staging.path().join("scratch"))?,
         encoded_path: path_string(&encoded)?,
     };
-    let doc = session
-        .document
-        .borrow()
-        .clone()
-        .ok_or("Open a Studio document")?;
     let mut rack = session
         .rack
         .prepare(
             &session.audio,
             &doc,
             state,
-            request.target_sample_rate,
+            request.graph.sample_rate,
             operation.clone(),
         )
         .await?;
     request.graph.plugins = std::mem::take(&mut rack.plugins);
     let bounce = run_job(session, request, cancelled).await;
     session.rack.retire(&session.audio, &mut rack).await?;
-    if !bounce? {
+    if !bounce? || cancelled.get_untracked() {
         return Ok("Bounce cancelled".into());
     }
     let target = destination.clone();

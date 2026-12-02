@@ -69,7 +69,7 @@ impl LiveFile {
                 io::copy(&mut file, target)?;
                 Ok(())
             },
-            |db| super::repository::validate(&db.read_transaction()?),
+            super::repository::open_schema,
         )?;
         Ok((Self { path, locked: file }, working))
     }

@@ -1,4 +1,5 @@
 export type { AudioHostGraph } from "./wire"
+export { clipSourceFields, type AudioMediaLocation, type NativeAssetLocation } from "./wire/graph"
 export * from "./audio-host-events"
 export * from "./audio-host-editor-windows"
 export * from "./audio-host-graph-transactions"

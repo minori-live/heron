@@ -110,14 +110,17 @@ async fn measure(
                 let (delay, _) = crate::plugin_instance::load(
                     audio,
                     &instance,
-                    locator,
-                    false,
-                    PluginStateEnvelope {
-                        version: 1,
-                        chunks: vec![],
+                    crate::plugin_instance::Load {
+                        locator,
+                        instrument: false,
+                        state: PluginStateEnvelope {
+                            version: 1,
+                            chunks: vec![],
+                        },
+                        rate: settings.sample_rate,
+                        ara_factory_class_id: None,
+                        routing: &Default::default(),
                     },
-                    settings.sample_rate,
-                    None,
                 )
                 .await?;
                 loaded.push(instance.clone());

@@ -34,6 +34,23 @@ enum Command {
         expected: i64,
         operation: String,
     },
+    MidiInput {
+        channel: String,
+        input: heron_project_document::MidiTrackInput,
+        expected: i64,
+        operation: String,
+    },
+    SplitRegion {
+        id: String,
+        frame: i64,
+        expected: i64,
+        operation: String,
+    },
+    KeySignatures {
+        events: Vec<heron_project_document::midi::KeySignature>,
+        expected: i64,
+        operation: String,
+    },
     ImportMidi {
         source: PathBuf,
         plan: MidiImport,
@@ -206,6 +223,7 @@ enum Reply {
         clips: Vec<heron_project_document::AudioClip>,
         sends: Vec<heron_project_document::StudioSend>,
         inputs: std::collections::BTreeMap<String, TrackInput>,
+        midi_inputs: std::collections::BTreeMap<String, heron_project_document::MidiTrackInput>,
         plugins: Vec<StudioPlugin>,
         musical: MusicalArrangement,
         freezes: Vec<(FreezeSource, Asset)>,
@@ -365,6 +383,7 @@ fn apply(doc: &mut StudioDocument, cmd: Command) -> Result<Reply, DocumentError>
             clips: doc.clips()?,
             sends: doc.sends()?,
             inputs: doc.track_inputs()?,
+            midi_inputs: doc.midi_track_inputs()?,
             plugins: doc.plugins()?,
             musical: doc.musical_arrangement()?,
             freezes: doc
@@ -372,6 +391,29 @@ fn apply(doc: &mut StudioDocument, cmd: Command) -> Result<Reply, DocumentError>
                 .into_iter()
                 .map(|f| (f.source, f.asset.into()))
                 .collect(),
+        },
+        Command::MidiInput {
+            channel,
+            input,
+            expected,
+            operation,
+        } => Reply::Committed {
+            revision: doc.set_midi_track_input(&channel, &input, expected, &operation)?,
+        },
+        Command::SplitRegion {
+            id,
+            frame,
+            expected,
+            operation,
+        } => Reply::Committed {
+            revision: doc.split_audio_region(&id, frame, expected, &operation)?,
+        },
+        Command::KeySignatures {
+            events,
+            expected,
+            operation,
+        } => Reply::Committed {
+            revision: doc.replace_key_signatures(&events, expected, &operation)?,
         },
         Command::Input {
             channel,

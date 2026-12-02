@@ -121,7 +121,20 @@ change leaves it untouched and displays a warning. If the project was saved but
 the audio graph could not be deployed completely, the new selection remains
 the project value and the editor reports the degraded audio state.
 
+In native Studio, open **Audio layout and sidechain** on the plug-in slot. In
+Live, stop Perform and open the same control in the rack. Heron scans the
+installed class and shows its supported layouts. Choose a source track under
+the auxiliary input to use its post-pan audio as the key. Select **None** to
+disconnect it. The saved project or show includes both selections.
+
 ## Missing or failed plug-ins
+
+In native Studio, an unavailable effect passes audio through. A missing instrument
+stays silent while the other tracks play. The Mixer shows the cause on the slot.
+Reinstall the same plug-in at its saved location and choose **Retry plug-in** to
+restore its saved parameters. Opening and playing the project preserves the slot
+and its stored state. To export with that processor omitted, choose **Bypass**
+explicitly before bouncing.
 
 Use [Plugin Analysis](plugin-analysis.md) to measure an independent effect chain's
 response, harmonics, Hammerstein approximation and performance.

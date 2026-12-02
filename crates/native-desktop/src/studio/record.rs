@@ -1,132 +1,264 @@
-use super::{Edit, Session, Snapshot};
+use super::{Document, Edit, Session, Snapshot};
 use crate::{app::action, arrangement};
 use heron_dsp_runtime::protocol::{ControlCommand, ControlResult};
 use heron_project_document::takes::take_id;
 use nsh_core::prelude::*;
-use std::rc::Rc;
+use std::{path::PathBuf, rc::Rc};
 
+mod application;
 #[cfg(test)]
 mod tests;
 
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Capture {
+    audio_ids: Vec<String>,
+    audio_path: Option<PathBuf>,
+}
+
+fn targets(state: &Snapshot, selected: &str) -> Vec<(String, u16)> {
+    let available = state
+        .channels
+        .iter()
+        .filter(|c| c.kind == "audio" && !state.freezes.iter().any(|f| f.source.channel == c.id));
+    let explicit =
+        state.inputs.values().any(|i| i.armed) || state.midi_inputs.values().any(|i| i.armed);
+    available
+        .filter_map(|c| {
+            let input = state.inputs.get(&c.id).cloned().unwrap_or_default();
+            (input.armed || (!explicit && c.id == selected))
+                .then(|| (c.id.clone(), if input.stereo { 2 } else { 1 }))
+        })
+        .collect()
+}
+
 impl Session {
-    fn start_take(self: &Rc<Self>, channels: u16) {
+    pub(super) fn start_armed(self: &Rc<Self>) {
         if self.busy.get_untracked() {
             return;
         }
-        let Some(document) = self.document.borrow().as_ref().cloned() else {
+        let (Some(doc), Some(state)) = (self.document.borrow().clone(), self.state.get_untracked())
+        else {
             return;
         };
-        let Some(state) = self.state.get_untracked() else {
-            return;
-        };
-        let session = self.clone();
         self.busy.set(true);
+        let s = self.clone();
         self.tasks.spawn(async move {
-            let result = async {
-                let frame = session.audio.host.telemetry();
-                if frame.sample_rate == 0 {
-                    return Err("Start the input device before recording".into());
+            match s.begin_capture(&doc, &state).await {
+                Ok(capture) => {
+                    s.capture.set(Some(capture));
+                    s.status.set(crate::i18n::message("Recording input"));
                 }
-                let start = i64::try_from(
-                    u128::from(frame.position_frames)
-                        * u128::from(arrangement::PROJECT_SAMPLE_RATE)
-                        / u128::from(frame.sample_rate),
-                )
-                .map_err(|_| "Recording position is out of range")?;
-                let id = session.next_operation();
-                let key = take_id(&id);
-                let next = document
-                    .edit(
-                        Edit::ReserveTake {
-                            channel: session.selected.get_untracked(),
-                            start,
-                            rate: frame.sample_rate,
-                            channels,
-                        },
-                        &state,
-                        id,
-                    )
-                    .await?;
-                let take = next
-                    .takes
-                    .iter()
-                    .find(|t| t.take.id == key)
-                    .ok_or("Recording reservation was lost")?;
-                let config = take
-                    .recording_config(
-                        i64::try_from(frame.position_frames)
-                            .map_err(|_| "Invalid recording position")?,
-                    )
-                    .map_err(|e| e.to_string())?;
-                session.state.set(Some(next.clone()));
-                if take.path.try_exists().map_err(|e| e.to_string())? {
-                    return Err("Recover the existing take before recording".into());
+                Err(e) => {
+                    if let Ok(state) = doc.snapshot().await {
+                        s.state.set(Some(state));
+                    }
+                    s.busy.set(false);
+                    s.status.set(e);
                 }
-                let mut armed = next.clone();
-                armed.armed_audio = Some((take.take.channel.clone(), channels));
-                session.deploy(&document, &armed).await?;
-                let ControlResult::Accepted = session
-                    .audio
-                    .request(ControlCommand::StartRecording { config })
-                    .await?
-                else {
-                    return Err("Recorder did not acknowledge the take".into());
-                };
-                if let Err(err) = session.audio.transport("record").await {
-                    let _ = session.audio.request(ControlCommand::StopRecording).await;
-                    return Err(err);
-                }
-                session.capture.set(Some(key));
-                session.status.set(crate::i18n::message("Recording input"));
-                Ok(())
-            }
-            .await;
-            if let Err(err) = result {
-                session.busy.set(false);
-                session.status.set(err);
             }
         });
     }
 
-    pub(super) fn stop_take(self: &Rc<Self>) {
-        let Some(id) = self.capture.get_untracked() else {
-            return;
+    pub(super) async fn begin_capture(
+        &self,
+        doc: &Document,
+        state: &Snapshot,
+    ) -> Result<Capture, String> {
+        self.apply_pending_seek().await?;
+        let ControlResult::TransportSnapshot { transport: frame } = self
+            .audio
+            .request(ControlCommand::TransportSnapshot)
+            .await?
+        else {
+            return Err("Could not read the transport position".into());
+        };
+        if frame.sample_rate == 0 {
+            return Err("Start the input device before recording".into());
+        }
+        let position =
+            u64::try_from(frame.position_frames).map_err(|_| "Invalid recording position")?;
+        let start = i64::try_from(
+            u128::from(position) * u128::from(arrangement::PROJECT_SAMPLE_RATE)
+                / u128::from(frame.sample_rate),
+        )
+        .map_err(|_| "Recording position is out of range")?;
+        let time_reference = frame.position_frames;
+        let tracks = targets(state, &self.selected.get_untracked());
+        application::check_sources(self, state, &tracks).await?;
+        let operation = self.next_operation();
+        let key = take_id(&operation);
+        let mut reserved = if tracks.is_empty() {
+            state.clone()
+        } else {
+            doc.edit(
+                Edit::ReserveAudioGroup {
+                    tracks: tracks.clone(),
+                    start,
+                    rate: frame.sample_rate,
+                },
+                state,
+                operation.clone(),
+            )
+            .await?
+        };
+        self.state.set(Some(reserved.clone()));
+        let audio: Vec<_> = reserved
+            .takes
+            .iter()
+            .filter(|t| t.take.id == key || t.take.capture.as_ref().is_some_and(|g| g.group == key))
+            .cloned()
+            .collect();
+        if audio.len() != tracks.len() || audio.iter().any(|t| t.placed) {
+            return Err("Recording reservation was lost".into());
+        }
+        let config = audio
+            .first()
+            .map(|take| {
+                take.recording_config(time_reference)
+                    .map_err(|e| e.to_string())
+            })
+            .transpose()?;
+        let audio_path = audio.first().map(|t| t.capture_path.clone());
+        if let Some(path) = &audio_path
+            && path.try_exists().map_err(|e| e.to_string())?
+        {
+            return Err("Recover the existing take before recording".into());
+        }
+        let (next, midi) = self
+            .prepare_midi_group(doc, &reserved, &operation, position, frame.sample_rate)
+            .await?;
+        if midi.is_empty() && audio.is_empty() {
+            return Err("Arm an audio or instrument track before recording".into());
+        }
+        reserved = next;
+        self.state.set(Some(reserved.clone()));
+        reserved.armed_audio = tracks;
+        self.deploy(doc, &reserved).await?;
+        let mut audio_started = false;
+        let activation = async {
+            if let Some(config) = config {
+                if !matches!(
+                    self.audio
+                        .request(ControlCommand::StartRecording { config })
+                        .await?,
+                    ControlResult::Accepted
+                ) {
+                    return Err("Recorder did not acknowledge the take".into());
+                }
+                audio_started = true;
+            }
+            if !midi.is_empty() {
+                self.start_midi_group(&midi).await?;
+            }
+            self.audio.transport("record").await.map(|_| ())
+        }
+        .await;
+        if let Err(error) = activation {
+            self.abort_midi_group().await;
+            if audio_started {
+                let _ = self.audio.request(ControlCommand::StopRecording).await;
+            }
+            reserved.armed_audio.clear();
+            reserved.armed_midi.clear();
+            self.state.set(Some(reserved.clone()));
+            if let Err(restore) = self.deploy(doc, &reserved).await {
+                return Err(format!("{error}. Could not restore playback: {restore}"));
+            }
+            return Err(error);
+        }
+        Ok(Capture {
+            audio_ids: audio.into_iter().map(|t| t.take.id).collect(),
+            audio_path,
+        })
+    }
+
+    pub(super) fn stop_armed(self: &Rc<Self>) {
+        let s = self.clone();
+        self.tasks.spawn(async move {
+            if let Err(e) = s.finish_capture().await {
+                s.status.set(e);
+            }
+        });
+    }
+
+    pub(crate) async fn finish_capture(&self) -> Result<(), String> {
+        let Some(capture) = self.capture.get_untracked() else {
+            return Ok(());
         };
         if self.stopping_capture.replace(true) {
-            return;
+            return Err("Recorder is finalizing its journals".into());
         }
-        let session = self.clone();
-        self.tasks.spawn(async move {
-            let result = async {
-                let stop = session.audio.transport("stop").await;
-                let ControlResult::RecordingStopped { recording } =
-                    session.audio.request(ControlCommand::StopRecording).await?
-                else {
-                    return Err("Recorder did not finalize the take".into());
-                };
-                let state = session.state.get_untracked().ok_or("Project is closed")?;
-                let take = state.takes.iter().find(|t| t.take.id == id)
-                    .ok_or("Recording journal is missing")?;
-                if take.path != std::path::Path::new(&recording.path) || recording.frame_count <= 0 {
-                    return Err("No complete recording frames were received; the take is available for recovery".into());
-                }
-                let document = session.document.borrow().clone().ok_or("Project is closed")?;
-                let next = document.edit(Edit::FinishTake { id, repair: false }, &state, session.next_operation()).await?;
-                session.state.set(Some(next.clone()));
-                session.deploy(&document, &next).await?;
-                stop?;
-                Ok(crate::i18n::formatted(
-                    "Recorded {frames} frames, {dropped} dropped",
-                    &[("frames", recording.frame_count.to_string()), ("dropped", recording.dropout_frames.to_string())],
-                ))
-            }.await;
-            session.capture.set(None);
-            session.stopping_capture.set(false);
-            session.busy.set(false);
-            session
-                .status
-                .set(result.unwrap_or_else(|error: String| error));
-        });
+        let result = self.finalize_capture(capture).await;
+        self.capture.set(None);
+        self.stopping_capture.set(false);
+        self.busy.set(false);
+        result
+    }
+
+    async fn finalize_capture(&self, capture: Capture) -> Result<(), String> {
+        let doc = self.document.borrow().clone().ok_or("Project is closed")?;
+        let current = self.state.get_untracked().ok_or("Project is closed")?;
+        let with_midi = !self.midi_capture.get_untracked().is_empty();
+        let drained = self.drain_midi_group(&current).await;
+        let stop = self.audio.transport("stop").await;
+        let closed = match capture.audio_path {
+            Some(path) => match self.audio.request(ControlCommand::StopRecording).await {
+                Ok(ControlResult::RecordingStopped { recording }) if recording.frame_count > 0 && std::path::Path::new(&recording.path) == path => Ok(Some(recording)),
+                Ok(_) => Err("No complete recording frames were received; the take is available for recovery".to_owned()),
+                Err(error) => Err(error),
+            },
+            None => Ok(None),
+        };
+        let midi = match drained {
+            Ok(takes) => self.place_midi_group(&doc, &current, takes).await,
+            Err(error) => Err(error),
+        };
+        let mut state = match &midi {
+            Ok(next) => next.clone(),
+            Err(_) => doc.snapshot().await.unwrap_or(current),
+        };
+        let audio = match closed {
+            Ok(Some(recording)) => doc
+                .edit(
+                    Edit::FinishAudioGroup(capture.audio_ids),
+                    &state,
+                    self.next_operation(),
+                )
+                .await
+                .map(|next| {
+                    state = next;
+                    Some(recording)
+                }),
+            other => other,
+        };
+        if audio.is_err()
+            && let Ok(observed) = doc.snapshot().await
+        {
+            state = observed;
+        }
+        state.armed_audio.clear();
+        state.armed_midi.clear();
+        self.state.set(Some(state.clone()));
+        let published = self.deploy(&doc, &state).await;
+        let audio = audio?;
+        midi?;
+        stop?;
+        published?;
+        if let Some(recording) = audio {
+            let message = crate::i18n::formatted(
+                "Recorded {frames} frames, {dropped} dropped",
+                &[
+                    ("frames", recording.frame_count.to_string()),
+                    ("dropped", recording.dropout_frames.to_string()),
+                ],
+            );
+            self.status.set(if with_midi {
+                format!("{} · {message}", self.status.get_untracked())
+            } else {
+                message
+            });
+        }
+        Ok(())
     }
 }
 
@@ -138,7 +270,7 @@ pub fn panel(session: Rc<Session>, state: &Snapshot) -> impl IntoElement + use<>
         dynamic(move || {
             let stop = stop.clone();
             if capture.get().is_some() {
-                view().child(action("Stop recording", move || stop.stop_take()))
+                view().child(action("Stop recording", move || stop.stop_armed()))
             } else {
                 let id = route.selected.get();
                 let Some(input) = route.state.with(|state| {
@@ -147,11 +279,21 @@ pub fn panel(session: Rc<Session>, state: &Snapshot) -> impl IntoElement + use<>
                         .channels
                         .iter()
                         .any(|c| c.id == id && c.kind == "audio")
-                        .then(|| state.inputs.get(&id).copied().unwrap_or_default())
+                        .then(|| state.inputs.get(&id).cloned().unwrap_or_default())
                 }) else {
                     return view();
                 };
-                let label = if input.stereo {
+                let has_arms = route.state.with(|s| {
+                    s.as_ref().is_some_and(|s| {
+                        s.inputs.values().any(|v| v.armed)
+                            || s.midi_inputs.values().any(|v| v.armed)
+                    })
+                });
+                let label = if has_arms {
+                    crate::i18n::message("Record armed tracks")
+                } else if input.application.is_some() {
+                    crate::i18n::message("Record application audio")
+                } else if input.stereo {
                     crate::i18n::formatted(
                         "Record inputs {first}–{last}",
                         &[
@@ -166,22 +308,34 @@ pub fn panel(session: Rc<Session>, state: &Snapshot) -> impl IntoElement + use<>
                     )
                 };
                 let recorder = route.clone();
-                let mut row = view().flex_row().gap_2().child(action(label, move || {
-                    recorder.start_take(if input.stereo { 2 } else { 1 })
-                }));
+                let mut row = view()
+                    .flex_row()
+                    .gap_2()
+                    .child(action(label, move || recorder.start_armed()));
                 for (label, change) in [
+                    (
+                        if input.armed {
+                            "Disarm audio track"
+                        } else {
+                            "Arm audio track"
+                        },
+                        heron_project_document::TrackInput {
+                            armed: !input.armed,
+                            ..input.clone()
+                        },
+                    ),
                     (
                         "Previous input",
                         heron_project_document::TrackInput {
                             first: input.first.saturating_sub(1).max(1),
-                            ..input
+                            ..input.clone()
                         },
                     ),
                     (
                         "Next input",
                         heron_project_document::TrackInput {
                             first: (input.first + 1).min(32 - u16::from(input.stereo)),
-                            ..input
+                            ..input.clone()
                         },
                     ),
                     (
@@ -193,7 +347,7 @@ pub fn panel(session: Rc<Session>, state: &Snapshot) -> impl IntoElement + use<>
                         heron_project_document::TrackInput {
                             first: input.first.min(if input.stereo { 32 } else { 31 }),
                             stereo: !input.stereo,
-                            ..input
+                            ..input.clone()
                         },
                     ),
                     (
@@ -204,15 +358,21 @@ pub fn panel(session: Rc<Session>, state: &Snapshot) -> impl IntoElement + use<>
                         },
                         heron_project_document::TrackInput {
                             monitoring: !input.monitoring,
-                            ..input
+                            ..input.clone()
                         },
                     ),
                 ] {
+                    if input.application.is_some()
+                        && matches!(label, "Previous input" | "Next input")
+                    {
+                        continue;
+                    }
+                    let changed = input != change;
                     let edit = route.clone();
                     let id = id.clone();
                     row = row.child(action(label, move || {
-                        if input != change {
-                            edit.edit(Edit::Input(id.clone(), change))
+                        if changed {
+                            edit.edit(Edit::Input(id.clone(), change.clone()))
                         }
                     }));
                 }
@@ -220,6 +380,7 @@ pub fn panel(session: Rc<Session>, state: &Snapshot) -> impl IntoElement + use<>
             }
         })
         .into_element(),
+        application::panel(session.clone(), state).into_element(),
     ];
     for issue in &state.take_issues {
         rows.push(

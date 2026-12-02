@@ -1,0 +1,244 @@
+use crate::{
+    app::action,
+    editor::Class,
+    i18n::{caption, message},
+    tasks::WindowTasks,
+};
+use heron_dsp_runtime::protocol::{
+    LivePluginAuxInputBus, PluginAudioMode as Mode, PluginFormat, PluginLocator,
+};
+use heron_project_document::{
+    live::{ChannelKind, LiveActivation},
+    plugin_audio::{Connections, PluginAudio},
+};
+use nsh_core::prelude::*;
+use std::{path::Path, rc::Rc};
+
+pub(crate) fn preferred(class: &Class) -> PluginAudio {
+    let modes = &class.supported_audio_modes;
+    PluginAudio {
+        mode: if modes.contains(&Mode::Stereo) {
+            Mode::Stereo
+        } else {
+            modes.first().copied().unwrap_or_default()
+        },
+        ..Default::default()
+    }
+}
+
+fn label(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Mono => "Mono",
+        Mode::Stereo => "Stereo",
+        Mode::MonoToStereo => "Mono to stereo",
+        Mode::DualMono => "Dual mono",
+    }
+}
+
+pub(crate) struct Sources {
+    graph: Connections,
+    inputs: Vec<(String, String)>,
+}
+impl Sources {
+    pub fn studio(s: &crate::document::Snapshot) -> Self {
+        let mut graph = Connections::default();
+        for c in &s.channels {
+            if let Some(out) = &c.output_id {
+                graph.add(&c.id, out)
+            }
+        }
+        for send in &s.sends {
+            graph.add(&send.source, &send.target);
+        }
+        for slot in &s.plugins {
+            add_buses(&mut graph, &slot.slot.channel, &slot.slot.audio);
+        }
+        Self {
+            graph,
+            inputs: s
+                .channels
+                .iter()
+                .filter(|c| matches!(c.kind.as_str(), "audio" | "instrument" | "aux"))
+                .map(|c| (c.id.clone(), c.name.clone()))
+                .collect(),
+        }
+    }
+    pub fn live(rig: &LiveActivation) -> Self {
+        let mut graph = Connections::default();
+        for c in &rig.channels {
+            if let Some(out) = &c.output {
+                graph.add(&c.id, out)
+            }
+        }
+        for send in &rig.sends {
+            graph.add(&send.source, &send.destination);
+        }
+        for slot in &rig.plugins {
+            add_buses(&mut graph, &slot.channel, &slot.audio);
+        }
+        Self {
+            graph,
+            inputs: rig
+                .channels
+                .iter()
+                .filter(|c| {
+                    matches!(
+                        c.kind,
+                        ChannelKind::Audio | ChannelKind::Instrument | ChannelKind::Aux
+                    )
+                })
+                .map(|c| (c.id.clone(), c.name.clone()))
+                .collect(),
+        }
+    }
+    pub fn for_channel(&self, id: &str) -> Vec<(String, String)> {
+        self.inputs
+            .iter()
+            .filter(|(source, _)| self.graph.can_connect(source, id))
+            .cloned()
+            .collect()
+    }
+}
+fn add_buses(graph: &mut Connections, target: &str, audio: &PluginAudio) {
+    for bus in &audio.buses {
+        if let Some(source) = &bus.source_channel_id {
+            graph.add(source, target);
+        }
+    }
+}
+
+pub(crate) struct Slot {
+    pub locator: PluginLocator,
+    pub builtin: Option<String>,
+    pub instrument: bool,
+    pub audio: PluginAudio,
+}
+impl Slot {
+    fn inspect(&self) -> Result<Class, String> {
+        let id = self
+            .builtin
+            .as_deref()
+            .or_else(|| self.locator.artifact_path.strip_prefix("builtin:"));
+        let locator = if let Some(id) = id {
+            crate::builtin::resolve(id, &self.locator, self.instrument)?
+        } else {
+            self.locator.clone()
+        };
+        crate::editor::probe_layouts(Path::new(&locator.artifact_path))?
+            .into_iter()
+            .find(|c| c.class_id == locator.native_id)
+            .ok_or_else(|| message("Saved plug-in class unavailable"))
+    }
+}
+
+pub(crate) fn panel(
+    tasks: WindowTasks,
+    slot: Slot,
+    sources: Vec<(String, String)>,
+    change: impl Fn(PluginAudio) + 'static,
+) -> impl IntoElement {
+    let slot = Rc::new(slot);
+    let result = signal(None::<Result<Class, String>>);
+    let scanning = signal(false);
+    let inspect = slot.clone();
+    let change = Rc::new(change);
+    view()
+        .gap_1()
+        .child(text(message(label(slot.audio.mode))))
+        .child(action("Audio layout and sidechain", move || {
+            if scanning.get_untracked() {
+                return;
+            }
+            if result.get_untracked().is_some() {
+                result.set(None);
+                return;
+            }
+            scanning.set(true);
+            let slot = Slot {
+                locator: inspect.locator.clone(),
+                builtin: inspect.builtin.clone(),
+                instrument: inspect.instrument,
+                audio: inspect.audio.clone(),
+            };
+            tasks.spawn(async move {
+                result.set(Some(
+                    blocking(move || slot.inspect())
+                        .await
+                        .map_err(|e| e.to_string())
+                        .and_then(|r| r),
+                ));
+                scanning.set(false);
+            });
+        }))
+        .child(dynamic(move || {
+            let mut rows = Vec::new();
+            if scanning.get() {
+                rows.push(caption("Scanning plug-in layouts").into_element());
+            }
+            match result.get() {
+                Some(Err(error)) => rows.push(text(error).into_element()),
+                Some(Ok(class)) => {
+                    for mode in [Mode::Mono, Mode::MonoToStereo, Mode::Stereo, Mode::DualMono] {
+                        let mono = class.supported_audio_modes.contains(&Mode::Mono);
+                        let duplicates = mode == Mode::MonoToStereo
+                            && !slot.instrument
+                            && mono
+                            && !class.supported_audio_modes.contains(&mode);
+                        let dual = mode == Mode::DualMono
+                            && !slot.instrument
+                            && class.ara.is_none()
+                            && slot.locator.format == PluginFormat::Vst3
+                            && mono;
+                        if !(duplicates || dual || class.supported_audio_modes.contains(&mode)) {
+                            continue;
+                        }
+                        let mut audio = slot.audio.clone();
+                        audio.mode = mode;
+                        audio.duplicate_mono_output = duplicates;
+                        let change = change.clone();
+                        rows.push(
+                            action(label(mode), move || change(audio.clone())).into_element(),
+                        );
+                    }
+                    for bus in class.buses.into_iter().filter(|b| {
+                        b.direction == "input" && b.kind == "aux" && (1..=2).contains(&b.channels)
+                    }) {
+                        let key = match (bus.port_key, slot.locator.format) {
+                            (Some(key), _) => key,
+                            (None, PluginFormat::Vst3) => format!("vst3:audio:input:{}", bus.index),
+                            (None, PluginFormat::Clap) => continue,
+                        };
+                        let current = slot
+                            .audio
+                            .buses
+                            .iter()
+                            .find(|b| b.input_port_key == key)
+                            .and_then(|b| b.source_channel_id.as_ref());
+                        let name = current
+                            .and_then(|id| sources.iter().find(|(s, _)| s == id))
+                            .map(|(_, name)| name.clone())
+                            .unwrap_or_else(|| message("None"));
+                        rows.push(text(format!("{} · {}", bus.name, name)).into_element());
+                        for (source, name) in std::iter::once((None, message("None")))
+                            .chain(sources.iter().map(|(id, n)| (Some(id.clone()), n.clone())))
+                        {
+                            let mut audio = slot.audio.clone();
+                            audio.buses.retain(|b| b.input_port_key != key);
+                            if source.is_some() {
+                                audio.buses.push(LivePluginAuxInputBus {
+                                    input_port_key: key.clone(),
+                                    name: bus.name.clone(),
+                                    channels: bus.channels as u8,
+                                    source_channel_id: source,
+                                });
+                            }
+                            let change = change.clone();
+                            rows.push(action(name, move || change(audio.clone())).into_element());
+                        }
+                    }
+                }
+                None => {}
+            }
+            view().gap_1().child(rows)
+        }))
+}

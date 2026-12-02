@@ -5,10 +5,16 @@ use nsh_base::{SliderValue, button, slider};
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
-const WIDTH: f32 = 560.;
+const REGION_HEIGHT: f32 = 43.;
 
-fn playhead(s: &Session) -> Option<i64> {
+pub(super) fn playhead(s: &Session) -> Option<i64> {
+    if let Some(frame) = s.pending_seek.get() {
+        return Some(frame);
+    }
     let clock = s.audio.host.telemetry();
+    if clock.sample_rate == 0 {
+        return Some(0);
+    }
     let rate = u128::from(clock.sample_rate);
     let frames =
         (u128::from(clock.position_frames) * u128::from(PROJECT_SAMPLE_RATE)).checked_div(rate)?;
@@ -16,7 +22,7 @@ fn playhead(s: &Session) -> Option<i64> {
 }
 
 pub fn panel(session: Rc<Session>) -> impl IntoElement {
-    let selected = signal(String::new());
+    let selected = session.selected_region;
     let origin = signal(0_i64);
     let span = signal(i64::from(PROJECT_SAMPLE_RATE) * 8);
     dynamic(move || {
@@ -26,7 +32,8 @@ pub fn panel(session: Rc<Session>) -> impl IntoElement {
         }
         let start = origin.get();
         let length = span.get();
-        let scale = WIDTH as f64 / length as f64;
+        let lane_width = (window().width.0 - 48.).max(1.);
+        let scale = f64::from(lane_width) / length as f64;
         let follow = session.clone();
         let seek = session.clone();
         let position = signal(
@@ -65,7 +72,7 @@ pub fn panel(session: Rc<Session>) -> impl IntoElement {
             )
             .child(
                 slider()
-                    .w(px(WIDTH))
+                    .w(px(lane_width))
                     .min(start as f64)
                     .max(start.saturating_add(length) as f64)
                     .step(1.)
@@ -81,23 +88,10 @@ pub fn panel(session: Rc<Session>) -> impl IntoElement {
                         let SliderValue::Single(frame) = v else {
                             return;
                         };
-                        let clock = seek.audio.host.telemetry();
-                        if clock.sample_rate == 0 {
-                            seek.status.set(crate::i18n::message(
-                                "Start the output device before seeking",
-                            ));
-                            return;
-                        }
-                        let device_frame = (*frame * f64::from(clock.sample_rate)
-                            / f64::from(PROJECT_SAMPLE_RATE))
-                        .round() as i64;
+                        let project_frame = frame.round() as i64;
                         let seek = seek.clone();
                         seek.tasks.spawn(async move {
-                            if let Err(e) = seek
-                                .audio
-                                .position_transport("seek", Some(device_frame))
-                                .await
-                            {
+                            if let Err(e) = seek.seek_to(project_frame).await {
                                 seek.status.set(e)
                             }
                         });
@@ -105,14 +99,18 @@ pub fn panel(session: Rc<Session>) -> impl IntoElement {
             );
         for channel in state.channels.iter().filter(|c| c.kind == "audio") {
             let mut track = view()
-                .w(px(WIDTH))
-                .bg(rgb(0x26313a))
-                .child(text(channel.name.clone()));
-            for clip in state
+                .relative()
+                .w(px(lane_width))
+                .overflow_hidden()
+                .bg(rgb(0x26313a));
+            let mut row_ends: Vec<f32> = Vec::new();
+            let mut clips: Vec<_> = state
                 .clips
                 .iter()
                 .filter(|c| c.placement.channel_id == channel.id)
-            {
+                .collect();
+            clips.sort_by_key(|clip| clip.placement.start_frame);
+            for clip in clips {
                 let Some(asset) = state.assets.iter().find(|asset| asset.id == clip.asset_id)
                 else {
                     continue;
@@ -122,11 +120,21 @@ pub fn panel(session: Rc<Session>) -> impl IntoElement {
                 let end = x + p.length as f64 * PROJECT_SAMPLE_RATE as f64
                     / asset.sample_rate as f64
                     * scale;
-                if end <= 0. || x >= f64::from(WIDTH) {
+                if end <= 0. || x >= f64::from(lane_width) {
                     continue;
                 }
                 let left = x.max(0.) as f32;
-                let width = ((end.min(WIDTH as f64) as f32) - left).clamp(3., WIDTH);
+                let right = end.min(f64::from(lane_width)) as f32;
+                let width = (right - left).max(3.).min(lane_width - left);
+                let row = row_ends
+                    .iter()
+                    .position(|end| *end <= left)
+                    .unwrap_or(row_ends.len());
+                if row == row_ends.len() {
+                    row_ends.push(right);
+                } else {
+                    row_ends[row] = right;
+                }
                 let source_frame = |position: f64| {
                     p.source_offset
                         .saturating_add(
@@ -135,7 +143,7 @@ pub fn panel(session: Rc<Session>) -> impl IntoElement {
                         )
                         .min(p.source_offset + p.length)
                 };
-                let visible = source_frame(x.max(0.))..source_frame(end.min(f64::from(WIDTH)));
+                let visible = source_frame(x.max(0.))..source_frame(end.min(f64::from(lane_width)));
                 let wave = crate::wave::region(
                     state.path.clone(),
                     crate::arrangement::media_range(asset),
@@ -143,13 +151,17 @@ pub fn panel(session: Rc<Session>) -> impl IntoElement {
                     width,
                 );
                 let session = session.clone();
+                let track_selection = session.selected;
+                let channel_id = channel.id.clone();
                 let id = clip.id.clone();
                 let select_id = id.clone();
                 let placement = p.clone();
                 let active = selected.get() == id;
                 track = track.child(
                     view()
-                        .ml(px(left))
+                        .absolute()
+                        .left(px(left))
+                        .top(px(row as f32 * REGION_HEIGHT))
                         .w(px(width))
                         .overflow_hidden()
                         .on_pan_end(move |event: &PanEvent| {
@@ -167,16 +179,33 @@ pub fn panel(session: Rc<Session>) -> impl IntoElement {
                         .child(
                             button()
                                 .w(px(width))
-                                .h(px(43.))
+                                .h(px(REGION_HEIGHT))
                                 .overflow_hidden()
                                 .bg(rgb(if active { 0x417f76 } else { 0x365a6a }))
                                 .accessibility_label(asset.name.clone())
-                                .on_press(move || selected.set(select_id.clone()))
+                                .on_press(move || {
+                                    track_selection.set(channel_id.clone());
+                                    selected.set(select_id.clone());
+                                })
                                 .child(view().child(text(asset.name.clone())).child(wave)),
                         ),
                 );
             }
-            lanes = lanes.child(track);
+            let select = session.selected;
+            let channel_id = channel.id.clone();
+            let label = channel.name.clone();
+            lanes = lanes.child(
+                view()
+                    .child(
+                        button()
+                            .px(px(5.))
+                            .py(px(2.))
+                            .accessibility_label(label.clone())
+                            .on_press(move || select.set(channel_id.clone()))
+                            .child(text(label)),
+                    )
+                    .child(track.h(px(row_ends.len().max(1) as f32 * REGION_HEIGHT))),
+            );
         }
         if let Some(clip) = state.clips.iter().find(|c| c.id == selected.get())
             && let Some(asset) = state.assets.iter().find(|a| a.id == clip.asset_id)
@@ -185,6 +214,15 @@ pub fn panel(session: Rc<Session>) -> impl IntoElement {
         }
         Some(lanes)
     })
+}
+
+pub(super) fn musical_playhead(
+    s: &Session,
+    tempo: &heron_dsp_runtime::tempo::TempoMap,
+) -> Option<u64> {
+    tempo
+        .frame_to_tick(u64::try_from(playhead(s)?).ok()?, PROJECT_SAMPLE_RATE)
+        .ok()
 }
 
 #[derive(Clone, Copy)]

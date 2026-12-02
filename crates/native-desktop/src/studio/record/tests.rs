@@ -3,9 +3,11 @@ use crate::{
     audio::AudioSession,
     document::{Document, Edit},
 };
-use heron_dsp_runtime::protocol::{AudioEngineConfig, ControlCommand, ControlResult};
+use heron_dsp_runtime::protocol::{AudioEngineConfig, ControlCommand};
 use heron_project_document::OpenMode;
 use std::{io::Write, time::Duration};
+
+mod application;
 
 fn loopback_source(path: &std::path::Path) {
     let mut wav = std::fs::File::create(path).unwrap();
@@ -19,8 +21,12 @@ fn loopback_source(path: &std::path::Path) {
         .unwrap();
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn input_capture_is_placed_at_its_reserved_position_and_published_with_the_project() {
+#[test]
+fn armed_audio_tracks_record_distinct_loopback_inputs_and_reopen_together() {
+    crate::tasks::run_ui_test(run_loopback);
+}
+
+async fn run_loopback() {
     let _device = crate::audio::TEST_DEVICE.lock().await;
     let audio = AudioSession::start().unwrap();
     let root = tempfile::tempdir().unwrap();
@@ -64,86 +70,90 @@ async fn input_capture_is_placed_at_its_reserved_position_and_published_with_the
             )
             .await
             .unwrap();
-        let start = 4_800;
-        audio.position_transport("seek", Some(start)).await.unwrap();
-        let state = doc
-            .edit(
-                Edit::ReserveTake {
-                    channel: "audio-1".into(),
-                    start,
-                    rate: 48_000,
-                    channels: 2,
-                },
-                &state,
-                "capture".into(),
-            )
-            .await
-            .unwrap();
-        let journal = &state.takes[0];
-        let mut armed = state.clone();
-        armed.armed_audio = Some((journal.take.channel.clone(), journal.take.channels));
-        arrangement::deploy_graph(
-            &audio,
-            arrangement::graph(&armed, 48_000).unwrap(),
-            "capture-project".into(),
-            "deploy".into(),
-        )
-        .await
-        .unwrap();
-        assert!(matches!(
-            audio
-                .request(ControlCommand::StartRecording {
-                    config: journal.recording_config(start).unwrap()
-                })
+        let mut state = state;
+        for (id, first) in [("left", 1), ("right", 2)] {
+            state = doc
+                .edit(
+                    Edit::AddChannel {
+                        id: id.into(),
+                        name: id.into(),
+                        kind: "audio".into(),
+                    },
+                    &state,
+                    format!("add-{id}"),
+                )
                 .await
-                .unwrap(),
-            ControlResult::Accepted
-        ));
-        audio.transport("record").await.unwrap();
-        while audio.host.telemetry().position_frames < start as u64 + 8_192 {
+                .unwrap();
+            state = doc
+                .edit(
+                    Edit::Input(
+                        id.into(),
+                        heron_project_document::TrackInput {
+                            first,
+                            stereo: false,
+                            monitoring: false,
+                            armed: true,
+                            ..Default::default()
+                        },
+                    ),
+                    &state,
+                    format!("arm-{id}"),
+                )
+                .await
+                .unwrap();
+        }
+        let status = nsh_core::prelude::signal(String::new());
+        let editor = crate::editor::Editor::new(audio.clone(), status);
+        let session = super::Session::new(audio.clone(), editor, status);
+        session.document.replace(Some(doc.clone()));
+        session.state.set(Some(state.clone()));
+        let start = 4_800;
+        session.seek_to(start).await.unwrap();
+        let capture = session.begin_capture(&doc, &state).await.unwrap();
+        assert_eq!(capture.audio_ids.len(), 2);
+        let path_to_capture = capture.audio_path.as_ref().unwrap().clone();
+        assert!(path_to_capture.is_file());
+        session.capture.set(Some(capture));
+        while audio.host.telemetry().position_frames < start as u64 + 8192 {
             tokio::time::sleep(Duration::from_millis(4)).await;
         }
-        audio.transport("stop").await.unwrap();
-        let ControlResult::RecordingStopped { recording } =
-            audio.request(ControlCommand::StopRecording).await.unwrap()
-        else {
-            panic!("recorder did not stop")
-        };
-        assert!(recording.frame_count > 0);
-        let state = doc
-            .edit(
-                Edit::FinishTake {
-                    id: journal.take.id.clone(),
-                    repair: false,
-                },
-                &state,
-                "finish".into(),
-            )
-            .await
-            .unwrap();
-        let captured = state
-            .assets
+        session.finish_capture().await.unwrap();
+        let state = session.state.get_untracked().unwrap();
+        let recorded = state
+            .clips
             .iter()
-            .find(|a| a.name.starts_with("Take "))
-            .unwrap();
-        assert_eq!(captured.frame_count, recording.frame_count as u64);
-        let wave = heron_audio_host::engine::media::MediaFile::open(
-            &path,
-            Some(&arrangement::media_range(captured)),
-        )
-        .unwrap()
-        .open_wave()
-        .unwrap();
-        let mut frames = vec![0.0f32; (captured.frame_count as usize) * 2];
-        wave.reader
-            .audio_frame_reader()
+            .filter(|c| c.placement.start_frame == start)
+            .collect::<Vec<_>>();
+        assert_eq!(recorded.len(), 2);
+        let mut counts = vec![];
+        for clip in recorded {
+            let captured = state.assets.iter().find(|a| a.id == clip.asset_id).unwrap();
+            assert_eq!(captured.channels, 1);
+            counts.push(captured.frame_count);
+            let wave = heron_audio_host::engine::media::MediaFile::open(
+                &path,
+                Some(&arrangement::media_range(captured)),
+            )
             .unwrap()
-            .read_frames(&mut frames)
+            .open_wave()
             .unwrap();
-        assert!(
-            frames.chunks_exact(2).any(|p| p[0] > 0.1 && p[1] < -0.2),
-            "the recorder must receive the distinct left and right loopback signals"
-        );
+            let mut samples = vec![0f32; captured.frame_count as usize];
+            wave.reader
+                .audio_frame_reader()
+                .unwrap()
+                .read_frames(&mut samples)
+                .unwrap();
+            // Device latency and sinc ringing affect the transition from silence.
+            // The middle half carries the constant reference on both input lanes.
+            let middle = &samples[samples.len() / 4..samples.len() * 3 / 4];
+            let average = middle.iter().sum::<f32>() / middle.len() as f32;
+            match clip.placement.channel_id.as_str() {
+                "left" => assert!((average - 0.25).abs() < 0.025, "left average {average}"),
+                "right" => assert!((average + 0.50).abs() < 0.050, "right average {average}"),
+                other => panic!("take went to {other}"),
+            }
+        }
+        assert!(counts[0] > 0 && counts[0] == counts[1]);
         doc.edit(Edit::Save, &state, "save".into()).await.unwrap();
         doc.close(false).await.unwrap();
         audio

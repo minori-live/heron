@@ -89,7 +89,33 @@ fn edit_retry_undo_and_import_survive_a_one_file_copy() {
         doc.edit_audio_region("place", &outside, edited, "past-end"),
         Err(DocumentError::InvalidCommand)
     ));
-    let removed = doc.remove_audio_region("place", edited, "remove").unwrap();
+    let cut = doc
+        .split_audio_region("place", 48001, edited, "split")
+        .unwrap();
+    assert_eq!(
+        doc.split_audio_region("place", 48001, edited, "split")
+            .unwrap(),
+        cut
+    );
+    let pieces = doc.clips().unwrap();
+    assert_eq!(pieces.len(), 2);
+    assert_eq!(
+        (
+            pieces[0].placement.source_offset,
+            pieces[1].placement.source_offset
+        ),
+        (1, 2)
+    );
+    assert_eq!(pieces[1].placement.fade_out, 1);
+    let restored = doc.undo(cut, "undo-split").unwrap();
+    assert_eq!(doc.clips().unwrap()[0].placement, region);
+    assert_eq!(doc.clips().unwrap().len(), 1);
+    let split_again = doc.redo(restored, "redo-split").unwrap();
+    assert_eq!(doc.clips().unwrap(), pieces);
+    let restored = doc.undo(split_again, "unsplit-before-remove").unwrap();
+    let removed = doc
+        .remove_audio_region("place", restored, "remove")
+        .unwrap();
     assert!(doc.clips().unwrap().is_empty());
     doc.undo(removed, "restore-region").unwrap();
     doc.save().unwrap();

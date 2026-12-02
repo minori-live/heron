@@ -30,11 +30,10 @@ use ringbuf::{HeapProd, traits::Producer};
 use super::{
     APPLICATION_CAPTURE_STATUS_CAPTURING, APPLICATION_CAPTURE_STATUS_ERROR,
     APPLICATION_CAPTURE_STATUS_NO_STREAM, APPLICATION_CAPTURE_STATUS_PERMISSION_DENIED,
-    APPLICATION_CAPTURE_STATUS_TARGET_EXITED, APPLICATION_CAPTURE_STATUS_TARGET_MISSING,
-    APPLICATION_CAPTURE_STATUS_UNSUPPORTED, ApplicationCaptureBackend, ApplicationCaptureError,
-    ApplicationCaptureFrame, ApplicationCaptureLogicalTarget, ApplicationCaptureRegistry,
-    ApplicationCaptureSnapshot, ApplicationCaptureState, ApplicationCaptureTargetDescriptor,
-    PreparedApplicationCapture,
+    APPLICATION_CAPTURE_STATUS_TARGET_EXITED, APPLICATION_CAPTURE_STATUS_UNSUPPORTED,
+    ApplicationCaptureBackend, ApplicationCaptureError, ApplicationCaptureFrame,
+    ApplicationCaptureLogicalTarget, ApplicationCaptureRegistry, ApplicationCaptureSnapshot,
+    ApplicationCaptureState, ApplicationCaptureTargetDescriptor, PreparedApplicationCapture,
 };
 
 const NO_ERR: i32 = 0;
@@ -80,18 +79,19 @@ impl ApplicationCaptureBackend for MacOsApplicationCaptureBackend {
             return Ok(prepared);
         }
 
-        let selected = enumerate_mac_targets()
-            .into_iter()
-            .find(|candidate| logical_target_matches(target, &candidate.descriptor.logical_target));
-        let Some(selected) = selected else {
-            let descriptor = unavailable_descriptor(target, "target-missing");
-            let prepared = PreparedApplicationCapture::silent(
-                descriptor,
-                session_sample_rate,
-                APPLICATION_CAPTURE_STATUS_TARGET_MISSING,
-            )?;
-            self.registry.register(&prepared.state);
-            return Ok(prepared);
+        let candidates = enumerate_mac_targets().into_iter().filter(|candidate| {
+            logical_target_matches(target, &candidate.descriptor.logical_target)
+        });
+        let selected = match super::unique_capture_target(candidates) {
+            Ok(selected) => selected,
+            Err(status) => {
+                let descriptor =
+                    unavailable_descriptor(target, super::application_capture_status_name(status));
+                let prepared =
+                    PreparedApplicationCapture::silent(descriptor, session_sample_rate, status)?;
+                self.registry.register(&prepared.state);
+                return Ok(prepared);
+            }
         };
 
         let (resources, format, block_frames) =
@@ -229,17 +229,7 @@ fn logical_target_matches(
     requested: &ApplicationCaptureLogicalTarget,
     candidate: &ApplicationCaptureLogicalTarget,
 ) -> bool {
-    match (
-        requested.bundle_identifier.as_deref(),
-        candidate.bundle_identifier.as_deref(),
-    ) {
-        (Some(requested), Some(candidate)) if !requested.is_empty() => {
-            requested.eq_ignore_ascii_case(candidate)
-        }
-        _ => requested
-            .executable_path
-            .eq_ignore_ascii_case(&candidate.executable_path),
-    }
+    requested.matches_application(candidate)
 }
 
 fn unavailable_descriptor(

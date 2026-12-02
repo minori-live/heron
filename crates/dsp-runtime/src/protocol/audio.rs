@@ -115,6 +115,24 @@ pub struct ApplicationCaptureLogicalTarget {
     pub include_process_tree: bool,
 }
 
+impl ApplicationCaptureLogicalTarget {
+    /// Resolves a saved application on this platform across restarts and PID changes.
+    pub fn matches_application(&self, candidate: &Self) -> bool {
+        if self.platform != candidate.platform {
+            return false;
+        }
+        if self.platform == "macos"
+            && let (Some(requested), Some(current)) =
+                (&self.bundle_identifier, &candidate.bundle_identifier)
+            && !requested.is_empty()
+        {
+            return requested.eq_ignore_ascii_case(current);
+        }
+        self.executable_path
+            .eq_ignore_ascii_case(&candidate.executable_path)
+    }
+}
+
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApplicationCaptureTargetDescriptor {

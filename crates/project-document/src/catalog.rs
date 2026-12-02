@@ -74,7 +74,7 @@ fn revision_of(tx: &StorageTransaction<'_>) -> Result<i64> {
     match rows.as_slice() {
         [row] => {
             let version = row[0].as_int().ok_or(DocumentError::InvalidDocument)?;
-            if !(1..=4).contains(&version) {
+            if !(1..=6).contains(&version) {
                 return Err(DocumentError::UnsupportedVersion(version));
             }
             row[1]
@@ -107,7 +107,7 @@ pub(super) fn upgrade(db: &mut ProjectStorage) -> Result<()> {
         .first()
         .and_then(|row| row.first())
         .and_then(Value::as_int)
-        == Some(4)
+        == Some(6)
     {
         return Ok(());
     }
@@ -138,7 +138,7 @@ pub(super) fn upgrade(db: &mut ProjectStorage) -> Result<()> {
     conn.execute(include_str!("studio_plugins.sql"))?;
     conn.execute(include_str!("midi.sql"))?;
     conn.execute(include_str!("arrangement.sql"))?;
-    conn.execute("UPDATE studio SET format_version=4 WHERE singleton=1")?;
+    conn.execute("UPDATE studio SET format_version=6 WHERE singleton=1")?;
     Ok(schema.commit()?)
 }
 
@@ -404,23 +404,16 @@ pub(crate) fn record_values(
     crate::studio_plugins::collect_retired(conn, retired)
 }
 
-pub fn history(db: &ProjectStorage, redo: bool, expected: i64, op: &str) -> Result<i64> {
-    let digest = request_digest(if redo { b"redo" } else { b"undo" }, expected, &[]);
-    let tx = db.transaction()?;
-    let revision = match operation(&tx, op, expected, &digest)? {
-        Operation::Replay(revision) => return Ok(revision),
-        Operation::Apply(revision) => revision,
-    };
-    let sql = if redo {
-        "SELECT edit_revision,target_kind,target_id,new_value FROM edit_history WHERE undone=1 ORDER BY edit_revision ASC LIMIT 1"
-    } else {
-        "SELECT edit_revision,target_kind,target_id,old_value FROM edit_history WHERE undone=0 ORDER BY edit_revision DESC LIMIT 1"
-    };
-    let rows = query(tx.connection(), sql, [])?;
-    let row = rows.first().ok_or(DocumentError::InvalidCommand)?;
-    let [edit, kind, id, value] = row.as_slice() else {
-        return Err(DocumentError::InvalidDocument);
-    };
+fn apply_history_value(
+    conn: &Arc<Connection>,
+    kind: &Value,
+    id: &Value,
+    value: &Value,
+    redo: bool,
+) -> Result<()> {
+    if kind.to_text() == Some("audio-split") {
+        return crate::regions::restore_split(conn, id, value, redo);
+    }
     let sql = match kind.to_text() {
         Some("gain") => "UPDATE mixer_channel SET gain_db=?1 WHERE id=?2",
         Some("channel") => "UPDATE mixer_channel SET visible=?1 WHERE id=?2",
@@ -440,17 +433,44 @@ pub fn history(db: &ProjectStorage, redo: bool, expected: i64, op: &str) -> Resu
         Some("musical-edit") => "UPDATE musical_edit SET visible=?1 WHERE id=?2",
         Some("plugin-slot") => "UPDATE studio_plugin SET visible=?1 WHERE id=?2",
         Some("plugin-enabled") => "UPDATE studio_plugin SET enabled=?1 WHERE id=?2",
+        Some("plugin-audio") => {
+            "INSERT OR REPLACE INTO plugin_audio(routing,slot_id) VALUES(?1,?2)"
+        }
+        Some("plugin-alias") => {
+            "INSERT OR REPLACE INTO studio_plugin_alias(alias,slot_id) VALUES (?1,?2)"
+        }
         Some("plugin-state") => "UPDATE studio_plugin SET state_id=?1 WHERE id=?2",
         _ => return Err(DocumentError::InvalidDocument),
     };
     query(
-        tx.connection(),
+        conn,
         sql,
         [
             value.clone(),
             text(id.to_text().ok_or(DocumentError::InvalidDocument)?),
         ],
     )?;
+    Ok(())
+}
+
+pub fn history(db: &ProjectStorage, redo: bool, expected: i64, op: &str) -> Result<i64> {
+    let digest = request_digest(if redo { b"redo" } else { b"undo" }, expected, &[]);
+    let tx = db.transaction()?;
+    let revision = match operation(&tx, op, expected, &digest)? {
+        Operation::Replay(revision) => return Ok(revision),
+        Operation::Apply(revision) => revision,
+    };
+    let sql = if redo {
+        "SELECT edit_revision,target_kind,target_id,new_value FROM edit_history WHERE undone=1 ORDER BY edit_revision ASC LIMIT 1"
+    } else {
+        "SELECT edit_revision,target_kind,target_id,old_value FROM edit_history WHERE undone=0 ORDER BY edit_revision DESC LIMIT 1"
+    };
+    let rows = query(tx.connection(), sql, [])?;
+    let row = rows.first().ok_or(DocumentError::InvalidCommand)?;
+    let [edit, kind, id, value] = row.as_slice() else {
+        return Err(DocumentError::InvalidDocument);
+    };
+    apply_history_value(tx.connection(), kind, id, value, redo)?;
     query(
         tx.connection(),
         "UPDATE edit_history SET undone=?1 WHERE edit_revision=?2",

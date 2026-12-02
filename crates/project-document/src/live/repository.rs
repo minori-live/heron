@@ -6,7 +6,8 @@ use heron_project_storage::{ProjectStorage, StorageTransaction as Tx, Value};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub(super) fn validate(tx: &Tx<'_>) -> Result<()> {
+pub(super) fn open_schema(db: &mut ProjectStorage) -> Result<()> {
+    let tx = db.read_transaction()?;
     let c = tx.connection();
     if query(
         c,
@@ -22,17 +23,28 @@ pub(super) fn validate(tx: &Tx<'_>) -> Result<()> {
         "SELECT format_version FROM live_document WHERE singleton=1",
         [],
     )?)?;
-    if version != 1 {
+    if !(1..=2).contains(&version) {
         return Err(DocumentError::UnsupportedVersion(version));
     }
-    revision(tx)?;
+    revision(&tx)?;
+    drop(tx);
+    if version == 1 {
+        let tx = db.schema_transaction()?;
+        tx.connection().execute(crate::plugin_audio::TABLE)?;
+        query(
+            tx.connection(),
+            "UPDATE live_document SET format_version=2 WHERE singleton=1",
+            [],
+        )?;
+        tx.commit()?;
+    }
     Ok(())
 }
 
 pub(super) fn revision(tx: &Tx<'_>) -> Result<i64> {
     let rows = query(
         tx.connection(),
-        "SELECT revision FROM live_document WHERE singleton=1 AND format_version=1 AND length(document_id)=16",
+        "SELECT revision FROM live_document WHERE singleton=1 AND format_version IN (1,2) AND length(document_id)=16",
         [],
     )?;
     only_number(&rows)
@@ -117,6 +129,10 @@ enum Stored {
 
 #[derive(Serialize, Deserialize, Clone)]
 enum Mutation {
+    PluginAudio {
+        id: String,
+        audio: crate::plugin_audio::PluginAudio,
+    },
     Rig(super::rig::RigChange),
     Layer {
         id: String,
@@ -279,6 +295,29 @@ fn compile(tx: &Tx<'_>, edit: &LiveEdit) -> Result<(Mutation, Mutation)> {
                 Mutation::RemoveLayer(id.clone()),
             ))
         }
+        LiveEdit::ConfigurePlugin { id, audio } => {
+            let rows = query(
+                tx.connection(),
+                "SELECT channel,role FROM live_plugin WHERE id=?1",
+                [text(id)],
+            )?;
+            let row = rows.first().ok_or(DocumentError::InvalidCommand)?;
+            audio.validate(
+                tx,
+                true,
+                id,
+                row[0].to_text().ok_or(DocumentError::InvalidDocument)?,
+                row[1].to_text() == Some("instrument"),
+            )?;
+            let change = |audio| Mutation::PluginAudio {
+                id: id.clone(),
+                audio,
+            };
+            Ok((
+                change(audio.clone()),
+                change(crate::plugin_audio::read(tx, id)?),
+            ))
+        }
         LiveEdit::AddPlugin {
             id,
             channel,
@@ -351,6 +390,13 @@ fn compile(tx: &Tx<'_>, edit: &LiveEdit) -> Result<(Mutation, Mutation)> {
 fn apply(tx: &Tx<'_>, mutation: &Mutation) -> Result<()> {
     let c = tx.connection();
     match mutation {
+        Mutation::PluginAudio { id, audio } => {
+            query(
+                c,
+                "INSERT OR REPLACE INTO plugin_audio(slot_id,routing) VALUES(?1,?2)",
+                [text(id), blob(&audio.bytes()?)?],
+            )?;
+        }
         Mutation::Rig(change) => super::rig::apply(tx, change)?,
         Mutation::Layer {
             id,
@@ -387,6 +433,7 @@ fn apply(tx: &Tx<'_>, mutation: &Mutation) -> Result<()> {
             )?;
         }
         Mutation::RemovePlugin(id) => {
+            query(c, "DELETE FROM plugin_audio WHERE slot_id=?1", [text(id)])?;
             query(c, "DELETE FROM live_plugin WHERE id=?1", [text(id)])?;
         }
         Mutation::Field {

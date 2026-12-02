@@ -31,6 +31,41 @@ fn target(source_track: usize, channel_id: &str) -> MidiTrackTarget {
 }
 
 #[test]
+fn changing_key_signatures_is_one_undoable_document_edit() {
+    use heron_project_document::midi::KeySignature;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("changes.hrs");
+    let mut doc = StudioDocument::create(&path, dir.path()).unwrap();
+    let original = doc.musical_arrangement().unwrap().key_signature_events;
+    let keys = [
+        original[0],
+        KeySignature {
+            tick: 1920,
+            fifths: -2,
+            minor: true,
+        },
+    ];
+    let rev = doc.replace_key_signatures(&keys, 0, "modulate").unwrap();
+    assert_eq!(
+        doc.replace_key_signatures(&keys, 0, "modulate").unwrap(),
+        rev
+    );
+    let undo = doc.undo(rev, "undo-key").unwrap();
+    assert_eq!(
+        doc.musical_arrangement().unwrap().key_signature_events,
+        original
+    );
+    doc.redo(undo, "redo-key").unwrap();
+    doc.save().unwrap();
+    drop(doc);
+    let restored = StudioDocument::open(&path, dir.path(), OpenMode::Ask).unwrap();
+    assert_eq!(
+        restored.musical_arrangement().unwrap().key_signature_events,
+        keys
+    );
+}
+
+#[test]
 fn smf_identity_instrument_ticks_and_tempo_undo_survive_a_single_file_copy() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("timeline.hrs");

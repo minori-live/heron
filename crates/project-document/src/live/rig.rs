@@ -358,29 +358,13 @@ fn check_route(tx: &Tx<'_>, send: &LiveSend) -> Result<()> {
     {
         return Err(DocumentError::InvalidCommand);
     }
-    let mut visited = BTreeSet::new();
-    let mut pending = vec![send.destination.as_str()];
-    while let Some(node) = pending.pop() {
-        if node == send.source {
-            return Err(DocumentError::InvalidCommand);
-        }
-        if visited.insert(node) {
-            pending.extend(
-                sends
-                    .iter()
-                    .filter(|s| s.source == node)
-                    .map(|s| s.destination.as_str()),
-            );
-            if let Some(output) = channels
-                .iter()
-                .find(|c| c.id == node)
-                .and_then(|c| c.output.as_deref())
-            {
-                pending.push(output)
-            }
-        }
+    if crate::plugin_audio::connections(tx, true, None)?
+        .can_connect(&send.source, &send.destination)
+    {
+        Ok(())
+    } else {
+        Err(DocumentError::InvalidCommand)
     }
-    Ok(())
 }
 
 pub(super) fn compile(tx: &Tx<'_>, edit: &RigEdit) -> Result<(RigChange, RigChange)> {

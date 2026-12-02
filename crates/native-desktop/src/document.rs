@@ -10,8 +10,9 @@ use tokio::sync::oneshot;
 pub struct Snapshot {
     pub inputs: std::collections::BTreeMap<String, heron_project_document::TrackInput>,
     /// Set only on the graph built for a recording take.
-    pub armed_audio: Option<(String, u16)>,
-    pub armed_midi: Option<String>,
+    pub armed_audio: Vec<(String, u16)>,
+    pub armed_midi: Vec<String>,
+    pub midi_inputs: std::collections::BTreeMap<String, heron_project_document::MidiTrackInput>,
     pub freezes: Vec<heron_project_document::freeze::FrozenTrack>,
     pub plugins: Vec<heron_project_document::studio_plugins::StudioPlugin>,
     pub path: PathBuf,
@@ -34,8 +35,9 @@ impl Snapshot {
         let (midi_takes, midi_take_issues) = document.midi_take_inventory()?;
         Ok(Self {
             inputs: document.track_inputs()?,
-            armed_audio: None,
-            armed_midi: None,
+            armed_audio: Vec::new(),
+            armed_midi: Vec::new(),
+            midi_inputs: document.midi_track_inputs()?,
             freezes: document.frozen_tracks()?,
             plugins: document.plugins()?,
             path: document.path().to_owned(),
@@ -55,6 +57,8 @@ impl Snapshot {
 }
 
 pub enum Edit {
+    HardwareControl(heron_dsp_runtime::protocol::MixerParameterPreview),
+    SplitRegion(String, i64),
     Input(String, heron_project_document::TrackInput),
     Freeze {
         source: heron_project_document::freeze::FreezeSource,
@@ -66,23 +70,24 @@ pub enum Edit {
     AddSend(heron_project_document::StudioSend),
     SetSend(String, Option<heron_project_document::SendSettings>),
     Plugin(heron_project_document::studio_plugins::PluginEdit),
-    ReserveTake {
-        channel: String,
+    ReserveAudioGroup {
+        tracks: Vec<(String, u16)>,
         start: i64,
         rate: u32,
-        channels: u16,
     },
+    FinishAudioGroup(Vec<String>),
     FinishTake {
         id: String,
         repair: bool,
     },
     DiscardTake(String),
-    ReserveMidiTake {
-        track: String,
+    DiscardMidiTake(String),
+    MidiInput(String, heron_project_document::MidiTrackInput),
+    ReserveMidiGroup {
+        tracks: Vec<String>,
         start_tick: u64,
     },
-    FinishMidiTake(String),
-    DiscardMidiTake(String),
+    FinishMidiGroup(Vec<String>),
     NewMidiClip {
         channel: String,
         start: u64,
@@ -131,6 +136,7 @@ pub enum Edit {
     ),
     ImportMidi(PathBuf, MidiImport),
     Tempo(Vec<TempoEvent>, Vec<TimeSignatureEvent>),
+    Keys(Vec<heron_project_document::midi::KeySignature>),
     Place {
         asset_id: String,
         channel_id: String,
@@ -147,12 +153,13 @@ struct Command {
 }
 
 enum Request {
+    Snapshot(oneshot::Sender<Result<Snapshot, String>>),
     PluginState {
         id: String,
         expected: i64,
         reply: oneshot::Sender<Result<heron_dsp_runtime::protocol::PluginStateEnvelope, String>>,
     },
-    Edit(Command),
+    Edit(Box<Command>),
     Close {
         discard: bool,
         reply: oneshot::Sender<Result<(), String>>,
@@ -225,6 +232,11 @@ impl Document {
                             );
                             continue;
                         }
+                        Request::Snapshot(reply) => {
+                            let _ =
+                                reply.send(Snapshot::read(&document).map_err(|e| e.to_string()));
+                            continue;
+                        }
                         Request::Edit(command) => command,
                         Request::Close { discard, reply } => {
                             let result = if discard {
@@ -238,6 +250,9 @@ impl Document {
                         }
                     };
                     let result = match command.edit {
+                        Edit::HardwareControl(preview) => document
+                            .adjust_midi_control(&preview, command.expected, &command.operation)
+                            .map(|_| ()),
                         Edit::Input(channel, input) => document
                             .set_track_input(&channel, input, command.expected, &command.operation)
                             .map(|_| ()),
@@ -254,6 +269,9 @@ impl Document {
                         ),
                         Edit::Unfreeze(channel) => document
                             .unfreeze_track(&channel, command.expected, &command.operation)
+                            .map(|_| ()),
+                        Edit::SplitRegion(id, frame) => document
+                            .split_audio_region(&id, frame, command.expected, &command.operation)
                             .map(|_| ()),
                         Edit::Region(id, Some(placement)) => document
                             .edit_audio_region(
@@ -275,21 +293,29 @@ impl Document {
                         Edit::Plugin(edit) => document
                             .edit_plugin(&edit, command.expected, &command.operation)
                             .map(|_| ()),
-                        Edit::ReserveTake {
-                            channel,
+                        Edit::ReserveAudioGroup {
+                            tracks,
                             start,
                             rate,
-                            channels,
                         } => document
-                            .reserve_take(&channel, start, rate, channels, &command.operation)
+                            .reserve_audio_group(&tracks, start, rate, &command.operation)
                             .map(|_| ()),
+                        Edit::FinishAudioGroup(ids) => document.finish_audio_group(&ids),
                         Edit::FinishTake { id, repair } => document.finish_take(&id, repair),
                         Edit::DiscardTake(id) => document.discard_take(&id),
-                        Edit::ReserveMidiTake { track, start_tick } => document
-                            .reserve_midi_take(&track, start_tick, &command.operation)
-                            .map(|_| ()),
-                        Edit::FinishMidiTake(id) => document.finish_midi_take(&id),
                         Edit::DiscardMidiTake(id) => document.discard_midi_take(&id),
+                        Edit::MidiInput(track, input) => document
+                            .set_midi_track_input(
+                                &track,
+                                &input,
+                                command.expected,
+                                &command.operation,
+                            )
+                            .map(|_| ()),
+                        Edit::ReserveMidiGroup { tracks, start_tick } => document
+                            .reserve_midi_group(&tracks, start_tick, &command.operation)
+                            .map(|_| ()),
+                        Edit::FinishMidiGroup(ids) => document.finish_midi_group(&ids),
                         Edit::NewMidiClip {
                             channel,
                             start,
@@ -316,6 +342,9 @@ impl Document {
                             .map(|_| ()),
                         Edit::ImportMidi(path, plan) => document
                             .import_midi(&path, &plan, command.expected, &command.operation)
+                            .map(|_| ()),
+                        Edit::Keys(keys) => document
+                            .replace_key_signatures(&keys, command.expected, &command.operation)
                             .map(|_| ()),
                         Edit::Tempo(events, meter) => document
                             .replace_tempo_map(events, meter, command.expected, &command.operation)
@@ -389,13 +418,13 @@ impl Document {
     ) -> Result<Snapshot, String> {
         let (reply, receive) = oneshot::channel();
         self.sender
-            .try_send(Request::Edit(Command {
+            .try_send(Request::Edit(Box::new(Command {
                 edit,
                 expected: snapshot.revision,
 
                 operation,
                 reply,
-            }))
+            })))
             .map_err(|error| {
                 match error {
                     mpsc::TrySendError::Full(_) => "A document edit is still in progress",
@@ -416,6 +445,16 @@ impl Document {
         receive
             .await
             .map_err(|_| "Document stopped before closing")?
+    }
+
+    pub async fn snapshot(&self) -> Result<Snapshot, String> {
+        let (reply, receive) = oneshot::channel();
+        self.sender
+            .try_send(Request::Snapshot(reply))
+            .map_err(|_| "Document is busy or closed")?;
+        receive
+            .await
+            .map_err(|_| "Document closed before its snapshot was available")?
     }
     pub async fn plugin_state(
         &self,

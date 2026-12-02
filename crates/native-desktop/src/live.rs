@@ -1,6 +1,7 @@
 //! An NSH Live window owns its document worker, candidate generations and audio leases.
 mod controls;
 mod hardware;
+mod health;
 mod labels;
 mod midi;
 mod parameters;
@@ -16,7 +17,7 @@ use heron_project_document::{
     live::{CaptureSelection, Field, FieldValue, LiveEdit},
 };
 use nsh_core::{
-    file_dialog::{FileFilter, OpenDialog, SaveDialog},
+    file_dialog::{FileFilter, SaveDialog},
     prelude::*,
 };
 use std::{
@@ -32,7 +33,7 @@ use std::{
 };
 use worker::{State, Worker};
 
-struct Session {
+pub(crate) struct Session {
     tasks: crate::tasks::WindowTasks,
     audio: Arc<AudioSession>,
     worker: RefCell<Option<Worker>>,
@@ -86,11 +87,17 @@ impl Session {
             !self.busy.get_untracked()
                 && self.midi_learn.get_untracked().is_none()
                 && !self.owns_device.get()
-                && self
-                    .state
-                    .get_untracked()
-                    .is_none_or(|s| !s.dirty && !s.running),
+                && self.state.get_untracked().is_none_or(|s| !s.running),
         );
+    }
+    pub(crate) async fn check_recovery_device(
+        &self,
+        config: &heron_dsp_runtime::protocol::AudioEngineConfig,
+    ) -> Result<(), String> {
+        if self.owns_device.get() {
+            runtime::check_devices(&self.audio, &self.current()?.rig, config).await?;
+        }
+        Ok(())
     }
     fn run<F: Future<Output = Result<(), String>> + 'static>(
         self: &Rc<Self>,
@@ -159,33 +166,6 @@ impl Session {
             Err(OpenError::Failed(err)) => Err(err),
         }
     }
-    fn pick(self: &Rc<Self>, create: bool) {
-        self.run(move |s| async move {
-            let filter = FileFilter::new("Heron Live", ["hrl"]);
-            let path = if create {
-                pick_save_path(
-                    SaveDialog::new()
-                        .filter(filter)
-                        .file_name("Untitled.hrl")
-                        .title(crate::i18n::message("New Live document")),
-                )
-                .await?
-            } else {
-                pick_paths(
-                    OpenDialog::files()
-                        .filter(filter)
-                        .title(crate::i18n::message("Open Live document")),
-                )
-                .await?
-                .and_then(|v| v.into_iter().next())
-            };
-            if let Some(p) = path {
-                s.open(p, if create { None } else { Some(OpenMode::Ask) })
-                    .await?;
-            }
-            Ok(())
-        });
-    }
     fn edit(self: &Rc<Self>, edits: Vec<LiveEdit>) {
         self.run(move |s| async move {
             let rev = s.current()?.rig.revision;
@@ -239,8 +219,48 @@ impl Session {
             }
         });
     }
-    fn save(self: &Rc<Self>) {
+    pub(crate) fn save(self: &Rc<Self>) {
         self.run(|s| async move { s.worker()?.with(|d| d.save()).await })
+    }
+    pub(crate) fn dirty(&self) -> bool {
+        self.state.get_untracked().is_some_and(|s| s.dirty)
+    }
+    pub(crate) fn current_path(&self) -> Option<PathBuf> {
+        self.path.get()
+    }
+    pub(crate) fn open_initial(self: &Rc<Self>, path: PathBuf, create: bool) {
+        self.run(move |s| async move { s.open(path, (!create).then_some(OpenMode::Ask)).await });
+    }
+    pub(crate) async fn release(&self, choice: crate::app::CloseChoice) -> Result<(), String> {
+        if !self.can_leave.get_untracked() {
+            return Err(crate::i18n::message("Stop Perform before closing the show"));
+        }
+        let worker = self.worker.borrow().clone();
+        if let Some(worker) = worker {
+            self.busy.set(true);
+            self.guard();
+            let closed = worker
+                .with(move |d| {
+                    match choice {
+                        crate::app::CloseChoice::Save => d.save()?,
+                        crate::app::CloseChoice::Discard => return d.discard(),
+                        crate::app::CloseChoice::Recover => {}
+                    }
+                    drop(d.document.take());
+                    Ok(())
+                })
+                .await;
+            self.busy.set(false);
+            self.guard();
+            closed?;
+        }
+        self.worker.take();
+        self.state.set(None);
+        self.parameters.set(None);
+        self.path.set(None);
+        self.recovery.set(None);
+        self.guard();
+        Ok(())
     }
     fn save_copy(self: &Rc<Self>) {
         self.run(|s| async move {
@@ -254,7 +274,7 @@ impl Session {
             Ok(())
         })
     }
-    fn history(self: &Rc<Self>, redo: bool) {
+    pub(crate) fn history(self: &Rc<Self>, redo: bool) {
         self.run(move |s| async move {
             let rev = s.current()?.rig.revision;
             let op = s.operation();
@@ -388,14 +408,13 @@ impl Session {
     }
 }
 
-pub fn panel(
+pub(crate) fn session(
     audio: Arc<AudioSession>,
     status: Signal<String>,
-    initial_path: Option<PathBuf>,
     can_leave: Signal<bool>,
     document_open: Signal<bool>,
-) -> impl IntoElement {
-    let s = Rc::new(Session {
+) -> Rc<Session> {
+    Rc::new(Session {
         tasks: crate::tasks::WindowTasks::here(),
         audio,
         worker: RefCell::default(),
@@ -413,34 +432,24 @@ pub fn panel(
         midi_learn: signal(None),
         midi_down: RefCell::default(),
         parameters: signal(None),
-    });
-    if let Some(p) = initial_path {
-        s.run(move |s| async move { s.open(p, Some(OpenMode::Ask)).await });
-    }
+    })
+}
+
+pub fn panel(s: Rc<Session>, choose: Rc<dyn Fn(bool)>) -> impl IntoElement {
     midi::poll(Rc::downgrade(&s));
-    let file = s.clone();
-    let save = s.clone();
-    let undo = s.clone();
-    let redo = s.clone();
-    crate::app::document_menu(
-        move || file.pick(false),
-        move || save.save(),
-        move || undo.history(false),
-        move || redo.history(true),
-        None,
-    );
-    let new = s.clone();
-    let open = s.clone();
+    let new = choose.clone();
+    let open = choose;
     let choice = s.clone();
     let hardware = hardware::choices(s.clone());
     view()
         .gap_2()
+        .child(health::panel(s.clone()))
         .child(
             view()
                 .flex_row()
                 .gap_2()
-                .child(action("New Live document", move || new.pick(true)))
-                .child(action("Open Live document", move || open.pick(false))),
+                .child(action("New Live document", move || new(true)))
+                .child(action("Open Live document", move || open(false))),
         )
         .child(dynamic(move || {
             choice.recovery.get().map(|path| {

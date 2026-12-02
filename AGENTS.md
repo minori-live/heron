@@ -9,15 +9,13 @@ under `.agents/skills/`.
 
 - Product: experimental cross-platform desktop digital audio workstation
   (DAW).
-- Desktop application: Electron with separate main, preload, and Vue renderer
-  bundles built by repository-owned Vite configurations.
-- This branch also builds an NSH desktop in `crates/native-desktop` that
-  links `audio-host` directly. `project-document` owns Studio and Live edits,
+- The development desktop (`mise run dev`) uses NSH in `crates/native-desktop`
+  and links `audio-host` directly. `project-document` owns Studio and Live edits,
   `project-storage` owns Turso MVCC and SQL large objects, and
-  `project-container` publishes Studio snapshots and immutable media. Run
-  `mise run dev:native-desktop` for the native application.
-- Frontend: Vue 3, TypeScript, Pinia, Vue Router, Reka UI, Vitest, and
-  Playwright.
+  `project-container` publishes Studio snapshots and immutable media.
+- The existing Electron release (`mise run dev:electron`) uses separate main,
+  preload, and Vue renderer bundles built by repository-owned Vite configurations.
+  Its frontend uses Vue 3, TypeScript, Pinia, Vue Router, Reka UI, Vitest, and Playwright.
 - Native audio: Rust workspace with `dsp-core` for runtime-agnostic DSP and
   `dsp-node` for the napi-rs addon loaded directly by Electron's main process.
   The addon owns the embedded audio runtime, cpal device streams, plug-in host,

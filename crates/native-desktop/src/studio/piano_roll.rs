@@ -57,10 +57,7 @@ pub fn view(session: Rc<Session>) -> impl IntoElement {
                 .child(crate::i18n::caption("Piano roll").text_lg())
                 .child(has_instrument.then(|| {
                     action("New MIDI region", move || {
-                        let clock = add.audio.host.telemetry();
-                        let start = position
-                            .frame_to_tick(clock.position_frames, clock.sample_rate)
-                            .unwrap_or(0);
+                        let start = super::timeline::musical_playhead(&add, &position).unwrap_or(0);
                         let meter = position
                             .time_signature_events()
                             .iter()

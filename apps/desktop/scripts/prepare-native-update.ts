@@ -26,7 +26,8 @@ export async function prepareNativeUpdate(
     const info = await lstat(path)
     if (!info.isFile() || info.size === 0) throw new Error(`Missing native installer: ${name}`)
     const hash = createHash("sha256")
-    for await (const data of createReadStream(path)) hash.update(data)
+    const contents: AsyncIterable<Buffer> = createReadStream(path)
+    for await (const data of contents) hash.update(data)
     assets[platform] = { name, size: info.size, sha256: hash.digest("hex") }
   }
   await mkdir(join(output, "native"), { recursive: true })

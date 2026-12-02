@@ -1,7 +1,25 @@
 use crate::audio::AudioSession;
 use heron_dsp_runtime::protocol::{
-    ControlCommand, ControlResult, PluginLocator, PluginStateEnvelope,
+    ControlCommand, ControlResult, PluginLocator, PluginParameter, PluginStateEnvelope,
 };
+
+pub async fn controllable_parameters(
+    audio: &AudioSession,
+    instance: &str,
+) -> Result<Vec<PluginParameter>, String> {
+    match audio
+        .request(ControlCommand::PluginParameters {
+            instance_id: instance.into(),
+        })
+        .await?
+    {
+        ControlResult::PluginParameters { parameters } => Ok(parameters
+            .into_iter()
+            .filter(|p| !p.hidden && !p.read_only && p.automatable)
+            .collect()),
+        _ => Err("The plug-in did not return its parameters".into()),
+    }
+}
 #[derive(Clone, PartialEq)]
 pub struct Choice {
     pub name: String,
@@ -9,6 +27,7 @@ pub struct Choice {
     pub locator: PluginLocator,
     pub builtin: Option<String>,
     pub ara_factory_class_id: Option<String>,
+    pub audio: heron_project_document::plugin_audio::PluginAudio,
 }
 
 pub async fn bundled() -> Result<Vec<Choice>, String> {
@@ -23,6 +42,7 @@ pub async fn bundled() -> Result<Vec<Choice>, String> {
             name: e.name,
             builtin: Some(e.builtin_id),
             ara_factory_class_id: None,
+            audio: Default::default(),
         })
         .collect())
 }
@@ -40,7 +60,7 @@ pub async fn pick() -> Result<Option<(std::path::PathBuf, Vec<crate::editor::Cla
         return Ok(None);
     };
     let file = path.clone();
-    let classes = blocking(move || crate::editor::probe(&file))
+    let classes = blocking(move || crate::editor::probe_layouts(&file))
         .await
         .map_err(|e| e.to_string())??;
     Ok(Some((path, classes)))
@@ -55,7 +75,9 @@ pub async fn choices() -> Result<Option<Vec<Choice>>, String> {
     Ok(Some(
         classes
             .into_iter()
+            .filter(|c| !c.supported_audio_modes.is_empty())
             .map(|class| Choice {
+                audio: crate::plugin_routing::preferred(&class),
                 name: class.name,
                 instrument: class
                     .categories
@@ -73,22 +95,34 @@ pub async fn choices() -> Result<Option<Vec<Choice>>, String> {
     ))
 }
 
+pub struct Load<'a> {
+    pub locator: PluginLocator,
+    pub instrument: bool,
+    pub state: PluginStateEnvelope,
+    pub rate: u32,
+    pub ara_factory_class_id: Option<String>,
+    pub routing: &'a heron_project_document::plugin_audio::PluginAudio,
+}
 pub async fn load(
     audio: &AudioSession,
     id: &str,
-    locator: PluginLocator,
-    instrument: bool,
-    state: PluginStateEnvelope,
-    rate: u32,
-    ara_factory_class_id: Option<String>,
+    spec: Load<'_>,
 ) -> Result<(u32, Option<u32>), String> {
+    let Load {
+        locator,
+        instrument,
+        state,
+        rate,
+        ara_factory_class_id,
+        routing,
+    } = spec;
     match audio
         .request(ControlCommand::LoadPlugin {
             instance_id: id.into(),
             locator,
             plugin_kind: if instrument { "instrument" } else { "effect" }.into(),
-            audio_mode: Default::default(),
-            active_aux_inputs: vec![],
+            audio_mode: routing.processor_mode(),
+            active_aux_inputs: routing.active_inputs(),
             sample_rate: rate.into(),
             state,
             ara_factory_class_id,

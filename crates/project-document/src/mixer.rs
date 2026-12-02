@@ -6,6 +6,33 @@ use crate::catalog::{self, Operation, query, record, record_values, text};
 use crate::{DocumentError, Result, StudioDocument};
 
 impl StudioDocument {
+    /// Surface gestures update the working document without adding one Undo entry per MIDI packet.
+    pub fn adjust_midi_control(
+        &mut self,
+        preview: &heron_dsp_runtime::protocol::MixerParameterPreview,
+        expected: i64,
+        op: &str,
+    ) -> Result<i64> {
+        let id = &preview.id;
+        let value = preview.value;
+        let (column, sql_value) = match preview.parameter.as_str() {
+            "gainDb" if (-90.0..=12.).contains(&value) => ("gain_db", Value::from_f64(value)),
+            "pan" if (-1.0..=1.).contains(&value) => ("pan", Value::from_f64(value)),
+            "muted" | "soloed" if value == 0. || value == 1. => (
+                preview.parameter.as_str(),
+                Value::from_i64(i64::from(value != 0.)),
+            ),
+            _ => return Err(DocumentError::InvalidCommand),
+        };
+        if preview.target != "channel" {
+            return Err(DocumentError::InvalidCommand);
+        }
+        self.mixer_edit("midi-control",&[id.as_bytes(),column.as_bytes(),&value.to_le_bytes()],expected,op,|tx,_|{
+            let updated=query(tx.connection(),&format!("UPDATE mixer_channel SET {column}=?1 WHERE visible=1 AND id=?2 RETURNING id"),[sql_value,text(id)])?;
+            if updated.is_empty(){return Err(DocumentError::InvalidCommand);}
+            Ok(())
+        })
+    }
     pub(super) fn mixer_edit(
         &mut self,
         kind: &str,

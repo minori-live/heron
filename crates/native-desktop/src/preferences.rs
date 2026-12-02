@@ -13,6 +13,10 @@ static PREFERENCES: OnceLock<Preferences> = OnceLock::new();
 
 #[derive(Debug, Default, Deserialize, PartialEq, Serialize)]
 pub(crate) struct Preferences {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyboard: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub midi_control: Option<Value>,
     pub locale: Option<String>,
     pub audio: Option<AudioEngineConfig>,
     swap_directory: Option<PathBuf>,
@@ -31,6 +35,11 @@ impl Preferences {
         };
         Self {
             audio: None,
+            keyboard: source
+                .get("shortcuts")
+                .and_then(|s| s.get("keyboard"))
+                .cloned(),
+            midi_control: source.get("midiControl").cloned(),
             locale: source["locale"]
                 .as_str()
                 .filter(|v| matches!(*v, "en-US" | "zh-cmn-Hans-CN"))

@@ -25,6 +25,11 @@ pub struct PluginSlot {
     pub builtin: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ara_factory_class_id: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::plugin_audio::PluginAudio::is_default"
+    )]
+    pub audio: crate::plugin_audio::PluginAudio,
 }
 
 // The first three fields are the original MessagePack PluginLocator tuple.
@@ -36,9 +41,27 @@ struct StoredLocator(
     String,
     #[serde(default, skip_serializing_if = "Option::is_none")] Option<String>,
 );
+
+#[cfg(test)]
+#[test]
+fn previous_three_field_locator_keeps_its_plain_vst3_encoding() {
+    let locator = PluginLocator {
+        format: PluginFormat::Vst3,
+        artifact_path: "Heron Gain.vst3".into(),
+        native_id: "46774F504DF84B4AC1F308AB88DD3677".into(),
+    };
+    let bytes = rmp_serde::to_vec(&locator).unwrap();
+    let stored: StoredLocator = rmp_serde::from_slice(&bytes).unwrap();
+    assert_eq!(stored.0, locator.format);
+    assert_eq!(stored.1, locator.artifact_path);
+    assert_eq!(stored.2, locator.native_id);
+    assert!(stored.3.is_none());
+    assert_eq!(rmp_serde::to_vec(&stored).unwrap(), bytes);
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StudioPlugin {
     pub slot: PluginSlot,
+    pub control_alias: Option<String>,
     pub enabled: bool,
     pub state_id: i64,
 }
@@ -46,11 +69,23 @@ pub struct StudioPlugin {
 pub enum PluginEdit {
     Add(PluginSlot),
     Remove(String),
+    Audio {
+        id: String,
+        audio: crate::plugin_audio::PluginAudio,
+    },
+    Alias {
+        id: String,
+        alias: String,
+    },
     Enable {
         id: String,
         enabled: bool,
     },
     State {
+        id: String,
+        envelope: PluginStateEnvelope,
+    },
+    ControllerState {
         id: String,
         envelope: PluginStateEnvelope,
     },
@@ -141,8 +176,8 @@ impl StudioDocument {
     pub fn plugins(&self) -> Result<Vec<StudioPlugin>> {
         let tx = self.working.db().read_transaction()?;
         let rows = query(tx.connection(),
-            "SELECT p.id,p.channel,p.name,p.slot,p.instrument,p.locator,p.builtin,p.state_id,p.enabled
-             FROM studio_plugin p JOIN mixer_channel c ON c.id=p.channel
+            "SELECT p.id,p.channel,p.name,p.slot,p.instrument,p.locator,p.builtin,p.state_id,p.enabled,a.alias,r.routing
+             FROM studio_plugin p JOIN mixer_channel c ON c.id=p.channel LEFT JOIN studio_plugin_alias a ON a.slot_id=p.id LEFT JOIN plugin_audio r ON r.slot_id=p.id
              WHERE p.visible=1 AND c.visible=1 ORDER BY c.sort_order,p.instrument DESC,p.slot", [])?;
         rows.into_iter()
             .map(|row| {
@@ -156,6 +191,8 @@ impl StudioDocument {
                     builtin,
                     state,
                     enabled,
+                    alias,
+                    routing,
                 ] = row.as_slice()
                 else {
                     return Err(DocumentError::InvalidDocument);
@@ -164,6 +201,7 @@ impl StudioDocument {
                 let StoredLocator(format, artifact_path, native_id, ara_factory_class_id) =
                     rmp_serde::from_slice(bytes).map_err(|_| DocumentError::InvalidDocument)?;
                 Ok(StudioPlugin {
+                    control_alias: alias.to_text().filter(|s| !s.is_empty()).map(str::to_owned),
                     slot: PluginSlot {
                         id: string(id)?,
                         channel: string(channel)?,
@@ -177,6 +215,7 @@ impl StudioDocument {
                         },
                         builtin: builtin.to_text().map(str::to_owned),
                         ara_factory_class_id,
+                        audio: crate::plugin_audio::PluginAudio::decode(routing.to_blob())?,
                     },
                     enabled: flag(enabled)?,
                     state_id: state.as_int().ok_or(DocumentError::InvalidDocument)?,
@@ -253,6 +292,11 @@ impl StudioDocument {
 impl PluginEdit {
     fn digest(&self, expected: i64) -> Result<[u8; 32]> {
         Ok(match self {
+            Self::Audio { id, audio } => catalog::request_digest(
+                b"plugin-audio",
+                expected,
+                &[id.as_bytes(), &audio.bytes()?],
+            ),
             Self::Add(slot) => catalog::request_digest(
                 b"plugin-add",
                 expected,
@@ -261,16 +305,27 @@ impl PluginEdit {
             Self::Remove(id) => {
                 catalog::request_digest(b"plugin-remove", expected, &[id.as_bytes()])
             }
+            Self::Alias { id, alias } => catalog::request_digest(
+                b"plugin-alias",
+                expected,
+                &[id.as_bytes(), alias.as_bytes()],
+            ),
             Self::Enable { id, enabled } => catalog::request_digest(
                 b"plugin-enabled",
                 expected,
                 &[id.as_bytes(), &[u8::from(*enabled)]],
             ),
-            Self::State { id, envelope } => catalog::request_digest(
-                b"plugin-state",
-                expected,
-                &[id.as_bytes(), &state_digest(envelope)?],
-            ),
+            Self::State { id, envelope } | Self::ControllerState { id, envelope } => {
+                catalog::request_digest(
+                    if matches!(self, Self::State { .. }) {
+                        b"plugin-state"
+                    } else {
+                        b"plugin-controller-state"
+                    },
+                    expected,
+                    &[id.as_bytes(), &state_digest(envelope)?],
+                )
+            }
         })
     }
     fn apply(&self, tx: &Tx<'_>, rev: i64) -> Result<()> {
@@ -320,19 +375,65 @@ impl PluginEdit {
                     slot.builtin.as_deref().map(text).unwrap_or(Value::Null),
                 ],
             )?;
+            if !slot.audio.is_default() {
+                slot.audio
+                    .validate(tx, false, &slot.id, &slot.channel, slot.instrument)?;
+                query(
+                    c,
+                    "INSERT INTO plugin_audio(slot_id,routing) VALUES(?1,?2)",
+                    [text(&slot.id), blob(&slot.audio.bytes()?)?],
+                )?;
+            }
             return catalog::record_values(c, rev, "plugin-slot", &slot.id, num(0), num(1));
         }
         let id = match self {
-            Self::Remove(id) | Self::Enable { id, .. } | Self::State { id, .. } => id,
+            Self::Remove(id)
+            | Self::Audio { id, .. }
+            | Self::Alias { id, .. }
+            | Self::Enable { id, .. }
+            | Self::State { id, .. }
+            | Self::ControllerState { id, .. } => id,
             Self::Add(_) => unreachable!(),
         };
         let rows = query(
             c,
-            "SELECT enabled,state_id FROM studio_plugin WHERE visible=1 AND id=?1",
+            "SELECT enabled,state_id,channel,instrument FROM studio_plugin WHERE visible=1 AND id=?1",
             [text(id)],
         )?;
         let row = rows.first().ok_or(DocumentError::InvalidCommand)?;
         let (kind, column, old, new) = match self {
+            Self::Audio { audio, .. } => {
+                audio.validate(tx, false, id, &string(&row[2])?, flag(&row[3])?)?;
+                let old = crate::plugin_audio::read(tx, id)?.bytes()?;
+                let new = audio.bytes()?;
+                catalog::record_values(c, rev, "plugin-audio", id, blob(&old)?, blob(&new)?)?;
+                query(
+                    c,
+                    "INSERT OR REPLACE INTO plugin_audio(slot_id,routing) VALUES(?1,?2)",
+                    [text(id), blob(&new)?],
+                )?;
+                return Ok(());
+            }
+            Self::Alias { alias, .. } => {
+                if !alias.is_empty() && (!valid_alias(alias) || !query(c,
+                    "SELECT a.slot_id FROM studio_plugin_alias a JOIN studio_plugin p ON p.id=a.slot_id WHERE p.visible=1 AND a.slot_id<>?1 AND a.alias=?2",
+                    [text(id),text(alias)])?.is_empty()) {
+                    return Err(DocumentError::InvalidCommand);
+                }
+                let rows = query(
+                    c,
+                    "SELECT alias FROM studio_plugin_alias WHERE slot_id=?1",
+                    [text(id)],
+                )?;
+                let old = rows.first().and_then(|r| r[0].to_text()).unwrap_or("");
+                catalog::record_values(c, rev, "plugin-alias", id, text(old), text(alias))?;
+                query(
+                    c,
+                    "INSERT OR REPLACE INTO studio_plugin_alias(slot_id,alias) VALUES (?1,?2)",
+                    [text(id), text(alias)],
+                )?;
+                return Ok(());
+            }
             Self::Remove(_) => ("plugin-slot", "visible", 1, 0),
             Self::Enable { enabled, .. } => (
                 "plugin-enabled",
@@ -340,7 +441,7 @@ impl PluginEdit {
                 i64::from(flag(&row[0])?),
                 i64::from(*enabled),
             ),
-            Self::State { envelope, .. } => {
+            Self::State { envelope, .. } | Self::ControllerState { envelope, .. } => {
                 for (ordinal, chunk) in envelope.chunks.iter().enumerate() {
                     let bytes = chunk
                         .bytes
@@ -378,12 +479,28 @@ impl PluginEdit {
             }
             Self::Add(_) => unreachable!(),
         };
-        catalog::record_values(c, rev, kind, id, num(old), num(new))?;
+        let hardware = matches!(self, Self::ControllerState { .. });
+        if !hardware {
+            catalog::record_values(c, rev, kind, id, num(old), num(new))?;
+        }
         query(
             c,
             &format!("UPDATE studio_plugin SET {column}=?1 WHERE id=?2"),
             [num(new), text(id)],
         )?;
+        if hardware {
+            collect_retired(c, vec![vec![num(old)]])?;
+        }
         Ok(())
     }
+}
+
+pub fn valid_alias(alias: &str) -> bool {
+    let alnum = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit();
+    !alias.is_empty()
+        && alias.len() <= 64
+        && alnum(alias.as_bytes()[0])
+        && alias
+            .bytes()
+            .all(|c| alnum(c) || matches!(c, b'.' | b'_' | b'-'))
 }

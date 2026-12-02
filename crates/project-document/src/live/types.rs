@@ -42,6 +42,10 @@ pub struct ResolvedField {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum LiveEdit {
+    ConfigurePlugin {
+        id: String,
+        audio: crate::plugin_audio::PluginAudio,
+    },
     Rig(super::rig::RigEdit),
     AddSet {
         id: String,

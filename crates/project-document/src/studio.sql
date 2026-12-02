@@ -33,7 +33,7 @@ CREATE TABLE edit_history (
     edit_revision INTEGER PRIMARY KEY, target_kind TEXT NOT NULL, target_id TEXT NOT NULL,
     old_value BLOB NOT NULL, new_value BLOB NOT NULL, undone INTEGER NOT NULL DEFAULT 0
 );
-INSERT INTO studio VALUES (1, 4, randomblob(16), 0);
+INSERT INTO studio VALUES (1, 6, randomblob(16), 0);
 INSERT INTO mixer_channel(id,name,sort_order,gain_db,kind) VALUES ('output-1-2','Output 1-2',2,0,'output');
 INSERT INTO mixer_channel(id,name,sort_order,gain_db,kind) VALUES ('master','Master',1,0,'master');
 INSERT INTO mixer_channel(id,name,sort_order,gain_db,kind,output_id) VALUES ('audio-1','Audio 1',0,0,'audio','output-1-2');

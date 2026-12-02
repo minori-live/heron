@@ -7,7 +7,7 @@ import {
 } from "@heron/contracts"
 import { trackFreezePlayback } from "@heron/project-model"
 import type { AudioHostGraph } from "../audio-host"
-import { clipSourceFields, type AudioMediaLocation } from "../audio-host/wire/graph"
+import { clipSourceFields, type AudioMediaLocation } from "../audio-host"
 
 export type RuntimeLatencyPolicy =
   | { type: "normal" }

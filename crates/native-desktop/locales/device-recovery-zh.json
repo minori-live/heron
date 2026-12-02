@@ -1,0 +1,14 @@
+{
+  "Could not read device recovery state": "无法读取音频设备恢复状态",
+  "Complete audio device recovery first": "请先完成音频设备恢复",
+  "Select available input and output devices": "请选择可用的输入和输出设备",
+  "Finishing active recording": "正在完成录音",
+  "Waiting for the original audio device": "正在等待原音频设备",
+  "Reconnecting the original audio device": "正在重新连接原音频设备",
+  "Original audio device reconnected": "原音频设备已重新连接",
+  "Opening the selected devices": "正在打开所选设备",
+  "The replacement device could not be opened": "无法打开替换设备",
+  "Audio device disconnected": "音频设备已断开",
+  "Keep restored device": "继续使用已恢复的设备",
+  "Use selected devices": "使用所选设备"
+}

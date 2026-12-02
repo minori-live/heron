@@ -17,6 +17,7 @@ type AudioHostRuntime = {
 }
 
 type NativeBindings = {
+  NativeStudioSession: new () => { request: (envelope: Buffer) => Buffer }
   NativeLiveSession: new () => { request: (envelope: Buffer) => Buffer }
   AudioHostRuntime: new (
     workerThreads?: number,
@@ -72,6 +73,37 @@ const { decode, encode } = desktopRequire("@msgpack/msgpack") as {
 }
 const { AudioHostRuntime, analyzeWaveform, finalizeRecording, writeDeterministicTestRecording } =
   require("../../crates/dsp-node") as NativeBindings
+
+await test("Studio worker publishes a musical-time edit to the native project file", async () => {
+  const { NativeStudioSession } = require("../../crates/dsp-node") as NativeBindings
+  const directory = await mkdtemp(join(tmpdir(), "heron-studio-binding-"))
+  const handle = new NativeStudioSession()
+  const request = (command: Record<string, unknown>) =>
+    decode(handle.request(Buffer.from(encode(command)))) as {
+      status: string
+      musical?: { key_signature_events: { tick: number; fifths: number; minor: boolean }[] }
+    }
+  const path = join(directory, "song.hrs")
+  const recovery = join(directory, "work")
+  const events = [
+    { tick: 0, fifths: 0, minor: false },
+    { tick: 3840, fifths: 3, minor: true }
+  ]
+  try {
+    assert.equal(request({ type: "create", path, recovery }).status, "opened")
+    assert.equal(
+      request({ type: "key-signatures", expected: 0, operation: "modulate", events }).status,
+      "committed"
+    )
+    assert.equal(request({ type: "save" }).status, "saved")
+    assert.equal(request({ type: "close", discard: false }).status, "closed")
+    assert.equal(request({ type: "open", path, recovery, mode: "ask" }).status, "opened")
+    assert.deepEqual(request({ type: "state" }).musical?.key_signature_events, events)
+  } finally {
+    request({ type: "close", discard: true })
+    await rm(directory, { force: true, recursive: true })
+  }
+})
 
 await test("Live worker handle publishes an unsaved set to an independent show copy", async () => {
   const { NativeLiveSession } = require("../../crates/dsp-node") as NativeBindings

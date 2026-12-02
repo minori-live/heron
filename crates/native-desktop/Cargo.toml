@@ -33,3 +33,9 @@ nsh-platform-linux = { version = "=0.8.0", default-features = false }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+heron-audio-host = { workspace = true, features = ["test-support"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Media_Audio"] }

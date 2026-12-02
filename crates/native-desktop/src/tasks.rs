@@ -15,3 +15,18 @@ impl WindowTasks {
         self.0.run(|| spawn(future));
     }
 }
+
+#[cfg(test)]
+pub(crate) fn run_ui_test<F: Future<Output = ()>>(test: impl Fn() -> F + Send + Sync + 'static) {
+    let mut core = nsh_core::Core::new(nsh_core::ApproxTextEngine, Default::default());
+    core.set_environment(Default::default());
+    let mut components = nsh_core::element::Registry::default();
+    components.setup(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(test());
+    });
+    core.set_components(components);
+}

@@ -1,7 +1,7 @@
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -17,6 +17,8 @@ pub struct AudioSession {
     pub host: EmbeddedAudioHost,
     wake: Arc<Notify>,
     next_request: AtomicU64,
+    pub(crate) transport_revision: AtomicU64,
+    pub(crate) recovering_device: AtomicBool,
 }
 
 // Each native process owns one duplex device and its realtime ring readers.
@@ -37,10 +39,25 @@ impl AudioSession {
             host,
             wake,
             next_request: AtomicU64::new(1),
+            transport_revision: AtomicU64::new(0),
+            recovering_device: AtomicBool::new(false),
         }))
     }
 
     pub async fn request(&self, command: ControlCommand) -> Result<ControlResult, String> {
+        if self.recovering_device.load(Ordering::Acquire)
+            && matches!(
+                command,
+                ControlCommand::StartAudioEngine { .. }
+                    | ControlCommand::StartRecording { .. }
+                    | ControlCommand::StartMidiRecording { .. }
+            )
+        {
+            return Err(crate::i18n::message("Complete audio device recovery first"));
+        }
+        if matches!(command, ControlCommand::Transport { .. }) {
+            self.transport_revision.fetch_add(1, Ordering::Relaxed);
+        }
         let request_id = self.next_request.fetch_add(1, Ordering::Relaxed);
         let reply = self
             .host
