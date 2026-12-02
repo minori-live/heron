@@ -106,6 +106,27 @@ await test("read-only sccache misses are not reported as write failures", () => 
   assert.match(summary, /0\.0%/u)
 })
 
+await test("local sccache fallback is reported without shared GHA mode labels", () => {
+  const { summary, errors } = summarizeSccache(
+    {
+      stats: {
+        cache_hits: { counts: { Rust: 2 } },
+        cache_misses: { counts: { Rust: 3 } },
+        cache_writes: 3,
+        cache_write_errors: 0,
+        cache_read_errors: 0
+      }
+    },
+    "",
+    true,
+    false
+  )
+  assert.equal(errors, 0)
+  assert.match(summary, /Local sccache fallback/u)
+  assert.match(summary, /job-local disk cache/u)
+  assert.doesNotMatch(summary, /READ_ONLY|READ_WRITE/u)
+})
+
 const packageManifests = [
   "package.json",
   "apps/design-system/package.json",
