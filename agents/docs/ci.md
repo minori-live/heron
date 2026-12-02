@@ -164,7 +164,11 @@ runs use `READ_ONLY`. This concentrates uploads on the shared producers and
 avoids many concurrent PR jobs writing private copies of the same dependencies.
 A PR cache miss still compiles normally, but that new output is not published
 until a producer builds it. The tool version is pinned because changing sccache
-also changes its GHA cache version and forces a cold cache.
+also changes its GHA cache version and forces a cold cache. Setup also sets
+`SCCACHE_SKIP_CACHE_CHECK=1` so a GHA rate-limit response cannot block server
+startup, and probes `sccache --start-server` before enabling `RUSTC_WRAPPER`.
+If the shared backend still fails to start, the job falls back to a runner-local
+disk cache for that job only; tests and packaging still run.
 
 The September 2026 audit found explicit cache rate-limit warnings in main's
 mise/pnpm cache saves alongside hundreds of sccache write errors. GitHub limits

@@ -11,7 +11,12 @@ interface SccacheStatistics {
   }
 }
 
-export function summarizeSccache(statistics: SccacheStatistics, log: string, readOnly: boolean) {
+export function summarizeSccache(
+  statistics: SccacheStatistics,
+  log: string,
+  readOnly: boolean,
+  ghaEnabled = true
+) {
   const stats = statistics.stats
   const hits = Object.values(stats.cache_hits.counts).reduce((sum, count) => sum + count, 0)
   const misses = Object.values(stats.cache_misses.counts).reduce((sum, count) => sum + count, 0)
@@ -26,10 +31,15 @@ export function summarizeSccache(statistics: SccacheStatistics, log: string, rea
   ] as const
   const detected = signals.filter(([pattern]) => pattern.test(log)).map(([, label]) => label)
   const errors = stats.cache_write_errors + stats.cache_read_errors
+  const mode = !ghaEnabled
+    ? "LOCAL (GHA backend unavailable; job-local disk cache)"
+    : readOnly
+      ? "READ_ONLY (PR/branch cache consumer)"
+      : "READ_WRITE (main/tag cache producer)"
   const summary = [
-    "### Shared sccache (GHA)",
+    ghaEnabled ? "### Shared sccache (GHA)" : "### Local sccache fallback",
     "",
-    `Mode: ${readOnly ? "READ_ONLY (PR/branch cache consumer)" : "READ_WRITE (main/tag cache producer)"}`,
+    `Mode: ${mode}`,
     "",
     "| Metric | Count |",
     "| --- | ---: |",
@@ -62,7 +72,8 @@ if (import.meta.main) {
     const { summary, errors } = summarizeSccache(
       JSON.parse(result.stdout) as SccacheStatistics,
       log,
-      process.env.SCCACHE_GHA_RW_MODE === "READ_ONLY"
+      process.env.SCCACHE_GHA_RW_MODE === "READ_ONLY",
+      process.env.SCCACHE_GHA_ENABLED !== "false"
     )
     console.log(summary)
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary)

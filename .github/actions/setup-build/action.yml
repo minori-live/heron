@@ -21,31 +21,42 @@ runs:
       if: runner.os == 'Linux'
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install --yes --no-install-recommends \
-          g++ \
-          libasound2-dev \
-          libcairo2-dev \
-          libfontconfig1-dev \
-          libfreetype-dev \
-          libglib2.0-dev \
-          libpango1.0-dev \
-          libx11-dev \
-          libx11-xcb-dev \
-          libxcb1-dev \
-          libxcb-cursor-dev \
-          libxcb-keysyms1-dev \
-          libxcb-util-dev \
-          libxcb-xkb-dev \
-          libxcursor-dev \
-          libxi-dev \
-          libxinerama-dev \
-          libxkbcommon-dev \
-          libxkbcommon-x11-dev \
-          libopenjp2-tools \
-          libxrandr-dev \
-          libwayland-dev \
-          wayland-protocols
+        # Retry briefly when Ubuntu ports mirrors return mid-sync size mismatches.
+        for attempt in 1 2 3; do
+          if sudo apt-get update &&
+            sudo apt-get install --yes --no-install-recommends \
+              g++ \
+              libasound2-dev \
+              libcairo2-dev \
+              libfontconfig1-dev \
+              libfreetype-dev \
+              libglib2.0-dev \
+              libpango1.0-dev \
+              libx11-dev \
+              libx11-xcb-dev \
+              libxcb1-dev \
+              libxcb-cursor-dev \
+              libxcb-keysyms1-dev \
+              libxcb-util-dev \
+              libxcb-xkb-dev \
+              libxcursor-dev \
+              libxi-dev \
+              libxinerama-dev \
+              libxkbcommon-dev \
+              libxkbcommon-x11-dev \
+              libopenjp2-tools \
+              libxrandr-dev \
+              libwayland-dev \
+              wayland-protocols; then
+            break
+          fi
+          if [[ "$attempt" -eq 3 ]]; then
+            echo "::error::Failed to install Linux build dependencies after ${attempt} attempts."
+            exit 1
+          fi
+          echo "::warning::apt install attempt ${attempt} failed; retrying."
+          sleep $((attempt * 5))
+        done
 
     - name: Install locked toolchain
       uses: jdx/mise-action@v5.3.0
@@ -107,6 +118,10 @@ runs:
         printf 'SCCACHE_GHA_RW_MODE=%s\n' "$CACHE_RW_MODE" >> "$GITHUB_ENV"
         printf 'SCCACHE_ERROR_LOG=%s\n' "$CACHE_ERROR_LOG" >> "$GITHUB_ENV"
         echo "SCCACHE_LOG=warn" >> "$GITHUB_ENV"
+        # sccache 0.20.1: skip the GHA storage probe at server start so a 429
+        # cannot exceed the client startup timeout. Compile-time cache I/O still
+        # runs; unreachable storage becomes a miss instead of a hard failure.
+        echo "SCCACHE_SKIP_CACHE_CHECK=1" >> "$GITHUB_ENV"
 
     - name: Install sccache
       uses: mozilla-actions/sccache-action@v0.0.11
@@ -118,8 +133,26 @@ runs:
 
     - name: Enable sccache for subsequent build steps
       shell: bash
+      env:
+        LOCAL_CACHE_DIR: ${{ runner.temp }}/heron-sccache-local
       run: |
-        printf 'RUSTC_WRAPPER=%s\n' "${SCCACHE_PATH:-sccache}" >> "$GITHUB_ENV"
+        sccache_bin="${SCCACHE_PATH:-sccache}"
+        printf 'RUSTC_WRAPPER=%s\n' "$sccache_bin" >> "$GITHUB_ENV"
+
+        # Probe the daemon now. If the shared GHA backend still cannot start,
+        # fall back to a job-local disk cache so rustc keeps working.
+        if ! "$sccache_bin" --start-server; then
+          echo "::warning::Shared sccache GHA backend failed to start; falling back to local disk cache."
+          "$sccache_bin" --stop-server >/dev/null 2>&1 || true
+          mkdir -p "$LOCAL_CACHE_DIR"
+          {
+            echo "SCCACHE_GHA_ENABLED=false"
+            printf 'SCCACHE_DIR=%s\n' "$LOCAL_CACHE_DIR"
+          } >> "$GITHUB_ENV"
+          export SCCACHE_GHA_ENABLED=false
+          export SCCACHE_DIR="$LOCAL_CACHE_DIR"
+          "$sccache_bin" --start-server
+        fi
 
     - name: Locate Cargo and pnpm caches
       id: cache-paths
