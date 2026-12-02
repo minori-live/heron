@@ -45,6 +45,8 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/update-manifests" origin/update-manifests
           node apps/desktop/scripts/promote-update-manifests.ts \
             "$RUNNER_TEMP/update-manifests" "$TAG_NAME"
+          cask="$RUNNER_TEMP/update-manifests/current/native/Casks/heron-native.rb"
+          if [[ -f "$cask" ]]; then ruby -c "$cask"; fi
           git -C "$RUNNER_TEMP/update-manifests" add current
           if ! git -C "$RUNNER_TEMP/update-manifests" diff --cached --quiet; then
             git -C "$RUNNER_TEMP/update-manifests" commit \

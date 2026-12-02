@@ -153,6 +153,9 @@ impl OpenDocument {
     pub fn save(&mut self) -> DocResult<()> {
         self.doc_mut()?.save()
     }
+    pub fn save_copy(&mut self, path: &std::path::Path) -> DocResult<()> {
+        self.doc_mut()?.save_copy(path)
+    }
     pub fn stop(&mut self, discard: bool) -> DocResult<()> {
         if let Some((generation, p)) = &mut self.performance {
             p.acknowledge_stop(

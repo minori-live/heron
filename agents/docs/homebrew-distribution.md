@@ -65,3 +65,18 @@ and Cask Ruby syntax. Installed upgrades and device behavior still require macOS
 evidence. Publication has no atomic commit across repositories: notifications may
 lag, credentials expire and manual dispatch reconciles the latest state. Renew
 the scoped PAT and preserve required checks. Scheduled polling remains omitted.
+
+## Opt-in native Cask
+
+When a stable release includes the native installers, the manifest promotion
+also generates `current/native/Casks/heron-native.rb` from the signed universal
+DMG's filename, version and SHA-256. Pages serves the file at
+`https://heron.minori.live/updates/native/Casks/heron-native.rb`. The Cask
+installs `Heron Native.app` under its own name. A prerelease, an Electron-only
+release or promotion of an older tag leaves the native Cask at its last stable
+version. Both the native feed and its Cask advance in the same manifest commit.
+
+A tap maintainer can review that file and place it under `Casks/heron-native.rb`
+in a local or published tap. The official tap owns the separate review and merge
+for the new token. Its existing `heron` notification, Cask, and DMG stay on the
+current distribution path.

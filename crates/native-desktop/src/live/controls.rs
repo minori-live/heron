@@ -1,5 +1,6 @@
 use super::{Session, worker::State};
 use crate::app::action;
+use crate::i18n::message;
 use heron_project_document::live::*;
 use nsh_base::{SliderValue, slider};
 use nsh_core::prelude::*;
@@ -14,8 +15,12 @@ pub(super) fn document(s: Rc<Session>, state: State) -> impl IntoElement {
         .get()
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_default();
-    let dirty = if state.dirty { " · unsaved" } else { "" };
-    let mode = if state.running { "Perform" } else { "Edit" };
+    let dirty = if state.dirty {
+        format!(" · {}", message("unsaved"))
+    } else {
+        String::new()
+    };
+    let mode = message(if state.running { "Perform" } else { "Edit" });
     let mut file = Vec::new();
     for (label, redo) in [("Undo", false), ("Redo", true)] {
         if !state.running {
@@ -25,6 +30,8 @@ pub(super) fn document(s: Rc<Session>, state: State) -> impl IntoElement {
     }
     let save = s.clone();
     file.push(action("Save", move || save.save()).into_element());
+    let copy = s.clone();
+    file.push(action("Save copy", move || copy.save_copy()).into_element());
     if !state.running {
         let close = s.clone();
         file.push(
@@ -47,10 +54,11 @@ pub(super) fn document(s: Rc<Session>, state: State) -> impl IntoElement {
     {
         let s = s.clone();
         let id = layer.id.clone();
+        let label = super::labels::layer(layer);
         let name = if id == state.layer {
-            format!("✓ {}", layer.name)
+            format!("✓ {label}")
         } else {
-            layer.name.clone()
+            label
         };
         layers.push(action(name, move || s.select(id.clone())).into_element());
     }
@@ -61,7 +69,7 @@ pub(super) fn document(s: Rc<Session>, state: State) -> impl IntoElement {
             action("Add set", move || {
                 set.edit(vec![LiveEdit::AddSet {
                     id: set.operation(),
-                    name: format!("Set {numbering}"),
+                    name: message("Set {number}").replace("{number}", &numbering.to_string()),
                 }])
             })
             .into_element(),
@@ -89,7 +97,7 @@ pub(super) fn document(s: Rc<Session>, state: State) -> impl IntoElement {
                     patch.edit(vec![LiveEdit::AddPatch {
                         id: patch.operation(),
                         set: parent.clone(),
-                        name: format!("Patch {count}"),
+                        name: message("Patch {number}").replace("{number}", &count.to_string()),
                     }])
                 })
                 .into_element(),
@@ -165,7 +173,10 @@ pub(super) fn document(s: Rc<Session>, state: State) -> impl IntoElement {
             ));
         }
         if !state.running && c.kind == ChannelKind::Audio {
-            let mut input = view().flex_row().gap_2().child(text("Monitor"));
+            let mut input = view()
+                .flex_row()
+                .gap_2()
+                .child(crate::i18n::caption("Monitor"));
             for (label, inputs) in [
                 ("Off", vec![]),
                 ("In 1", vec![1]),
@@ -175,10 +186,11 @@ pub(super) fn document(s: Rc<Session>, state: State) -> impl IntoElement {
                 let selected = state.rig.inputs.get(&c.id) == Some(&inputs);
                 let s = s.clone();
                 let channel = c.id.clone();
+                let label = message(label);
                 let label = if selected {
                     format!("✓ {label}")
                 } else {
-                    label.into()
+                    label
                 };
                 input = input.child(action(label, move || {
                     s.edit(vec![LiveEdit::Rig(RigEdit::SetHardwareInput {
@@ -198,7 +210,11 @@ pub(super) fn document(s: Rc<Session>, state: State) -> impl IntoElement {
                 .flex_row()
                 .gap_2()
                 .items_center()
-                .child(text(format!("{} → {}", send.source, send.destination)))
+                .child(text(format!(
+                    "{} → {}",
+                    super::labels::channel(&state.rig, &send.source),
+                    super::labels::channel(&state.rig, &send.destination)
+                )))
                 .child(control(
                     s.clone(),
                     &state,
@@ -250,11 +266,18 @@ pub(super) fn document(s: Rc<Session>, state: State) -> impl IntoElement {
     );
     let mut choices = Vec::new();
     for (field, value, owner) in state.preview {
+        let target = super::labels::field(&state.rig, &field);
+        let layer = state
+            .layers
+            .iter()
+            .find(|l| l.id == owner)
+            .map_or_else(|| owner.clone(), super::labels::layer);
         let name = format!(
-            "{field:?} → {owner}   {}",
+            "{target} → {layer}   {}",
             match value {
                 FieldValue::Scalar(n) => format!("{n:.2}"),
-                FieldValue::State(e) => format!("{} state chunks", e.chunks.len()),
+                FieldValue::State(e) =>
+                    message("{count} state chunks").replace("{count}", &e.chunks.len().to_string()),
             }
         );
         choices.push(
@@ -334,7 +357,7 @@ fn control(
         let set = s.clone();
         let f = field.clone();
         row = row
-            .child(text(name))
+            .child(text(message(name)))
             .child(
                 slider()
                     .w(px(85.))
@@ -361,9 +384,9 @@ fn control(
         let f = field.clone();
         row = row.child(action(
             if value != 0.0 {
-                format!("✓ {name}")
+                format!("✓ {}", message(name))
             } else {
-                name.into()
+                message(name)
             },
             move || {
                 set.set(

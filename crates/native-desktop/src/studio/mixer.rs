@@ -11,23 +11,23 @@ pub fn add_controls(session: Rc<Session>) -> impl IntoElement {
         .flex_row()
         .gap_2()
         .items_center()
-        .child(text("Mixer").text_lg())
+        .child(crate::i18n::caption("Mixer").text_lg())
         .child(
             [
-                ("audio", "Audio"),
-                ("instrument", "Instrument"),
-                ("aux", "Aux"),
+                ("audio", "Audio", "Add audio"),
+                ("instrument", "Instrument", "Add instrument"),
+                ("aux", "Aux", "Add aux"),
             ]
             .into_iter()
-            .map(|(kind, label)| {
+            .map(|(kind, label, add)| {
                 let session = session.clone();
-                action(format!("Add {kind}"), move || {
+                action(add, move || {
                     let index = session.state.get_untracked().map_or(1, |state| {
                         state.channels.iter().filter(|c| c.kind == kind).count() + 1
                     });
                     session.edit(Edit::AddChannel {
                         id: format!("{kind}-{}", session.next_operation()),
-                        name: format!("{label} {index}"),
+                        name: format!("{} {index}", crate::i18n::message(label)),
                         kind: kind.into(),
                     });
                 })
@@ -89,17 +89,19 @@ fn parameter(channel: &Channel, session: Rc<Session>, parameter: Parameter) -> i
                     }
                 })
                 .on_change_end(move |value: &SliderValue| {
-                    if let SliderValue::Single(n) = value && *n != initial {
-                            session.edit(match parameter {
-                                Parameter::Gain => Edit::Gain {
-                                    id: id.clone(),
-                                    gain_db: *n,
-                                },
-                                Parameter::Pan => Edit::Pan {
-                                    id: id.clone(),
-                                    pan: *n,
-                                },
-                            });
+                    if let SliderValue::Single(n) = value
+                        && *n != initial
+                    {
+                        session.edit(match parameter {
+                            Parameter::Gain => Edit::Gain {
+                                id: id.clone(),
+                                gain_db: *n,
+                            },
+                            Parameter::Pan => Edit::Pan {
+                                id: id.clone(),
+                                pan: *n,
+                            },
+                        });
                     }
                 }),
         )
@@ -127,7 +129,7 @@ fn meter(id: &str, session: &Session) -> impl IntoElement {
                 .fill_rect(0., row as f32 * 7., fraction * width, 5.);
         }
         let peak = left.max(right);
-        let label = if peak > 0.001 {
+        let label = if peak > 0. {
             format!("{:.0} dBFS", 20. * peak.log10())
         } else {
             "−∞ dBFS".into()
@@ -227,9 +229,9 @@ pub fn strip(channel: Channel, session: Rc<Session>) -> impl IntoElement {
                     (!matches!(channel.kind.as_str(), "audio" | "instrument"))
                         .then(|| text(channel.name.clone())),
                 )
-                .child(text("Gain dB"))
+                .child(crate::i18n::caption("Gain dB"))
                 .child(parameter(&channel, session.clone(), Parameter::Gain))
-                .child(text("Pan"))
+                .child(crate::i18n::caption("Pan"))
                 .child(parameter(&channel, session.clone(), Parameter::Pan))
                 .child(meter(&channel.id, &session))
                 .child(action(
@@ -251,9 +253,10 @@ pub fn strip(channel: Channel, session: Rc<Session>) -> impl IntoElement {
                     },
                 ))
                 .child(output.map(|out| {
-                    action(format!("To {out}"), move || {
-                        routing.set(!routing.get_untracked())
-                    })
+                    action(
+                        crate::i18n::message("To {output}").replace("{output}", &out),
+                        move || routing.set(!routing.get_untracked()),
+                    )
                 })),
         )
         .child(dynamic(destinations))

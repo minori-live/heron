@@ -191,7 +191,15 @@ fn open_writer(path: &Path, create: bool) -> Result<File, ContainerError> {
 
 fn append(file: &mut File, source: impl Read) -> Result<Extent, ContainerError> {
     let offset = file.seek(SeekFrom::End(0))?;
-    let (length, digest) = copy_hashed(source, file)?;
+    let (length, digest) = match copy_hashed(source, &mut *file) {
+        Ok(result) => result,
+        Err(error) => {
+            // Only this append owns the bytes beyond its starting offset.
+            // Published generations and other pinned readers end before it.
+            file.set_len(offset)?;
+            return Err(error.into());
+        }
+    };
     Ok(Extent {
         offset,
         length,

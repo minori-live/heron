@@ -20,11 +20,12 @@ fn opaque_envelopes_and_slot_history_survive_portable_studio_copy() {
         slot: 0,
         instrument: false,
         locator: PluginLocator {
-            format: PluginFormat::Clap,
-            artifact_path: "demo.clap".into(),
+            format: PluginFormat::Vst3,
+            artifact_path: "demo.vst3".into(),
             native_id: "demo".into(),
         },
         builtin: None,
+        ara_factory_class_id: Some("00000000000000000000000000000004".into()),
     };
     doc.edit_plugin(&PluginEdit::Add(slot.clone()), 0, "insert")
         .unwrap();

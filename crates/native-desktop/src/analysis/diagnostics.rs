@@ -89,7 +89,11 @@ pub fn panel(plots: Rc<Plots>, channel: u32) -> impl IntoElement {
     {
         nav = nav.child(dynamic(move || {
             action(
-                format!("{}{}", if page.get() == i { "✓ " } else { "" }, name),
+                format!(
+                    "{}{}",
+                    if page.get() == i { "✓ " } else { "" },
+                    crate::i18n::message(name)
+                ),
                 move || page.set(i),
             )
         }));
@@ -109,20 +113,19 @@ pub fn panel(plots: Rc<Plots>, channel: u32) -> impl IntoElement {
                         f64::from(path.impulse_stride),
                     );
                     v = v
-                        .child(text(format!(
-                            "Input {} → output {} · magnitude ±24 dB",
-                            path.input + 1,
-                            path.output + 1
+                        .child(text(crate::i18n::formatted(
+                            "Input {input} → output {output} · magnitude ±24 dB",
+                            &[("input", (path.input + 1).to_string()), ("output", (path.output + 1).to_string())],
                         )))
                         .child(graph(&[amplitude], hz, (-24., 24.), true))
-                        .child(text("Phase · ±180°"))
+                        .child(crate::i18n::caption("Phase · ±180°"))
                         .child(graph(&[phase], hz, (-180., 180.), true));
                     if let (Some(first), Some(last)) = (impulse.first(), impulse.last()) {
                         let range = (first.0, last.0);
                         v = v
-                            .child(text(format!(
-                                "Impulse · {:.0} to {:.0} samples · ±1",
-                                range.0, range.1
+                            .child(text(crate::i18n::formatted(
+                                "Impulse · {first} to {last} samples · ±1",
+                                &[("first", format!("{:.0}", range.0)), ("last", format!("{:.0}", range.1))],
                             )))
                             .child(graph(&[impulse], range, (-1., 1.), false));
                     }
@@ -136,7 +139,7 @@ pub fn panel(plots: Rc<Plots>, channel: u32) -> impl IntoElement {
                         .map(|y| optional(&h.frequency_hz, y))
                         .collect::<Vec<_>>();
                     v = v
-                        .child(text("Harmonics H2–H8 · −120 to 0 dBc"))
+                        .child(crate::i18n::caption("Harmonics H2–H8 · −120 to 0 dBc"))
                         .child(graph(&orders, hz, (-120., 0.), true));
                 }
                 if let Some(d) = r.distortion.iter().find(|d| d.channel == channel) {
@@ -155,7 +158,7 @@ pub fn panel(plots: Rc<Plots>, channel: u32) -> impl IntoElement {
                         ("Intermodulation spectrum", &d.imd_spectrum),
                     ] {
                         v = v
-                            .child(text(format!("{title} · −120 to 0 dBFS")))
+                            .child(text(crate::i18n::formatted("{title} · −120 to 0 dBFS", &[("title", crate::i18n::message(title))])))
                             .child(graph(
                                 &[xy(&s.frequency_hz, &s.magnitude_dbfs)],
                                 hz,
@@ -182,13 +185,14 @@ pub fn panel(plots: Rc<Plots>, channel: u32) -> impl IntoElement {
                             .collect()
                     };
                     v = v
-                        .child(text(format!(
-                            "Static transfer · {:.0} to {:.0} dBFS input · −100 to +12 dBFS output",
-                            range.0, range.1
+                        .child(text(crate::i18n::formatted(
+                            "Static transfer · {low} to {high} dBFS input · −100 to +12 dBFS output",
+                            &[("low", format!("{:.0}", range.0)), ("high", format!("{:.0}", range.1))],
                         )))
                         .child(graph(&[ramp], range, (-100., 12.), false))
-                        .child(text(format!(
-                            "Attack/release · input (teal) and output (gold) · {seconds:.2} s"
+                        .child(text(crate::i18n::formatted(
+                            "Attack/release · input (teal) and output (gold) · {time} s",
+                            &[("time", format!("{seconds:.2}"))],
                         )))
                         .child(graph(
                             &[envelope(&d.input_envelope), envelope(&d.output_envelope)],
@@ -203,10 +207,9 @@ pub fn panel(plots: Rc<Plots>, channel: u32) -> impl IntoElement {
                     for w in &s.waveforms {
                         let step = f64::from(s.sample_stride) / s.sample_rate;
                         v = v
-                            .child(text(format!(
-                                "{} · input (teal) and output (gold) · {:.2} ms",
-                                w.waveform,
-                                s.duration_seconds * 1000.
+                            .child(text(crate::i18n::formatted(
+                                "{wave} · input (teal) and output (gold) · {time} ms",
+                                &[("wave", w.waveform.clone()), ("time", format!("{:.2}", s.duration_seconds * 1000.))],
                             )))
                             .child(graph(
                                 &[timed(&w.input, 0., step), timed(&w.output, 0., step)],
@@ -222,18 +225,16 @@ pub fn panel(plots: Rc<Plots>, channel: u32) -> impl IntoElement {
                     let step = f64::from(m.validation_stride);
                     let end = step * m.observed.len().saturating_sub(1) as f64;
                     v = v
-                        .child(text(format!(
-                            "Model order {} · validation error {:.3}% · {} samples delay",
-                            m.filters.len(),
-                            m.validation_error_percent,
-                            m.delay_samples
+                        .child(text(crate::i18n::formatted(
+                            "Model order {order} · validation error {error}% · {delay} samples delay",
+                            &[("order", m.filters.len().to_string()), ("error", format!("{:.3}", m.validation_error_percent)), ("delay", m.delay_samples.to_string())],
                         )))
-                        .child(text(if m.suitable {
+                        .child(crate::i18n::caption(if m.suitable {
                             "Model suitable"
                         } else {
                             "Model unsuitable"
                         }))
-                        .child(text("Observed (teal) and predicted (gold)"))
+                        .child(crate::i18n::caption("Observed (teal) and predicted (gold)"))
                         .child(graph(
                             &[timed(&m.observed, 0., step), timed(&m.predicted, 0., step)],
                             (0., end),
@@ -244,18 +245,14 @@ pub fn panel(plots: Rc<Plots>, channel: u32) -> impl IntoElement {
             }
             _ => {
                 let t = &r.performance;
-                v = v.child(text(format!(
-                    "{} deadline misses · {:.1} µs block budget · {} buffers measured",
-                    t.deadline_misses, t.budget_us, t.measured_blocks
+                v = v.child(text(crate::i18n::formatted(
+                    "{misses} deadline misses · {budget} µs block budget · {blocks} buffers measured",
+                    &[("misses", t.deadline_misses.to_string()), ("budget", format!("{:.1}", t.budget_us)), ("blocks", t.measured_blocks.to_string())],
                 )));
                 for b in &t.block_sizes {
-                    v = v.child(text(format!(
-                        "{} frames · avg {:.1} µs · p95 {:.1} µs · p99 {:.1} µs · max {:.1} µs",
-                        b.block_size,
-                        b.average_block_us,
-                        b.p95_block_us,
-                        b.p99_block_us,
-                        b.maximum_block_us
+                    v = v.child(text(crate::i18n::formatted(
+                        "{frames} frames · avg {avg} µs · p95 {p95} µs · p99 {p99} µs · max {max} µs",
+                        &[("frames", b.block_size.to_string()), ("avg", format!("{:.1}", b.average_block_us)), ("p95", format!("{:.1}", b.p95_block_us)), ("p99", format!("{:.1}", b.p99_block_us)), ("max", format!("{:.1}", b.maximum_block_us))],
                     )));
                 }
             }

@@ -1,0 +1,21 @@
+{
+  "Check for updates": "检查更新",
+  "Checking for updates": "正在检查更新",
+  "Heron is up to date": "Heron 已是最新版本",
+  "Download update": "下载更新",
+  "Download is available while audio is idle": "音频空闲后可下载更新",
+  "Downloaded {percent}%": "已下载 {percent}%",
+  "Cancel download": "取消下载",
+  "Restart and update": "重启并更新",
+  "Stop audio and close the Live show before installing": "安装前请停止音频并关闭现场演出",
+  "Stop audio before installing": "安装前请停止音频",
+  "Stop audio and close the project before installing": "安装前请停止音频并关闭工程",
+  "The update is not ready": "更新尚未准备就绪",
+  "The update server could not be reached": "无法连接更新服务器",
+  "The update metadata is invalid": "更新清单无效",
+  "The downloaded installer failed verification": "安装包未通过校验",
+  "The update could not be saved": "无法保存更新",
+  "Download cancelled": "下载已取消",
+  "The installer could not be started": "无法启动安装程序",
+  "Audio shutdown did not complete": "音频引擎未能完成关闭"
+}

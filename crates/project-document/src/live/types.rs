@@ -2,7 +2,7 @@ use crate::{DocumentError, Result};
 use heron_dsp_runtime::protocol::{PluginLocator, PluginStateEnvelope};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LiveLayer {
     pub id: String,
     pub parent: Option<String>,
@@ -34,7 +34,7 @@ pub enum FieldValue {
     State(PluginStateEnvelope),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ResolvedField {
     pub owner: String,
     pub value: FieldValue,

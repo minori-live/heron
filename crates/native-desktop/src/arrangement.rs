@@ -69,11 +69,31 @@ fn rescale(value: u64, source: u32, target: u32) -> Result<i64, String> {
 }
 
 pub fn graph(state: &Snapshot, sample_rate: u32) -> Result<LiveMixerGraph, String> {
-    let channels = state
+    let mut channels = state
         .channels
         .iter()
         .map(|c| channel(c, &state.channels))
         .collect::<Result<Vec<_>, _>>()?;
+    for channel in channels.iter_mut().filter(|c| c.kind == "audio") {
+        let mut input = state.inputs.get(&channel.id).copied().unwrap_or_default();
+        if let Some((id, width)) = &state.armed_audio
+            && id == &channel.id
+        {
+            input.stereo = *width == 2;
+            channel.record_armed = true;
+        }
+        channel.input_source = Some("hardware".into());
+        channel.input_channels = input.channels();
+        channel.input_monitoring = input.monitoring;
+    }
+    if let Some(id) = &state.armed_midi {
+        let channel = channels
+            .iter_mut()
+            .find(|c| c.kind == "instrument" && c.id == *id)
+            .ok_or("Select an instrument track for recording")?;
+        channel.record_armed = true;
+        channel.input_monitoring = true;
+    }
     if !["audio-1", "master", "output-1-2"]
         .iter()
         .all(|id| channels.iter().any(|ch| ch.id == *id))
@@ -324,3 +344,5 @@ async fn publish(
     }
     Ok(())
 }
+#[cfg(test)]
+mod playback_acceptance;

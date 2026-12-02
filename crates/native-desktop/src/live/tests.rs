@@ -7,6 +7,7 @@ use std::time::Duration;
 
 #[tokio::test(flavor = "current_thread")]
 async fn confirmed_device_patch_cut_and_selected_capture_reopen_from_single_file() {
+    let _device = crate::audio::TEST_DEVICE.lock().await;
     let audio = AudioSession::start().unwrap();
     let fixture = tempfile::tempdir().unwrap();
     let path = fixture.path().join("Show.hrl");

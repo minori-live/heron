@@ -21,30 +21,17 @@ let
   pnpm = pnpm_12.override { nodejs-slim = nodejs_26; };
   isDarwin = stdenv.hostPlatform.isDarwin;
   arch = if stdenv.hostPlatform.isAarch64 then "arm64" else "x64";
-  sources = import ./sources.nix;
   electron = pkgs.electron_44;
-  pluginLock = builtins.fromJSON (builtins.readFile ../heron-plugins.lock.json);
-  pluginRelease = pluginLock.release;
-  pluginPlatform = if isDarwin then "macos-universal" else "linux-${arch}";
-  pluginRuntime = pluginRelease.assets.${pluginPlatform}.runtime;
-  pluginFile = pluginRuntime.file;
+  inputs = import ./native-inputs.nix { inherit stdenv fetchurl fetchFromGitHub; };
+  inherit (inputs)
+    pluginRelease
+    pluginPlatform
+    pluginFile
+    plugins
+    vst3sdk
+    araSdk
+    ;
   pnpmLock = import ./pnpm-lock.nix { inherit lib fetchurl writeText; };
-  plugins = fetchurl {
-    url = "https://github.com/${pluginLock.repository}/releases/download/v${pluginRelease.version}/${pluginFile}";
-    hash = pluginRuntime.sha256;
-  };
-  vst3sdk = fetchFromGitHub {
-    owner = "steinbergmedia";
-    repo = "vst3sdk";
-    inherit (sources.vst3sdk) rev hash;
-    fetchSubmodules = true;
-  };
-  araSdk = fetchFromGitHub {
-    owner = "Celemony";
-    repo = "ARA_SDK";
-    inherit (sources.araSdk) rev hash;
-    fetchSubmodules = true;
-  };
   packTarget = if isDarwin then "mac" else "linux";
   # Kept out of the repository tree: oxlint rejects require() in hand-written
   # scripts, and Node's --require preload has to be CommonJS.

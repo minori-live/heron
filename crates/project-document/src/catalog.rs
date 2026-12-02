@@ -74,7 +74,7 @@ fn revision_of(tx: &StorageTransaction<'_>) -> Result<i64> {
     match rows.as_slice() {
         [row] => {
             let version = row[0].as_int().ok_or(DocumentError::InvalidDocument)?;
-            if version != 1 {
+            if !(1..=4).contains(&version) {
                 return Err(DocumentError::UnsupportedVersion(version));
             }
             row[1]
@@ -92,7 +92,54 @@ pub fn initialize(db: &mut ProjectStorage) -> Result<()> {
     tx.connection()
         .execute(include_str!("studio_plugins.sql"))?;
     tx.connection().execute(include_str!("midi.sql"))?;
+    tx.connection().execute(include_str!("arrangement.sql"))?;
     Ok(tx.commit()?)
+}
+
+pub(super) fn upgrade(db: &mut ProjectStorage) -> Result<()> {
+    let tx = db.read_transaction()?;
+    let version = query(
+        tx.connection(),
+        "SELECT format_version FROM studio WHERE singleton=1",
+        [],
+    )?;
+    if version
+        .first()
+        .and_then(|row| row.first())
+        .and_then(Value::as_int)
+        == Some(4)
+    {
+        return Ok(());
+    }
+    let columns = query(tx.connection(), "PRAGMA table_info(mixer_channel)", [])?;
+    if ![
+        "id",
+        "kind",
+        "sort_order",
+        "input_bus",
+        "output_id",
+        "visible",
+        "gain_db",
+        "muted",
+        "soloed",
+        "pan",
+    ]
+    .iter()
+    .all(|name| {
+        columns
+            .iter()
+            .any(|row| row.get(1).and_then(Value::to_text) == Some(*name))
+    }) {
+        return Err(DocumentError::UnsupportedVersion(1));
+    }
+    drop(tx);
+    let schema = db.schema_transaction()?;
+    let conn = schema.connection();
+    conn.execute(include_str!("studio_plugins.sql"))?;
+    conn.execute(include_str!("midi.sql"))?;
+    conn.execute(include_str!("arrangement.sql"))?;
+    conn.execute("UPDATE studio SET format_version=4 WHERE singleton=1")?;
+    Ok(schema.commit()?)
 }
 
 pub fn validate(db: &ProjectStorage) -> Result<()> {
@@ -123,7 +170,7 @@ pub fn channels(db: &ProjectStorage) -> Result<Vec<Channel>> {
         }).collect()
 }
 
-fn asset(tx: &StorageTransaction<'_>, row: &[Value]) -> Result<Asset> {
+pub(super) fn asset(tx: &StorageTransaction<'_>, row: &[Value]) -> Result<Asset> {
     let [id, name, oid, digest, rate, channels, frames] = row else {
         return Err(DocumentError::InvalidDocument);
     };
@@ -382,6 +429,8 @@ pub fn history(db: &ProjectStorage, redo: bool, expected: i64, op: &str) -> Resu
         Some("soloed") => "UPDATE mixer_channel SET soloed=?1 WHERE id=?2",
         Some("route") => "UPDATE mixer_channel SET output_id=?1 WHERE id=?2",
         Some("asset") => "UPDATE asset SET visible=?1 WHERE id=?2",
+        Some("input") => "INSERT OR REPLACE INTO track_input(settings,channel_id) VALUES (?1,?2)",
+        Some("freeze") => "INSERT OR REPLACE INTO track_freeze(settings,channel_id) VALUES (?1,?2)",
         Some("clip") => "UPDATE audio_clip SET visible=?1 WHERE id=?2",
         Some("audio-region") => {
             "INSERT OR REPLACE INTO audio_clip_region(settings,clip_id) VALUES (?1,?2)"
@@ -413,20 +462,39 @@ pub fn history(db: &ProjectStorage, redo: bool, expected: i64, op: &str) -> Resu
     commit(tx, op, &digest, revision)
 }
 
-pub fn import(
+pub(super) struct ImportRequest<'a> {
+    pub freeze: Option<&'a crate::freeze::FreezeSource>,
+    pub source: [u8; 32],
+    pub name: &'a str,
+    pub expected: i64,
+    pub op: &'a str,
+    pub control: &'a crate::audio_import::ImportControl,
+}
+
+pub(super) fn import(
     db: &ProjectStorage,
     writer: &mut ProjectWriter,
-    source: [u8; 32],
-    name: &str,
     mut bytes: impl Read + Seek,
-    expected: i64,
-    op: &str,
+    ImportRequest {
+        freeze,
+        source,
+        name,
+        expected,
+        op,
+        control,
+    }: ImportRequest<'_>,
 ) -> Result<Asset> {
+    control.check()?;
     if name.is_empty() {
         return Err(DocumentError::InvalidCommand);
     }
     let id = hex::encode(source);
-    let digest = request_digest(b"import", expected, &[&source, name.as_bytes()]);
+    let digest = if let Some(freeze) = freeze {
+        let key = rmp_serde::to_vec(freeze).map_err(|_| DocumentError::InvalidCommand)?;
+        request_digest(b"freeze", expected, &[&source, &key])
+    } else {
+        request_digest(b"import", expected, &[&source, name.as_bytes()])
+    };
     let tx = db.transaction()?;
     let op_state = operation(&tx, op, expected, &digest)?;
     let rows = query(
@@ -435,7 +503,9 @@ pub fn import(
         [text(&id)],
     )?;
     let result = if let Some(row) = rows.first() {
-        if let Operation::Apply(revision) = op_state {
+        if let Operation::Apply(revision) = op_state
+            && freeze.is_none()
+        {
             let hidden = query(
                 tx.connection(),
                 "SELECT id FROM asset WHERE id=?1 AND visible=0",
@@ -489,7 +559,9 @@ pub fn import(
             return Err(DocumentError::InvalidCommand);
         }
         bytes.rewind()?;
-        let extent = writer.append_media(bytes)?;
+        let result = writer.append_media(control.reader(bytes));
+        control.check()?;
+        let extent = result?;
         if extent.length == 0 {
             return Err(DocumentError::InvalidCommand);
         }
@@ -497,7 +569,7 @@ pub fn import(
         let media_oid = tx.create_extent(extent.offset, extent.length)?;
         query(
             tx.connection(),
-            "INSERT INTO asset(id,name,media_oid,media_digest,sample_rate,channels,frame_count) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            "INSERT INTO asset(id,name,media_oid,media_digest,sample_rate,channels,frame_count,visible) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
             [
                 text(&id),
                 text(name),
@@ -510,9 +582,12 @@ pub fn import(
                         .try_into()
                         .map_err(|_| DocumentError::InvalidCommand)?,
                 ),
+                Value::from_i64(i64::from(freeze.is_none())),
             ],
         )?;
-        record(tx.connection(), revision, "asset", &id, 0.0, 1.0)?;
+        if freeze.is_none() {
+            record(tx.connection(), revision, "asset", &id, 0.0, 1.0)?;
+        }
         Asset {
             id,
             name: name.to_owned(),
@@ -524,6 +599,10 @@ pub fn import(
         }
     };
     if let Operation::Apply(revision) = op_state {
+        if let Some(source) = freeze {
+            crate::freeze::publish(&tx, revision, &source.channel, Some((source, &result)))?;
+        }
+        control.commit()?;
         commit(tx, op, &digest, revision)?;
     }
     Ok(result)

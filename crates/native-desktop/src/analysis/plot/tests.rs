@@ -28,6 +28,7 @@ fn await_measurement(session: &AudioSession, run: &Measurement, cancel: bool) ->
 }
 
 fn verify_sweeps(plugin: Option<PluginLocator>) {
+    let _device = crate::audio::TEST_DEVICE.blocking_lock();
     let session = AudioSession::start().unwrap();
     let settings = PluginAnalysisSettings {
         ramp_start_dbfs: -30.,

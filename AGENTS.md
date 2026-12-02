@@ -11,6 +11,11 @@ under `.agents/skills/`.
   (DAW).
 - Desktop application: Electron with separate main, preload, and Vue renderer
   bundles built by repository-owned Vite configurations.
+- This branch also builds an NSH desktop in `crates/native-desktop` that
+  links `audio-host` directly. `project-document` owns Studio and Live edits,
+  `project-storage` owns Turso MVCC and SQL large objects, and
+  `project-container` publishes Studio snapshots and immutable media. Run
+  `mise run dev:native-desktop` for the native application.
 - Frontend: Vue 3, TypeScript, Pinia, Vue Router, Reka UI, Vitest, and
   Playwright.
 - Native audio: Rust workspace with `dsp-core` for runtime-agnostic DSP and

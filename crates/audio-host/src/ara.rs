@@ -432,6 +432,7 @@ pub(crate) struct AraDocument {
     pending_archive: Option<Vec<u8>>,
     model: GraphHandles,
     graph: Option<TrackGraph>,
+    pub(crate) offline: bool,
     cycle_range_ticks: Option<(i64, i64)>,
     cycle_enabled: bool,
 }
@@ -569,6 +570,7 @@ impl AraDocument {
             pending_archive: (!archive.is_empty()).then_some(archive),
             model: GraphHandles::default(),
             graph: None,
+            offline: false,
             cycle_range_ticks: None,
             cycle_enabled: false,
         })
@@ -711,8 +713,8 @@ impl AraDocument {
                 .find(|plugin| plugin.instance_id == self.instance_id)
                 .map(|plugin| (graph, plugin))
         }) else {
+            self.stage_current_archive()?;
             self.clear_graph().map_err(|error| error.to_string())?;
-            self.graph = None;
             return Ok(());
         };
         let mut clips = graph
@@ -736,8 +738,18 @@ impl AraDocument {
         if self.graph.as_ref() == Some(&next) {
             return Ok(());
         }
+        self.stage_current_archive()?;
         self.rebuild(&next).map_err(|error| error.to_string())?;
         self.graph = Some(next);
+        self.pending_archive = None;
+        Ok(())
+    }
+
+    fn stage_current_archive(&mut self) -> Result<(), String> {
+        if self.graph.is_some() {
+            self.pending_archive = Some(self.save_archive()?);
+            self.graph = None;
+        }
         Ok(())
     }
 
@@ -851,14 +863,17 @@ impl AraDocument {
                         .register(CallbackObjectKind::AudioSource, address, source_id)?;
                     self.audio.insert(address, spec)?;
                     edit.set_audio_source_samples_access(source, true)?;
-                    let modification_id = persistent_id(
-                        if embedded {
-                            "asset-modification"
-                        } else {
-                            "modification"
-                        },
-                        &format!("{}:{}", self.instance_id, identity),
-                    );
+                    // Each slot owns its own ARA archive. Container assets must
+                    // retain their identity when a new runtime handle or project
+                    // path is assigned to the slot on reopen or offline render.
+                    let modification_id = if embedded {
+                        persistent_id("asset-modification", identity)
+                    } else {
+                        persistent_id(
+                            "modification",
+                            &format!("{}:{}", self.instance_id, identity),
+                        )
+                    };
                     let modification = edit.create_audio_modification(
                         source,
                         AudioModificationProperties::new(name, &modification_id)?,
@@ -901,10 +916,10 @@ impl AraDocument {
                 clip.id.clone(),
             )?;
         }
-        if let Some(archive) = self.pending_archive.take() {
+        if let Some(archive) = &self.pending_archive {
             let archives = self.archives.clone();
             let archive_id = self.archive_id.clone();
-            archives.with_reader(archive, archive_id, |reader| {
+            archives.with_reader(archive.clone(), archive_id, |reader| {
                 edit.restore_objects_from_archive(reader, None)
             })?;
         }

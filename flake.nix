@@ -38,6 +38,7 @@
     {
       packages = forAllSystems (system: {
         heron = packageFor system;
+        heron-native = (pkgsFor system).callPackage ./nix/native-package.nix { pkgs = pkgsFor system; };
         default = packageFor system;
       });
 
@@ -47,10 +48,15 @@
           program = "${self.packages.${system}.heron}/bin/heron";
         };
         default = self.apps.${system}.heron;
+        heron-native = {
+          type = "app";
+          program = "${self.packages.${system}.heron-native}/bin/heron-native-desktop";
+        };
       });
 
       overlays.default = final: _prev: {
         heron = final.callPackage ./nix/package.nix { pkgs = final; };
+        heron-native = final.callPackage ./nix/native-package.nix { pkgs = final; };
       };
 
       nixosModules.default =
@@ -96,6 +102,7 @@
         in
         {
           heron = self.packages.${system}.heron;
+          heron-native = self.packages.${system}.heron-native;
           darwin-module = import ./nix/darwin-module-check.nix {
             inherit (nixpkgs) lib;
             inherit pkgs;

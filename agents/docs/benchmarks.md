@@ -6,6 +6,14 @@ Run `cargo run --release -p heron-project-document --example media_layout -- <in
 
 In the initial Windows MVCC run, the 1 GiB synthetic stereo BWF took 1.71 s to import and save as contiguous media and 26.27 s via chunked SQL LO. A gain-only save added 69,632 bytes in 26 ms. The extent reader took 77.9 ms total for 4,096 ranges, with p99 59 µs. The SQL `lo_get` reader took 19.07 s, with p99 8.56 ms. This test measures cached range I/O after import. The real device acceptance run measures callback underruns separately.
 
+### Studio import and multitrack playback
+
+Run `cargo run --release --locked -p heron-project-document --example studio_import -- <new-directory>`. The example writes a 1 GiB, 48 kHz stereo PCM16 WAV, times the same `StudioDocument::import_audio` call used by the desktop, saves, and prepares a 16-track arrangement. Each track plays 349.525 seconds from a different range of the same stereo float BWF. All tracks start together.
+
+On a Windows Ryzen 9 5950X, importing 268,435,445 frames took 37.447 seconds and saving immediately afterward took 0.110 seconds. Fixture generation was outside the timed import. The canonical BWF occupied 2,147,499,944 bytes. The Windows process working set peaked at 24.54 MiB over the complete example. The saved project with all 16 regions occupied 2,148,061,096 bytes and reopening and checking its catalog took 0.104 seconds.
+
+Set `HERON_BENCH_PROJECT` to the generated `multitrack.hrs` and `HERON_BENCH_DEVICE` to a native desktop `audio-device.json` for the intended audio interface. Run `cargo test --locked -p heron-native-desktop multitrack_device_playback -- --ignored --nocapture`. The test deploys the Studio graph, starts playback and prints transport frames, output callbacks, and XRUNs before playback, after one second and after a further 60 seconds.
+
 Heron uses Criterion for repeatable microbenchmarks of the native mixer, render
 path, media cache, and recorder. These results describe code performance on one
 machine; they are not portable scores and do not run as a pull-request gate.

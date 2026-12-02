@@ -32,11 +32,11 @@ pub fn panel(session: Rc<Session>) -> impl IntoElement {
             };
             let session = session.clone();
             session.busy.set(true);
-            spawn(async move {
+            session.tasks.spawn(async move {
                 let result = async {
                     let selected = pick_save_path(
                         SaveDialog::new()
-                            .title("Bounce output")
+                            .title(crate::i18n::message("Bounce output"))
                             .file_name("Mix.wav")
                             .filter(FileFilter::new("WAV, FLAC or MP3", ["wav", "flac", "mp3"])),
                     )
@@ -121,6 +121,8 @@ async fn render(
     cancelled: Signal<bool>,
 ) -> Result<String, String> {
     let encoding = encoding(&destination)?;
+    let playback = super::freeze::playback(state)?;
+    let state = playback.as_ref();
     let graph = arrangement::graph(state, arrangement::PROJECT_SAMPLE_RATE)?;
     let end_frame = end_frame(&graph)?;
     let output_channel_id = graph

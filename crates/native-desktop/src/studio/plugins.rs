@@ -42,6 +42,9 @@ pub(crate) struct PluginCandidate {
 
 impl Rack {
     pub(super) fn keeps(&self, handle: &str, state: &Snapshot, rate: u32) -> bool {
+        let Ok(state) = super::freeze::playback(state) else {
+            return false;
+        };
         let active = self.active.borrow();
         state.plugins.iter().any(|p| {
             active
@@ -90,6 +93,7 @@ impl Rack {
                         data.instrument,
                         state,
                         rate,
+                        data.ara_factory_class_id.clone(),
                     )
                     .await?;
                     candidate.owned.insert(handle.clone());
@@ -248,6 +252,8 @@ impl Rack {
         if rate == 0 {
             return Err("Start audio before playing the arrangement".into());
         }
+        let playback = super::freeze::playback(state)?;
+        let state = playback.as_ref();
         let mut graph = arrangement::graph(state, rate)?;
         let mut candidate = self
             .candidate(audio, doc, state, rate, operation.clone(), true)
@@ -389,7 +395,7 @@ pub(crate) fn panel(s: Rc<Session>, state: &Snapshot) -> impl IntoElement + use<
                         return;
                     }
                     s.busy.set(true);
-                    spawn(async move {
+                    s.tasks.spawn(async move {
                         let result = async {
                             let state = s.state.get_untracked().ok_or("Open a Studio document")?;
                             let doc = s

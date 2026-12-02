@@ -32,6 +32,16 @@ with:
 mise run install
 ```
 
+Run `mise run dev` to stage the locked built-in VST3s and launch the native
+desktop. `mise run dev:electron` launches the Electron development watchers. Linux needs GTK
+4.14 or later, ALSA development headers and the X11/XCB development packages
+listed in the setup-build action. The Windows build uses the same ASIO SDK as
+the embedded Electron audio host. Package Windows with
+`mise run package:native-desktop`, Linux with
+`mise run package:native-desktop:appimage`, and macOS with
+`mise run package:native-desktop:universal`. The output directory is
+`release/native`.
+
 JavaScript, N-API, Electron, and documentation tasks depend on `install` when
 they need workspace packages. Rust-only tasks such as `check-fast` and the
 `rust:*` task family do not install pnpm dependencies. Their TypeScript helpers
@@ -237,6 +247,17 @@ those mirrored version fields by hand.
 JavaScript dependency versions belong in the applicable `package.json`, with
 resolved dependency changes committed in `pnpm-lock.yaml`. Use the
 repository-managed pnpm rather than another package manager.
+
+## Native macOS release
+
+On a macOS release host, `mise run package:native-desktop:universal-signed`
+builds both architectures and signs the bundled plug-ins, probes, diagnostics
+companion and app with hardened runtime. It notarizes and staples the app before
+creating, signing and notarizing the DMG in `release/native`. Use the release
+certificate in `MAC_CSC_LINK` with `MAC_CSC_KEY_PASSWORD` and the App Store
+Connect key in `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`.
+A configured local signing identity in `CSC_NAME` and a notarytool keychain
+profile in `HERON_NOTARY_PROFILE` are also supported.
 
 ## Coupled toolchain dependencies
 

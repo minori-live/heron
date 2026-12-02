@@ -18,6 +18,13 @@ to produce:
   desktop entry and icons;
 - on macOS, `Heron.app` plus a `bin/heron` wrapper.
 
+On all four platforms, `nix run .#heron-native` starts the NSH desktop.
+Its derivation compiles the Rust host and both probe executables using
+`Cargo.lock`. CMake installs the platform bundle and file associations.
+Linux installs the private VST3 inventory under `share/heron-native/plugins`.
+On macOS the inventory lives inside `Applications/Heron Native.app/Contents/Resources/plugins`.
+The default app and modules continue to select `.#heron` during the migration.
+
 Bundled plug-ins come from the platform archive in `heron-plugins.lock.json`
 (`linux-x64`, `linux-arm64`, or `macos-universal`) and stay inside the
 application: `lib/heron/resources/plugins` on Linux and
@@ -84,9 +91,9 @@ CI; compiling it needs an Intel Mac or another `x86_64-darwin` builder.
 ## Validation
 
 `ci.yml` calls the Nix reusable workflow. Its native Linux x64 and arm64 jobs,
-and its Apple Silicon job, run `nix flake check` and build `.#heron`, so each
-of those systems compiles the package rather than only evaluating its
-derivation. The Linux x64 job also evaluates the `aarch64-darwin` and
+and its Apple Silicon job run `nix flake check`, build `.#heron` and
+`.#heron-native`, then use the installed probes to process audio with the
+bundled VST3s in each package. The Linux x64 job also evaluates the `aarch64-darwin` and
 `x86_64-darwin` derivations. `nix flake check` includes a module evaluation
 that enables and disables `darwinModules.heron` without building Heron for
 that check. Locally, on Linux or Apple Silicon:
@@ -95,6 +102,7 @@ that check. Locally, on Linux or Apple Silicon:
 nix fmt
 nix flake check --print-build-logs
 nix build .#heron --print-build-logs
+nix build .#heron-native --print-build-logs
 ```
 
 `nix flake check` builds the checks for the host system; it does not establish

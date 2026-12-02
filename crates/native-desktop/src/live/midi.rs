@@ -1,4 +1,5 @@
 use super::{Session, runtime, worker::State};
+use crate::i18n::message;
 use crate::{app::action, audio::AudioSession};
 use heron_dsp_runtime::protocol::{
     ControlCommand, ControlResult, MidiControlEvent, MidiControlEventKind, MidiSyncPreferences,
@@ -328,7 +329,8 @@ pub(super) fn panel(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
                                 channel: None,
                             };
                             row = row.child(action(
-                                format!("Monitor on {}", instrument.name),
+                                message("Monitor on {channel}")
+                                    .replace("{channel}", &instrument.name),
                                 move || {
                                     s.edit(vec![LiveEdit::Rig(RigEdit::SetMidiRoute {
                                         channel: channel.clone(),
@@ -350,7 +352,14 @@ pub(super) fn panel(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
         let s = s.clone();
         rows.push(
             action(
-                format!("Disconnect {} → {ch}", route.port_name),
+                message("Disconnect {route}").replace(
+                    "{route}",
+                    &format!(
+                        "{} → {}",
+                        route.port_name,
+                        super::labels::channel(&state.rig, ch)
+                    ),
+                ),
                 move || {
                     s.edit(vec![LiveEdit::Rig(RigEdit::SetMidiRoute {
                         channel: id.clone(),
@@ -402,9 +411,18 @@ pub(super) fn panel(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
         let s = s.clone();
         rows.push(
             action(
-                format!(
-                    "Remove {} · {:?} {} → {:?}",
-                    b.port_name, b.message, b.number, b.target
+                message("Remove {binding}").replace(
+                    "{binding}",
+                    &format!(
+                        "{} · {} {} → {}",
+                        b.port_name,
+                        message(match b.message {
+                            MidiMessage::Note => "Note",
+                            MidiMessage::ControlChange => "CC",
+                        }),
+                        b.number,
+                        super::labels::field(&state.rig, &b.target)
+                    ),
                 ),
                 move || {
                     s.edit(vec![LiveEdit::Rig(RigEdit::SetBinding {

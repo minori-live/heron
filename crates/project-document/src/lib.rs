@@ -1,6 +1,9 @@
 //! Studio document commands shared by native desktop front ends.
 pub mod audio_import;
 mod catalog;
+pub mod freeze;
+mod inputs;
+pub use inputs::TrackInput;
 pub mod live;
 pub mod midi;
 mod mixer;
@@ -38,6 +41,10 @@ pub enum DocumentError {
     InvalidDocument,
     #[error("document kind does not match the requested format")]
     WrongKind,
+    #[error(
+        "This project uses the earlier PostgreSQL archive format. Open it in the Electron version of Heron."
+    )]
+    LegacyArchive,
     #[error("unsupported document version {0}")]
     UnsupportedVersion(i64),
     #[error("recoverable working copy exists")]
@@ -50,6 +57,8 @@ pub enum DocumentError {
     OperationMismatch,
     #[error("invalid document command")]
     InvalidCommand,
+    #[error("Import cancelled")]
+    ImportCancelled,
     #[error("{0}")]
     InvalidAudio(String),
     #[error("audio object cannot be played as a contiguous extent")]
@@ -64,11 +73,13 @@ impl DocumentError {
             Self::Conflict => "revision-conflict",
             Self::OperationMismatch => "operation-mismatch",
             Self::InvalidCommand => "invalid-command",
+            Self::ImportCancelled => "cancelled",
             Self::InvalidAudio(_) => "invalid-audio",
             Self::RecoveryAvailable => "recovery-available",
             Self::RecoveryMismatch => "recovery-mismatch",
             Self::FragmentedMedia => "fragmented-media",
             Self::WrongKind => "document-format-mismatch",
+            Self::LegacyArchive => "legacy-project-archive",
             Self::UnsupportedVersion(_) => "unsupported-document-version",
             Self::InvalidDocument | Self::Container(ContainerError::InvalidRoot) => {
                 "invalid-document"
@@ -127,7 +138,12 @@ impl StudioDocument {
     pub fn open(path: &Path, recovery_root: &Path, mode: OpenMode) -> Result<Self> {
         check_extension(path)?;
         let path = path.canonicalize()?;
-        let writer = ProjectWriter::open(&path)?;
+        let writer = match ProjectWriter::open(&path) {
+            Err(ContainerError::InvalidRoot) if is_legacy_archive(&mut File::open(&path)?)? => {
+                return Err(DocumentError::LegacyArchive);
+            }
+            result => result?,
+        };
         let mut saved = SavedProject::open(&path)?;
         let mut working = WorkingCopy::open(&path, recovery_root, &mut saved, mode)?;
         working.set_media_source(File::open(&path)?);
@@ -207,11 +223,15 @@ impl StudioDocument {
             catalog::import(
                 store,
                 &mut self.writer,
-                source_hash,
-                name,
                 bytes,
-                expected,
-                operation_id,
+                catalog::ImportRequest {
+                    freeze: None,
+                    source: source_hash,
+                    name,
+                    expected,
+                    op: operation_id,
+                    control: &Default::default(),
+                },
             )
         })
     }
@@ -318,6 +338,20 @@ impl StudioDocument {
     /// Ordinary drop preserves dirty data; an explicit discard retires it.
     pub fn discard(self) -> Result<()> {
         self.working.discard()
+    }
+}
+
+fn is_legacy_archive(file: &mut File) -> Result<bool> {
+    // Electron's project save is an uncompressed PostgreSQL data-directory tar.
+    use std::io::SeekFrom;
+    file.seek(SeekFrom::Start(257))?;
+    let mut magic = [0u8; 5];
+    let result = file.read_exact(&mut magic);
+    file.rewind()?;
+    match result {
+        Ok(()) => Ok(&magic == b"ustar"),
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
+        Err(error) => Err(error.into()),
     }
 }
 

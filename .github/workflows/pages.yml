@@ -54,7 +54,7 @@ jobs:
             if git cat-file -e origin/update-manifests:current 2>/dev/null; then
               mkdir -p "$RUNNER_TEMP/heron-updates" docs/.vitepress/dist/updates
               git archive origin/update-manifests current | tar -x -C "$RUNNER_TEMP/heron-updates"
-              cp "$RUNNER_TEMP/heron-updates/current/"* docs/.vitepress/dist/updates/
+              cp -R "$RUNNER_TEMP/heron-updates/current/." docs/.vitepress/dist/updates/
             fi
           else
             result=$?

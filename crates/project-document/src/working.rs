@@ -24,7 +24,7 @@ impl WorkingCopy {
         saved: &mut SavedProject,
         mode: OpenMode,
     ) -> Result<Self> {
-        let mut working = Self::open_snapshot(
+        Self::open_snapshot(
             path,
             root,
             "studio",
@@ -34,15 +34,11 @@ impl WorkingCopy {
                 saved.copy_snapshot(target)?;
                 Ok(())
             },
-            crate::catalog::validate,
-        )?;
-        let db = working.db.as_mut().expect("newly opened working database");
-        let schema = db.schema_transaction()?;
-        schema
-            .connection()
-            .execute(include_str!("arrangement.sql"))?;
-        schema.commit()?;
-        Ok(working)
+            |db| {
+                crate::catalog::validate(db)?;
+                crate::catalog::upgrade(db)
+            },
+        )
     }
 
     pub(super) fn open_snapshot(
@@ -52,7 +48,7 @@ impl WorkingCopy {
         base: [u8; 32],
         mode: OpenMode,
         copy: impl FnOnce(&mut File) -> Result<()>,
-        validate: impl FnOnce(&ProjectStorage) -> Result<()>,
+        validate: impl FnOnce(&mut ProjectStorage) -> Result<()>,
     ) -> Result<Self> {
         fs::create_dir_all(root)?;
         let key = Sha256::digest(path.as_os_str().as_encoded_bytes());
@@ -72,8 +68,8 @@ impl WorkingCopy {
                 if bytes.as_slice() != base || !db_path.is_file() {
                     return Err(DocumentError::RecoveryMismatch);
                 }
-                let db = ProjectStorage::open_working(&db_path)?;
-                validate(&db)?;
+                let mut db = ProjectStorage::open_working(&db_path)?;
+                validate(&mut db)?;
                 return Ok(Self {
                     db: Some(db),
                     directory,
@@ -90,7 +86,7 @@ impl WorkingCopy {
         drop(seed);
         // Validate the candidate before retiring recoverable work, including
         // a same-extension file from a different lineage or a newer version.
-        validate(&ProjectStorage::open_working(
+        validate(&mut ProjectStorage::open_working(
             &staged.path().join("working.db"),
         )?)?;
         if directory.try_exists()? {

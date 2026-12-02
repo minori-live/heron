@@ -4,9 +4,12 @@ use heron_dsp_runtime::protocol::*;
 use heron_project_document::{OpenMode, midi::MidiNoteChange, studio_plugins::PluginSlot};
 use std::time::Duration;
 
+mod ara;
+
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires the pinned Heron VST3 bundle installed in target/bundles"]
 async fn portable_rack_restores_native_state_and_bounces_midi_with_isolated_processors() {
+    let _device = crate::audio::TEST_DEVICE.lock().await;
     let audio = AudioSession::start().unwrap();
     let fixture = tempfile::tempdir().unwrap();
     let recovery = fixture.path().join("working");
@@ -68,6 +71,7 @@ async fn portable_rack_restores_native_state_and_bounces_midi_with_isolated_proc
             instrument: entry.instrument(),
             locator: entry.portable_locator(),
             builtin: Some(builtin_id),
+            ara_factory_class_id: None,
         };
         state = doc
             .edit(Edit::Plugin(PluginEdit::Add(slot)), &state, id.into())
@@ -213,5 +217,5 @@ async fn portable_rack_restores_native_state_and_bounces_midi_with_isolated_proc
     tokio::time::timeout(Duration::from_secs(45),async{
         loop{tokio::select!{()=&mut sequence=>break,()=tokio::time::sleep(Duration::from_millis(2))=>{audio.host.drain_ui_work().unwrap();}}}
     }).await.expect("native rack control sequence timed out");
-    audio.host.close();
+    audio.host.close_and_wait().unwrap();
 }

@@ -167,6 +167,19 @@ impl EmbeddedUiHost {
                 let _ = reply.send(result);
                 return;
             }
+            ActorCommand::SyncOfflineAraGraph { graph } => {
+                let result = match self.vst3.as_mut() {
+                    Some(runtime) => {
+                        match runtime.sync_offline_ara_graph(&graph, self.ara_graph.as_ref()) {
+                            Ok(()) => ControlResult::Accepted,
+                            Err(error) => ControlResult::Error { error: *error },
+                        }
+                    }
+                    None => control_error! { message: "VST3 UI runtime is shutting down".into() },
+                };
+                let _ = reply.send(result);
+                return;
+            }
             ActorCommand::SyncAraGraph { graph } => {
                 let (input_device_samples, output_pipeline_samples) =
                     presentation_latency_bases(&self.audio_engine, graph.as_ref());
@@ -585,9 +598,11 @@ impl EmbeddedUiHost {
                     message: "VST3 UI owner does not own graph worker jobs".into(),
                 }
             }
-            ActorCommand::SyncAraGraph { .. } => control_error! {
-                message: "ARA graph synchronization was not handled".into(),
-            },
+            ActorCommand::SyncAraGraph { .. } | ActorCommand::SyncOfflineAraGraph { .. } => {
+                control_error! {
+                    message: "ARA graph synchronization was not handled".into(),
+                }
+            }
             ActorCommand::PreparePluginGraph { .. }
             | ActorCommand::ActivatePluginGraph { .. }
             | ActorCommand::FinishPluginGraph { .. }

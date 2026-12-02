@@ -17,6 +17,7 @@ type AudioHostRuntime = {
 }
 
 type NativeBindings = {
+  NativeLiveSession: new () => { request: (envelope: Buffer) => Buffer }
   AudioHostRuntime: new (
     workerThreads?: number,
     maxBlockingThreads?: number,
@@ -71,6 +72,53 @@ const { decode, encode } = desktopRequire("@msgpack/msgpack") as {
 }
 const { AudioHostRuntime, analyzeWaveform, finalizeRecording, writeDeterministicTestRecording } =
   require("../../crates/dsp-node") as NativeBindings
+
+await test("Live worker handle publishes an unsaved set to an independent show copy", async () => {
+  const { NativeLiveSession } = require("../../crates/dsp-node") as NativeBindings
+  const directory = await mkdtemp(join(tmpdir(), "heron-live-binding-"))
+  const handle = new NativeLiveSession()
+  const request = (command: Record<string, unknown>) =>
+    decode(handle.request(Buffer.from(encode(command)))) as {
+      status: string
+      code?: string
+      dirty?: boolean
+      layers?: { id: string }[]
+    }
+  const recovery = join(directory, "recovery")
+  const original = join(directory, "show.hrl")
+  const copy = join(directory, "portable.hrl")
+  try {
+    assert.equal(request({ type: "create", path: original, recovery }).status, "opened")
+    assert.equal(
+      request({
+        type: "edit",
+        expected: 0,
+        operation: "new-set",
+        edits: [{ AddSet: { id: "set", name: "Encore" } }]
+      }).status,
+      "committed"
+    )
+    assert.equal(request({ type: "save-copy", destination: copy }).status, "copied")
+    assert.equal(request({ type: "state" }).dirty, true)
+    assert.equal(request({ type: "close", discard: true }).status, "closed")
+    for (const [path, ids] of [
+      [original, ["project"]],
+      [copy, ["project", "set"]]
+    ] as const) {
+      assert.equal(request({ type: "open", path, recovery, mode: "ask" }).status, "opened")
+      assert.deepEqual(
+        request({ type: "state" })
+          .layers?.map((layer) => layer.id)
+          .sort(),
+        ids
+      )
+      assert.equal(request({ type: "close", discard: false }).status, "closed")
+    }
+  } finally {
+    request({ type: "close", discard: true })
+    await rm(directory, { force: true, recursive: true })
+  }
+})
 
 await test("native DSP binding writes, finalizes and analyzes a deterministic recording", async () => {
   const directory = await mkdtemp(join(tmpdir(), "heron-native-bindings-"))

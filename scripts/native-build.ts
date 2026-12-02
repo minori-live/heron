@@ -27,10 +27,15 @@ const PROBES = [
 ] as const
 
 function programs(desktop?: boolean) {
-  return desktop ? [...PROBES, { package: "heron-native-desktop", binary: "heron-native-desktop" }] : PROBES
+  return desktop
+    ? [...PROBES, { package: "heron-native-desktop", binary: "heron-native-desktop" }]
+    : PROBES
 }
 
-function nativeArtifactPath(options: NativeBuildOptions, probe: {package:string;binary:string}) {
+function nativeArtifactPath(
+  options: NativeBuildOptions,
+  probe: { package: string; binary: string }
+) {
   const workspace = options.workspace ?? WORKSPACE_ROOT
   const targetDirectory = resolve(
     workspace,
@@ -112,9 +117,13 @@ async function main(): Promise<void> {
   }
   if (positionals.length !== 1) throw new Error("Expected native build or universal-macos command")
   if (positionals[0] === "build") {
-    await nativeBuild({ profile: values.profile, target: values.target ?? (await rustTarget()),desktop:values.desktop })
+    await nativeBuild({
+      profile: values.profile,
+      target: values.target ?? (await rustTarget()),
+      desktop: values.desktop
+    })
   } else if (positionals[0] === "universal-macos" && values.target === undefined) {
-    await nativeUniversalMacos({ profile: values.profile,desktop:values.desktop })
+    await nativeUniversalMacos({ profile: values.profile, desktop: values.desktop })
   } else {
     throw new Error("Expected build [--target <triple>] or universal-macos")
   }

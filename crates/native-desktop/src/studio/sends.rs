@@ -86,13 +86,19 @@ pub fn panel(session: Rc<Session>, channel: &Channel) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(text(format!("Send · {target}")))
+                .child(text(
+                    crate::i18n::message("Send · {target}").replace("{target}", target),
+                ))
                 .child(action(
                     if settings.enabled { "Bypass" } else { "Enable" },
                     update(|s| s.enabled = !s.enabled),
                 ))
                 .child(action(
-                    format!("{:?}", settings.tap),
+                    match settings.tap {
+                        LiveMixerSendTap::Pre => "Pre-fader",
+                        LiveMixerSendTap::Post => "Post-fader",
+                        LiveMixerSendTap::PostPan => "Post-pan",
+                    },
                     update(|s| {
                         s.tap = match s.tap {
                             LiveMixerSendTap::Pre => LiveMixerSendTap::Post,

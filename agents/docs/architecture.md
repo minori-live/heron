@@ -6,7 +6,7 @@ NSH window. A document worker owns the private Turso connection and the open
 project writer. The platform UI thread services plug-in windows and native
 editor wakeups. Background jobs prepare media, run analysis and encode offline
 output. The audio callback consumes prepared buffers and control queues.
-Run the native host with `mise run dev:native-desktop`. Its executable accepts a
+Run the native host with `mise run dev`. Its executable accepts a
 Studio or Live document path. [Native document storage](project-database.md)
 
 ```text

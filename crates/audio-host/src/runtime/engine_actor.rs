@@ -40,6 +40,9 @@ pub(super) enum ActorCommand {
     SyncAraGraph {
         graph: Option<LiveMixerGraph>,
     },
+    SyncOfflineAraGraph {
+        graph: LiveMixerGraph,
+    },
     PreparePluginGraph {
         operation_id: String,
         graph: LiveMixerGraph,
@@ -191,6 +194,7 @@ pub(super) async fn engine_actor(
                 mixer_parameter_command(&engine, &parameter_handles, command)
             }
             ActorCommand::SyncAraGraph { .. }
+            | ActorCommand::SyncOfflineAraGraph { .. }
             | ActorCommand::PreparePluginGraph { .. }
             | ActorCommand::ActivatePluginGraph { .. }
             | ActorCommand::FinishPluginGraph { .. }
@@ -307,6 +311,7 @@ pub(super) async fn background_io_actor(
                 message: "background I/O actor does not own parameters".into(),
             },
             ActorCommand::SyncAraGraph { .. }
+            | ActorCommand::SyncOfflineAraGraph { .. }
             | ActorCommand::PreparePluginGraph { .. }
             | ActorCommand::ActivatePluginGraph { .. }
             | ActorCommand::FinishPluginGraph { .. }

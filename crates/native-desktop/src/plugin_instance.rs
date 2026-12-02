@@ -8,6 +8,7 @@ pub struct Choice {
     pub instrument: bool,
     pub locator: PluginLocator,
     pub builtin: Option<String>,
+    pub ara_factory_class_id: Option<String>,
 }
 
 pub async fn bundled() -> Result<Vec<Choice>, String> {
@@ -21,6 +22,7 @@ pub async fn bundled() -> Result<Vec<Choice>, String> {
             locator: e.portable_locator(),
             name: e.name,
             builtin: Some(e.builtin_id),
+            ara_factory_class_id: None,
         })
         .collect())
 }
@@ -30,11 +32,11 @@ pub async fn pick() -> Result<Option<(std::path::PathBuf, Vec<crate::editor::Cla
         file_dialog::OpenDialog,
         prelude::{blocking, pick_paths},
     };
-    let Some(path) =
-        pick_paths(OpenDialog::files_and_folders().title("Add a VST3 or CLAP plug-in"))
-            .await?
-            .and_then(|v| v.into_iter().next())
-    else {
+    let Some(path) = pick_paths(
+        OpenDialog::files_and_folders().title(crate::i18n::message("Add a VST3 or CLAP plug-in")),
+    )
+    .await?
+    .and_then(|v| v.into_iter().next()) else {
         return Ok(None);
     };
     let file = path.clone();
@@ -65,6 +67,7 @@ pub async fn choices() -> Result<Option<Vec<Choice>>, String> {
                     native_id: class.class_id,
                 },
                 builtin: None,
+                ara_factory_class_id: class.ara.map(|a| a.factory_class_id),
             })
             .collect(),
     ))
@@ -77,6 +80,7 @@ pub async fn load(
     instrument: bool,
     state: PluginStateEnvelope,
     rate: u32,
+    ara_factory_class_id: Option<String>,
 ) -> Result<(u32, Option<u32>), String> {
     match audio
         .request(ControlCommand::LoadPlugin {
@@ -87,7 +91,7 @@ pub async fn load(
             active_aux_inputs: vec![],
             sample_rate: rate.into(),
             state,
-            ara_factory_class_id: None,
+            ara_factory_class_id,
         })
         .await?
     {

@@ -1,5 +1,6 @@
 use super::Session;
 use crate::app::action;
+use crate::i18n::message;
 use heron_dsp_runtime::protocol::{
     AudioBackend, AudioDeviceList, AudioEngineConfig, ControlCommand, ControlResult,
 };
@@ -9,6 +10,7 @@ use std::rc::Rc;
 
 #[derive(Clone, Copy)]
 struct Choices {
+    tasks: crate::tasks::WindowTasks,
     backends: Signal<Vec<AudioBackend>>,
     devices: Signal<Option<AudioDeviceList>>,
     backend: Signal<String>,
@@ -34,7 +36,7 @@ impl Choices {
                 .map_or_else(String::new, |d| d.output_device_id.clone()),
         );
         self.buffer.set(old.map_or(256, |d| d.buffer_size));
-        spawn(async move {
+        self.tasks.spawn(async move {
             let response = s
                 .audio
                 .request(ControlCommand::ListAudioDevices {
@@ -47,13 +49,16 @@ impl Choices {
             match response {
                 Ok(ControlResult::AudioDevices { devices }) => self.devices.set(Some(devices)),
                 Err(err) => s.status.set(err),
-                _ => s.status.set("Audio device list unavailable".into()),
+                _ => s
+                    .status
+                    .set(crate::i18n::message("Audio device list unavailable")),
             }
         });
     }
 }
 pub(super) fn choices(s: Rc<Session>) -> impl IntoElement {
     let d = Choices {
+        tasks: crate::tasks::WindowTasks::here(),
         backends: signal(Vec::new()),
         devices: signal(None),
         backend: signal(String::new()),
@@ -69,18 +74,19 @@ pub(super) fn choices(s: Rc<Session>) -> impl IntoElement {
         .gap_2()
         .child(dynamic(move || {
             s.state.get().filter(|state| !state.running).map(|state| {
-                let current =
-                    state
-                        .rig
-                        .config
-                        .audio
-                        .as_ref()
-                        .map_or("Choose audio devices".into(), |c| {
-                            format!(
-                                "Audio · {} · {} · {} frames",
-                                c.backend, c.output_device_id, c.buffer_size
-                            )
-                        });
+                let current = state.rig.config.audio.as_ref().map_or_else(
+                    || message("Choose audio devices"),
+                    |c| {
+                        format!(
+                            "{} · {} · {} · {}",
+                            message("Audio"),
+                            c.backend,
+                            c.output_device_id,
+                            message("{count} frames")
+                                .replace("{count}", &c.buffer_size.to_string())
+                        )
+                    },
+                );
                 let load = load.clone();
                 action(current, move || {
                     let next = !expand.get_untracked();
@@ -89,7 +95,7 @@ pub(super) fn choices(s: Rc<Session>) -> impl IntoElement {
                         return;
                     }
                     let load = load.clone();
-                    spawn(async move {
+                    d.tasks.spawn(async move {
                         match load.audio.request(ControlCommand::ListAudioBackends).await {
                             Ok(ControlResult::AudioBackends { backends }) => {
                                 d.backends
@@ -104,7 +110,9 @@ pub(super) fn choices(s: Rc<Session>) -> impl IntoElement {
                                 }
                             }
                             Err(err) => load.status.set(err),
-                            _ => load.status.set("Audio backend list unavailable".into()),
+                            _ => load
+                                .status
+                                .set(crate::i18n::message("Audio backend list unavailable")),
                         }
                     });
                 })
@@ -138,7 +146,7 @@ pub(super) fn choices(s: Rc<Session>) -> impl IntoElement {
                 view()
                     .flex_row()
                     .gap_2()
-                    .child(text("Backend"))
+                    .child(crate::i18n::caption("Backend"))
                     .child(choices)
                     .into_element(),
             );
@@ -168,7 +176,7 @@ pub(super) fn choices(s: Rc<Session>) -> impl IntoElement {
                     view()
                         .flex_row()
                         .gap_2()
-                        .child(text(label))
+                        .child(text(message(label)))
                         .child(choices)
                         .into_element(),
                 );
@@ -191,7 +199,7 @@ pub(super) fn choices(s: Rc<Session>) -> impl IntoElement {
                 view()
                     .flex_row()
                     .gap_2()
-                    .child(text("Buffer"))
+                    .child(crate::i18n::caption("Buffer"))
                     .child(choices)
                     .child(action("Apply to show", move || {
                         let Ok(state) = apply.current() else { return };
@@ -205,7 +213,7 @@ pub(super) fn choices(s: Rc<Session>) -> impl IntoElement {
                         {
                             apply
                                 .status
-                                .set("Select an available input and output".into());
+                                .set(crate::i18n::message("Select an available input and output"));
                             return;
                         }
                         let mut config = state.rig.config;

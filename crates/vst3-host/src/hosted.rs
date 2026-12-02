@@ -181,6 +181,7 @@ pub struct HostedPlugin {
     shared: Arc<HandlerShared>,
     output_parameter_reader: OutputParameterReader,
     controller_initialized: bool,
+    has_ara_archive: bool,
     class_id: ClassId,
     // Keep the module and its HostContext alive until every plug-in interface above is released.
     _module: Rc<Module>,
@@ -427,6 +428,7 @@ impl HostedPlugin {
             output_parameter_reader,
             controller_initialized,
             class_id,
+            has_ara_archive: false,
             _module: module,
         };
         if let Err(error) = plugin.finish_initialization(active_aux_input_buses) {

@@ -74,9 +74,20 @@ jobs:
       APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
       APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
 
+  native:
+    name: Build opt-in native release
+    needs: validate
+    if: vars.HERON_PUBLISH_NATIVE == 'true'
+    uses: ./.github/workflows/native-desktop.yml
+    with:
+      sign_macos: true
+      release_updates: true
+    secrets: inherit
+
   release:
     name: Create draft GitHub release
-    needs: [validate, test, build]
+    needs: [validate, test, build, native]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.test.result == 'success' && needs.build.result == 'success' && (needs.native.result == 'success' || needs.native.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
@@ -118,6 +129,21 @@ jobs:
             "$RUNNER_TEMP/update-manifests" \
             "$RELEASE_VERSION"
 
+      - name: Download native installers
+        if: needs.native.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: "heron-native-installer-*"
+          path: release-assets
+          merge-multiple: true
+
+      - name: Stage the separate native update feed
+        if: needs.native.result == 'success'
+        env:
+          HERON_RELEASE_BUILD: "true"
+          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+        run: node apps/desktop/scripts/prepare-native-update.ts release-assets "$RUNNER_TEMP/update-manifests" "$RELEASE_VERSION"
+
       - name: Stage update manifests until the release is published
         shell: bash
         env:
@@ -136,6 +162,13 @@ jobs:
           fi
           mkdir -p "versions/$TAG_NAME"
           cp "$RUNNER_TEMP/update-manifests/"*.yml "versions/$TAG_NAME/"
+          if [[ -d "$RUNNER_TEMP/update-manifests/native" ]]; then
+            mkdir -p "versions/$TAG_NAME/native"
+            cp "$RUNNER_TEMP/update-manifests/native/"*.json "versions/$TAG_NAME/native/"
+          elif [[ -d "versions/$TAG_NAME/native" ]]; then
+            echo "::error::This tag already has a staged native update; include its installers in the draft."
+            exit 1
+          fi
           git add "versions/$TAG_NAME"
           if ! git diff --cached --quiet; then
             git commit -m "Stage update manifests for $TAG_NAME"
@@ -147,6 +180,7 @@ jobs:
         shell: bash
         env:
           RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+          NATIVE_RESULT: ${{ needs.native.result }}
         run: |
           find release-assets -maxdepth 1 -type f \
             \( -name '*.yml' -o -name '*.blockmap' \) -delete
@@ -158,6 +192,14 @@ jobs:
             "Heron-$RELEASE_VERSION-mac-universal.dmg"
             "Heron-$RELEASE_VERSION-mac-universal.zip"
           )
+          if [[ "$NATIVE_RESULT" == success ]]; then
+            expected_assets+=(
+              "Heron-Native-$RELEASE_VERSION-Windows-AMD64.exe"
+              "Heron-Native-$RELEASE_VERSION-Darwin-universal.dmg"
+              "Heron-Native-$RELEASE_VERSION-x86_64.AppImage"
+              "Heron-Native-$RELEASE_VERSION-aarch64.AppImage"
+            )
+          fi
           for asset in "${expected_assets[@]}"; do
             if [[ ! -f "release-assets/$asset" || -L "release-assets/$asset" ]]; then
               echo "::error::Missing regular installer file: $asset"

@@ -24,6 +24,23 @@ elseif(WIN32)
   set(CPACK_NSIS_MUI_ICON "${ROOT}/apps/desktop/build/icon.ico")
   set(CPACK_NSIS_DISPLAY_NAME "Heron Native")
   set(CPACK_NSIS_INSTALLED_ICON_NAME "bin\\heron-native-desktop.exe")
+  # Register Open With while preserving the user's current default DAW.
+  set(CPACK_NSIS_EXTRA_INSTALL_COMMANDS [=[
+    WriteRegStr SHCTX "Software\Classes\Heron.Native.Project" "" "Heron Studio or Live project"
+    WriteRegStr SHCTX "Software\Classes\Heron.Native.Project\DefaultIcon" "" "$INSTDIR\bin\heron-native-desktop.exe,0"
+    WriteRegStr SHCTX "Software\Classes\Heron.Native.Project\shell\open\command" "" '"$INSTDIR\bin\heron-native-desktop.exe" "%1"'
+    WriteRegStr SHCTX "Software\Classes\.hrs\OpenWithProgids" "Heron.Native.Project" ""
+    WriteRegStr SHCTX "Software\Classes\.heron\OpenWithProgids" "Heron.Native.Project" ""
+    WriteRegStr SHCTX "Software\Classes\.hrl\OpenWithProgids" "Heron.Native.Project" ""
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  ]=])
+  set(CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS [=[
+    DeleteRegValue SHCTX "Software\Classes\.hrs\OpenWithProgids" "Heron.Native.Project"
+    DeleteRegValue SHCTX "Software\Classes\.heron\OpenWithProgids" "Heron.Native.Project"
+    DeleteRegValue SHCTX "Software\Classes\.hrl\OpenWithProgids" "Heron.Native.Project"
+    DeleteRegKey SHCTX "Software\Classes\Heron.Native.Project"
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  ]=])
 else()
   set(bin bin)
   set(resources share/heron-native)
@@ -47,4 +64,23 @@ set(CPACK_PACKAGE_VERSION "${HERON_VERSION}")
 set(CPACK_PACKAGE_DIRECTORY "${ROOT}/release/native")
 set(CPACK_PACKAGE_FILE_NAME "Heron-Native-${HERON_VERSION}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
 set(CPACK_PACKAGE_INSTALL_DIRECTORY "Heron Native")
+set(release_diagnostics OFF)
+if("$ENV{HERON_RELEASE_BUILD}" STREQUAL "true")
+  set(release_diagnostics ON)
+endif()
+option(HERON_DIAGNOSTICS_SMOKE "Build the native SDK for a local diagnostics smoke test" OFF)
+if(release_diagnostics OR HERON_DIAGNOSTICS_SMOKE)
+  if(APPLE)
+    set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64")
+  endif()
+  add_subdirectory(diagnostics)
+endif()
+if(release_diagnostics)
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/heron-release" "${HERON_VERSION}\n")
+  if(APPLE)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/heron-release" DESTINATION "${resources}")
+  else()
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/heron-release" DESTINATION "${bin}")
+  endif()
+endif()
 include(CPack)

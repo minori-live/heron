@@ -6,9 +6,7 @@ use std::{
     time::Duration,
 };
 
-use heron_audio_host::runtime::embedded::{
-    EmbeddedAudioHost, EmbeddedMeter, EmbeddedRuntimeConfig, EmbeddedRuntimeError,
-};
+use heron_audio_host::runtime::embedded::{EmbeddedAudioHost, EmbeddedMeter, EmbeddedRuntimeError};
 use heron_dsp_runtime::protocol::{
     ControlCommand, ControlRequest, ControlResult, TransportControl,
 };
@@ -21,13 +19,17 @@ pub struct AudioSession {
     next_request: AtomicU64,
 }
 
+// Each native process owns one duplex device and its realtime ring readers.
+#[cfg(test)]
+pub static TEST_DEVICE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 impl AudioSession {
     /// Platform main thread. Native editors are initialized and drained on this same thread.
     pub fn start() -> Result<Arc<Self>, EmbeddedRuntimeError> {
         let wake = Arc::new(Notify::new());
         let ui_wake = Arc::clone(&wake);
         let host = EmbeddedAudioHost::start(
-            EmbeddedRuntimeConfig::auto(),
+            crate::preferences::get().runtime(),
             None,
             Some(Arc::new(move || ui_wake.notify_one())),
         )?;

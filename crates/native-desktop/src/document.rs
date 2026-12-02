@@ -8,6 +8,11 @@ use tokio::sync::oneshot;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
+    pub inputs: std::collections::BTreeMap<String, heron_project_document::TrackInput>,
+    /// Set only on the graph built for a recording take.
+    pub armed_audio: Option<(String, u16)>,
+    pub armed_midi: Option<String>,
+    pub freezes: Vec<heron_project_document::freeze::FrozenTrack>,
     pub plugins: Vec<heron_project_document::studio_plugins::StudioPlugin>,
     pub path: PathBuf,
     pub revision: i64,
@@ -17,12 +22,21 @@ pub struct Snapshot {
     pub clips: Vec<AudioClip>,
     pub musical: MusicalArrangement,
     pub takes: Vec<heron_project_document::takes::PendingTake>,
+    pub midi_takes: Vec<heron_project_document::midi::takes::PendingMidiTake>,
+    pub midi_take_issues: Vec<heron_project_document::takes::TakeIssue>,
+    pub take_issues: Vec<heron_project_document::takes::TakeIssue>,
     pub dirty: bool,
 }
 
 impl Snapshot {
     pub fn read(document: &StudioDocument) -> Result<Self, DocumentError> {
+        let (takes, take_issues) = document.take_inventory()?;
+        let (midi_takes, midi_take_issues) = document.midi_take_inventory()?;
         Ok(Self {
+            inputs: document.track_inputs()?,
+            armed_audio: None,
+            armed_midi: None,
+            freezes: document.frozen_tracks()?,
             plugins: document.plugins()?,
             path: document.path().to_owned(),
             revision: document.revision()?,
@@ -31,13 +45,23 @@ impl Snapshot {
             assets: document.assets()?,
             clips: document.clips()?,
             musical: document.musical_arrangement()?,
-            takes: document.pending_takes()?,
+            takes,
+            midi_takes,
+            midi_take_issues,
+            take_issues,
             dirty: document.is_dirty(),
         })
     }
 }
 
 pub enum Edit {
+    Input(String, heron_project_document::TrackInput),
+    Freeze {
+        source: heron_project_document::freeze::FreezeSource,
+        path: PathBuf,
+        control: std::sync::Arc<heron_project_document::audio_import::ImportControl>,
+    },
+    Unfreeze(String),
     Region(String, Option<heron_project_document::AudioPlacement>),
     AddSend(heron_project_document::StudioSend),
     SetSend(String, Option<heron_project_document::SendSettings>),
@@ -53,6 +77,12 @@ pub enum Edit {
         repair: bool,
     },
     DiscardTake(String),
+    ReserveMidiTake {
+        track: String,
+        start_tick: u64,
+    },
+    FinishMidiTake(String),
+    DiscardMidiTake(String),
     NewMidiClip {
         channel: String,
         start: u64,
@@ -95,7 +125,10 @@ pub enum Edit {
     Redo,
     Save,
     SaveCopy(PathBuf),
-    Import(PathBuf),
+    Import(
+        PathBuf,
+        std::sync::Arc<heron_project_document::audio_import::ImportControl>,
+    ),
     ImportMidi(PathBuf, MidiImport),
     Tempo(Vec<TempoEvent>, Vec<TimeSignatureEvent>),
     Place {
@@ -205,6 +238,23 @@ impl Document {
                         }
                     };
                     let result = match command.edit {
+                        Edit::Input(channel, input) => document
+                            .set_track_input(&channel, input, command.expected, &command.operation)
+                            .map(|_| ()),
+                        Edit::Freeze {
+                            source,
+                            path,
+                            control,
+                        } => document.freeze_track(
+                            &source,
+                            &path,
+                            command.expected,
+                            &command.operation,
+                            &control,
+                        ),
+                        Edit::Unfreeze(channel) => document
+                            .unfreeze_track(&channel, command.expected, &command.operation)
+                            .map(|_| ()),
                         Edit::Region(id, Some(placement)) => document
                             .edit_audio_region(
                                 &id,
@@ -235,6 +285,11 @@ impl Document {
                             .map(|_| ()),
                         Edit::FinishTake { id, repair } => document.finish_take(&id, repair),
                         Edit::DiscardTake(id) => document.discard_take(&id),
+                        Edit::ReserveMidiTake { track, start_tick } => document
+                            .reserve_midi_take(&track, start_tick, &command.operation)
+                            .map(|_| ()),
+                        Edit::FinishMidiTake(id) => document.finish_midi_take(&id),
+                        Edit::DiscardMidiTake(id) => document.discard_midi_take(&id),
                         Edit::NewMidiClip {
                             channel,
                             start,
@@ -291,8 +346,13 @@ impl Document {
                             .map(|_| ()),
                         Edit::Save => document.save().map(|_| ()),
                         Edit::SaveCopy(path) => document.save_copy(&path),
-                        Edit::Import(path) => document
-                            .import_audio(&path, command.expected, &command.operation)
+                        Edit::Import(path, control) => document
+                            .import_audio_with_control(
+                                &path,
+                                command.expected,
+                                &command.operation,
+                                &control,
+                            )
                             .map(|_| ()),
                         Edit::Place {
                             asset_id,

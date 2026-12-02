@@ -6,6 +6,11 @@ use crate::{
 };
 
 impl HostedPlugin {
+    /// A successfully bound ARA document can be the component's sole state.
+    pub fn use_ara_document_archive(&mut self) {
+        self.has_ara_archive = true;
+    }
+
     pub fn restore_state(&self, component_state: &[u8], controller_state: &[u8]) -> HostResult<()> {
         if self.controller.is_none() && !controller_state.is_empty() {
             return Err(HostError::NullInterface("IEditController::setState"));
@@ -16,17 +21,18 @@ impl HostedPlugin {
                 |processor| processor.deactivate(),
                 |processor| {
                     let mut component_stream = MemoryStream::from_slice(component_state);
-                    require_success("IComponent::setState", unsafe {
+                    let restore_component = !component_state.is_empty() || !self.has_ara_archive;
+                    if restore_component { require_success("IComponent::setState", unsafe {
                         // SAFETY: the component is initialized but inactive, and
                         // the stream remains valid for this synchronous call.
                         ((*component_table(processor.component())).set_state)(
                             processor.component().as_ptr(),
                             component_stream.as_interface(),
                         )
-                    })?;
+                    })?; }
                     if let Some(controller) = &self.controller {
                         component_stream.rewind();
-                        if let Err(error) =
+                        if restore_component && let Err(error) =
                             controller_sync_result("IEditController::setComponentState", unsafe {
                                 // SAFETY: controller and stream are live on the UI thread.
                                 ((*controller_table(controller)).set_component_state)(
@@ -65,13 +71,17 @@ impl HostedPlugin {
                         source: Box::new(source),
                     })?;
                 let mut stream = MemoryStream::empty();
-                require_success("IComponent::getState", unsafe {
+                let result = unsafe {
                     // SAFETY: component is live, processing is paused, and stream is writable.
                     ((*component_table(processor.component())).get_state)(
                         processor.component().as_ptr(),
                         stream.as_interface(),
                     )
-                })?;
+                };
+                if self.has_ara_archive && ResultCode::decode(result) == ResultCode::NotImplemented {
+                    return Ok(Vec::new());
+                }
+                require_success("IComponent::getState", result)?;
                 Ok(stream.into_bytes())
             },
             |error| matches!(error, HostError::CommitUncertain { .. }),

@@ -124,10 +124,10 @@ pub(super) fn graph(rig: &LiveActivation, rate: u32) -> Result<LiveMixerGraph, S
         if let Some(midi) = route_midi
             && !rig.config.enabled_midi_devices.contains(&midi.port_id)
         {
-            return Err(format!(
-                "Enable {} for this show's instrument route",
-                midi.port_name
-            ));
+            return Err(
+                crate::i18n::message("Enable {port} for this show's instrument route")
+                    .replace("{port}", &midi.port_name),
+            );
         }
         let monitored = !hardware_inputs.is_empty() || route_midi.is_some();
         let (input_source, inputs) = if let Some(bus) = aux.get(id) {
@@ -279,7 +279,7 @@ pub(super) async fn load_slot(
     } else {
         p.locator.clone()
     };
-    crate::plugin_instance::load(audio, instance, locator, p.instrument, state, rate).await
+    crate::plugin_instance::load(audio, instance, locator, p.instrument, state, rate, None).await
 }
 
 async fn set_parameter(

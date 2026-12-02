@@ -212,6 +212,7 @@ export function createContext(
   }
   const context = {
     settings: {
+      rememberAudioForNative: vi.fn().mockResolvedValue(undefined),
       get: vi.fn(async () => structuredClone(defaultSettings)),
       update: vi.fn(async (patch: Partial<ApplicationSettings>) => ({
         ...defaultSettings,

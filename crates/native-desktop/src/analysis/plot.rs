@@ -142,7 +142,7 @@ impl Heatmap {
         let w = WIDTH / COLS as f32;
         let h = HEIGHT / ROWS as f32;
         let mut p = Painter::new();
-        for (x, column) in self.levels.chunks_exact(ROWS).enumerate() {
+        for (x, column) in self.levels.as_chunks::<ROWS>().0.iter().enumerate() {
             for (y, db) in column.iter().copied().enumerate() {
                 p = p.fill_color(rgb(color(db))).fill_rect(
                     x as f32 * w,
@@ -154,9 +154,9 @@ impl Heatmap {
         }
         view()
             .gap_1()
-            .child(text(format!(
-                "Sweep spectrum · 0 – {:.0} kHz",
-                self.max_hz / 1000.
+            .child(text(crate::i18n::formatted(
+                "Sweep spectrum · 0 – {max} kHz",
+                &[("max", format!("{:.0}", self.max_hz / 1000.))],
             )))
             .child(canvas(p).w(px(WIDTH)).h(px(HEIGHT)))
             .child(
@@ -164,8 +164,8 @@ impl Heatmap {
                     .w(px(WIDTH))
                     .flex_row()
                     .justify_between()
-                    .child(text("0 s"))
-                    .child(text("−100 to 0 dBFS"))
+                    .child(crate::i18n::caption("0 s"))
+                    .child(crate::i18n::caption("−100 to 0 dBFS"))
                     .child(text(format!("{:.2} s", self.seconds))),
             )
     }

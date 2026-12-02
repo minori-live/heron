@@ -6,6 +6,22 @@
   <key>CFBundleName</key><string>Heron Native</string>
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleDocumentTypes</key><array>
+    <dict><key>CFBundleTypeName</key><string>Heron Studio project</string>
+      <key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>live.minori.heron.studio-project</string></array></dict>
+    <dict><key>CFBundleTypeName</key><string>Heron Live project</string>
+      <key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>live.minori.heron.live-project</string></array></dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key><array>
+    <dict><key>UTTypeIdentifier</key><string>live.minori.heron.studio-project</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>hrs</string><string>heron</string></array></dict></dict>
+    <dict><key>UTTypeIdentifier</key><string>live.minori.heron.live-project</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>hrl</string></array></dict></dict>
+  </array>
   <key>CFBundleVersion</key><string>@HERON_VERSION@</string>
   <key>CFBundleShortVersionString</key><string>@HERON_VERSION@</string>
   <key>LSMinimumSystemVersion</key><string>14.2</string>

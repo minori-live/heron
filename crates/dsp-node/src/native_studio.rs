@@ -3,7 +3,14 @@
 use std::fs::File;
 use std::path::PathBuf;
 
+use heron_dsp_runtime::protocol::{PluginStateEnvelope, TempoEvent, TimeSignatureEvent};
 use heron_project_document::{DocumentError, OpenMode, StudioDocument};
+use heron_project_document::{
+    TrackInput,
+    freeze::FreezeSource,
+    midi::{MidiImport, MidiNoteChange, MidiPlacement, MusicalArrangement},
+    studio_plugins::{PluginEdit, StudioPlugin},
+};
 use napi::bindgen_prelude::Buffer;
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
@@ -21,6 +28,63 @@ enum Command {
         mode: Choice,
     },
     State,
+    Input {
+        channel: String,
+        input: TrackInput,
+        expected: i64,
+        operation: String,
+    },
+    ImportMidi {
+        source: PathBuf,
+        plan: MidiImport,
+        expected: i64,
+        operation: String,
+    },
+    NewMidiClip {
+        channel: String,
+        start: u64,
+        length: u64,
+        expected: i64,
+        operation: String,
+    },
+    MidiNote {
+        clip: String,
+        change: MidiNoteChange,
+        expected: i64,
+        operation: String,
+    },
+    MidiPlacement {
+        clip: String,
+        placement: MidiPlacement,
+        expected: i64,
+        operation: String,
+    },
+    Tempo {
+        tempos: Vec<TempoEvent>,
+        signatures: Vec<TimeSignatureEvent>,
+        expected: i64,
+        operation: String,
+    },
+    Plugin {
+        edit: PluginEdit,
+        expected: i64,
+        operation: String,
+    },
+    PluginState {
+        id: String,
+        expected: i64,
+    },
+    Freeze {
+        source: FreezeSource,
+        path: PathBuf,
+        expected: i64,
+        operation: String,
+    },
+    Unfreeze {
+        channel: String,
+        expected: i64,
+        operation: String,
+    },
     Status {
         operation: String,
     },
@@ -141,6 +205,13 @@ enum Reply {
         assets: Vec<Asset>,
         clips: Vec<heron_project_document::AudioClip>,
         sends: Vec<heron_project_document::StudioSend>,
+        inputs: std::collections::BTreeMap<String, TrackInput>,
+        plugins: Vec<StudioPlugin>,
+        musical: MusicalArrangement,
+        freezes: Vec<(FreezeSource, Asset)>,
+    },
+    PluginState {
+        envelope: PluginStateEnvelope,
     },
     Receipt {
         revision: Option<i64>,
@@ -293,6 +364,93 @@ fn apply(doc: &mut StudioDocument, cmd: Command) -> Result<Reply, DocumentError>
             assets: doc.assets()?.into_iter().map(Asset::from).collect(),
             clips: doc.clips()?,
             sends: doc.sends()?,
+            inputs: doc.track_inputs()?,
+            plugins: doc.plugins()?,
+            musical: doc.musical_arrangement()?,
+            freezes: doc
+                .frozen_tracks()?
+                .into_iter()
+                .map(|f| (f.source, f.asset.into()))
+                .collect(),
+        },
+        Command::Input {
+            channel,
+            input,
+            expected,
+            operation,
+        } => Reply::Committed {
+            revision: doc.set_track_input(&channel, input, expected, &operation)?,
+        },
+        Command::ImportMidi {
+            source,
+            plan,
+            expected,
+            operation,
+        } => Reply::Committed {
+            revision: doc.import_midi(&source, &plan, expected, &operation)?,
+        },
+        Command::NewMidiClip {
+            channel,
+            start,
+            length,
+            expected,
+            operation,
+        } => Reply::Committed {
+            revision: doc.create_midi_clip(&channel, start, length, expected, &operation)?,
+        },
+        Command::MidiNote {
+            clip,
+            change,
+            expected,
+            operation,
+        } => Reply::Committed {
+            revision: doc.edit_midi_note(&clip, &change, expected, &operation)?,
+        },
+        Command::MidiPlacement {
+            clip,
+            placement,
+            expected,
+            operation,
+        } => Reply::Committed {
+            revision: doc.set_midi_placement(&clip, &placement, expected, &operation)?,
+        },
+        Command::Tempo {
+            tempos,
+            signatures,
+            expected,
+            operation,
+        } => Reply::Committed {
+            revision: doc.replace_tempo_map(tempos, signatures, expected, &operation)?,
+        },
+        Command::Plugin {
+            edit,
+            expected,
+            operation,
+        } => Reply::Committed {
+            revision: doc.edit_plugin(&edit, expected, &operation)?,
+        },
+        Command::PluginState { id, expected } => Reply::PluginState {
+            envelope: doc.plugin_state(&id, expected)?,
+        },
+        Command::Freeze {
+            source,
+            path,
+            expected,
+            operation,
+        } => {
+            doc.freeze_track(&source, &path, expected, &operation, &Default::default())?;
+            Reply::Committed {
+                revision: doc
+                    .operation_revision(&operation)?
+                    .ok_or(DocumentError::InvalidDocument)?,
+            }
+        }
+        Command::Unfreeze {
+            channel,
+            expected,
+            operation,
+        } => Reply::Committed {
+            revision: doc.unfreeze_track(&channel, expected, &operation)?,
         },
         Command::Status { operation } => Reply::Receipt {
             revision: doc.operation_revision(&operation)?,

@@ -6,6 +6,23 @@ import { DEFAULT_METER_RETURN_RATE, METER_RETURN_RATES } from "@heron/contracts"
 import { ApplicationSettingsStore } from "./application-settings"
 
 describe("ApplicationSettingsStore", () => {
+  it("stages audio selection for the native host without changing application settings", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "heron-native-preferences-"))
+    const store = new ApplicationSettingsStore(directory)
+    await store.update({ locale: "zh-cmn-Hans-CN" })
+    const before = await readFile(store.path)
+    const audio = {
+      backend: "asio",
+      inputDeviceId: "duplex",
+      outputDeviceId: "duplex",
+      bufferSize: 128
+    } as const
+    await store.rememberAudioForNative(audio)
+    expect(
+      JSON.parse(await readFile(join(directory, "native-audio-preferences.json"), "utf8"))
+    ).toEqual(audio)
+    expect(await readFile(store.path)).toEqual(before)
+  })
   it("publishes consent only after commit and rotates the dump authority on every consent change", async () => {
     const userData = await mkdtemp(join(tmpdir(), "heron-consent-commit-"))
     const committed = vi.fn()

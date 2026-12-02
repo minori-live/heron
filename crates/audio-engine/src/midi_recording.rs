@@ -54,6 +54,13 @@ pub struct MidiRecordingSession {
 }
 
 impl MidiRecordingSession {
+    pub(super) fn wants_input(&self, port: &str) -> bool {
+        let key = stable_port_key(port);
+        self.takes
+            .iter()
+            .any(|t| t.port_key.is_none_or(|value| value == key))
+    }
+
     pub fn start(
         config: MidiRecordingStartConfig,
         clock: TransportClockHandle,

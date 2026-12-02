@@ -1,6 +1,7 @@
 //! An NSH Live window owns its document worker, candidate generations and audio leases.
 mod controls;
 mod hardware;
+mod labels;
 mod midi;
 mod parameters;
 mod runtime;
@@ -32,12 +33,14 @@ use std::{
 use worker::{State, Worker};
 
 struct Session {
+    tasks: crate::tasks::WindowTasks,
     audio: Arc<AudioSession>,
     worker: RefCell<Option<Worker>>,
     path: Signal<Option<PathBuf>>,
     state: Signal<Option<State>>,
     recovery: Signal<Option<PathBuf>>,
     can_leave: Signal<bool>,
+    document_open: Signal<bool>,
     busy: Signal<bool>,
     status: Signal<String>,
     active_ids: RefCell<BTreeMap<String, String>>,
@@ -78,6 +81,7 @@ impl Session {
             .ok_or_else(|| "Open a Live document".into())
     }
     fn guard(&self) {
+        self.document_open.set(self.worker.borrow().is_some());
         self.can_leave.set(
             !self.busy.get_untracked()
                 && self.midi_learn.get_untracked().is_none()
@@ -98,7 +102,7 @@ impl Session {
         self.busy.set(true);
         self.guard();
         let s = self.clone();
-        spawn(async move {
+        self.tasks.spawn(async move {
             let result = task(s.clone()).await;
             if s.worker.borrow().is_some()
                 && let Ok(worker) = s.worker()
@@ -136,8 +140,8 @@ impl Session {
                 "Save or discard edits and exit Perform before opening another show".into(),
             );
         }
-        let dir = data_dir()
-            .ok_or("No application data directory")?
+        let dir = crate::preferences::get()
+            .recovery_root(data_dir().ok_or("No application data directory")?)
             .join("live-recovery");
         match Worker::open(path.clone(), dir, mode).await {
             Ok((worker, state)) => {
@@ -163,14 +167,14 @@ impl Session {
                     SaveDialog::new()
                         .filter(filter)
                         .file_name("Untitled.hrl")
-                        .title("New Live document"),
+                        .title(crate::i18n::message("New Live document")),
                 )
                 .await?
             } else {
                 pick_paths(
                     OpenDialog::files()
                         .filter(filter)
-                        .title("Open Live document"),
+                        .title(crate::i18n::message("Open Live document")),
                 )
                 .await?
                 .and_then(|v| v.into_iter().next())
@@ -237,6 +241,18 @@ impl Session {
     }
     fn save(self: &Rc<Self>) {
         self.run(|s| async move { s.worker()?.with(|d| d.save()).await })
+    }
+    fn save_copy(self: &Rc<Self>) {
+        self.run(|s| async move {
+            let dialog = SaveDialog::new()
+                .filter(FileFilter::new("Heron Live", ["hrl"]))
+                .file_name("Show Copy.hrl")
+                .title(crate::i18n::message("Save copy"));
+            if let Some(path) = pick_save_path(dialog).await? {
+                s.worker()?.with(move |d| d.save_copy(&path)).await?;
+            }
+            Ok(())
+        })
     }
     fn history(self: &Rc<Self>, redo: bool) {
         self.run(move |s| async move {
@@ -377,14 +393,17 @@ pub fn panel(
     status: Signal<String>,
     initial_path: Option<PathBuf>,
     can_leave: Signal<bool>,
+    document_open: Signal<bool>,
 ) -> impl IntoElement {
     let s = Rc::new(Session {
+        tasks: crate::tasks::WindowTasks::here(),
         audio,
         worker: RefCell::default(),
         path: signal(None),
         state: signal(None),
         recovery: signal(None),
         can_leave,
+        document_open,
         busy: signal(false),
         status,
         active_ids: RefCell::default(),
@@ -399,6 +418,17 @@ pub fn panel(
         s.run(move |s| async move { s.open(p, Some(OpenMode::Ask)).await });
     }
     midi::poll(Rc::downgrade(&s));
+    let file = s.clone();
+    let save = s.clone();
+    let undo = s.clone();
+    let redo = s.clone();
+    crate::app::document_menu(
+        move || file.pick(false),
+        move || save.save(),
+        move || undo.history(false),
+        move || redo.history(true),
+        None,
+    );
     let new = s.clone();
     let open = s.clone();
     let choice = s.clone();
@@ -421,7 +451,7 @@ pub fn panel(
                 view()
                     .flex_row()
                     .gap_2()
-                    .child(text("Recover unsaved Live edits?"))
+                    .child(crate::i18n::caption("Recover unsaved Live edits?"))
                     .child(action("Recover edits", move || {
                         let p = path.clone();
                         a.run(move |s| async move { s.open(p, Some(OpenMode::Recover)).await })

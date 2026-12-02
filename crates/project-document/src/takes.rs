@@ -24,6 +24,12 @@ pub struct PendingTake {
     pub placed: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TakeIssue {
+    pub id: String,
+    pub directory: PathBuf,
+}
+
 pub fn take_id(operation: &str) -> String {
     hex::encode(Sha256::digest(operation))
 }
@@ -70,7 +76,7 @@ pub(super) fn directory(db: &ProjectStorage, path: &Path, root: &Path) -> Result
     Ok(root.join("recordings").join(hex::encode(key.finalize())))
 }
 
-fn journal_path(root: &Path, id: &str) -> Result<PathBuf> {
+pub(crate) fn journal_path(root: &Path, id: &str) -> Result<PathBuf> {
     if id.len() != 64 || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Err(DocumentError::InvalidCommand);
     }
@@ -82,6 +88,34 @@ fn sync_dir(path: &Path) -> io::Result<()> {
     File::open(path)?.sync_all()?;
     #[cfg(not(unix))]
     let _ = path;
+    Ok(())
+}
+
+pub(crate) fn write_reservation(root: &Path, id: &str, take: &impl Serialize) -> Result<()> {
+    fs::create_dir_all(root)?;
+    let stage = tempfile::Builder::new()
+        .prefix(".pending-")
+        .tempdir_in(root)?;
+    let mut header = File::create_new(stage.path().join("take.msgpack"))?;
+    header.write_all(&rmp_serde::to_vec_named(take).map_err(io::Error::other)?)?;
+    header.sync_all()?;
+    drop(header);
+    sync_dir(stage.path())?;
+    fs::rename(stage.path(), journal_path(root, id)?)?;
+    sync_dir(root)?;
+    Ok(())
+}
+
+pub(crate) fn retire(root: &Path, id: &str) -> Result<()> {
+    let directory = journal_path(root, id)?;
+    if directory.try_exists()? {
+        let retired = tempfile::Builder::new()
+            .prefix(".retired-")
+            .tempdir_in(root)?;
+        fs::rename(&directory, retired.path().join("take"))?;
+        sync_dir(root)?;
+        retired.close()?;
+    }
     Ok(())
 }
 
@@ -122,16 +156,7 @@ impl StudioDocument {
             }
             return Ok(journal);
         }
-        let stage = tempfile::Builder::new()
-            .prefix(".pending-")
-            .tempdir_in(&self.takes_path)?;
-        let mut header = File::create_new(stage.path().join("take.msgpack"))?;
-        header.write_all(&rmp_serde::to_vec_named(&take).map_err(io::Error::other)?)?;
-        header.sync_all()?;
-        drop(header);
-        sync_dir(stage.path())?;
-        fs::rename(stage.path(), &dir)?;
-        sync_dir(&self.takes_path)?;
+        write_reservation(&self.takes_path, &id, &take)?;
         self.read_take(&id)
     }
 
@@ -157,20 +182,35 @@ impl StudioDocument {
     }
 
     pub fn pending_takes(&self) -> Result<Vec<PendingTake>> {
+        Ok(self.take_inventory()?.0)
+    }
+
+    pub fn take_inventory(&self) -> Result<(Vec<PendingTake>, Vec<TakeIssue>)> {
         if !self.takes_path.try_exists()? {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Vec::new()));
         }
         let mut pending = Vec::new();
+        let mut issues = Vec::new();
         for entry in fs::read_dir(&self.takes_path)? {
             let entry = entry?;
             let name = entry.file_name();
             let Some(id) = name.to_str() else { continue };
-            if !id.starts_with('.') && entry.file_type()?.is_dir() {
-                pending.push(self.read_take(id)?);
+            if journal_path(&self.takes_path, id).is_ok() && entry.file_type()?.is_dir() {
+                match self.read_take(id) {
+                    Ok(take) => pending.push(take),
+                    Err(DocumentError::InvalidDocument | DocumentError::Io(_)) => {
+                        issues.push(TakeIssue {
+                            id: id.into(),
+                            directory: entry.path(),
+                        })
+                    }
+                    Err(error) => return Err(error),
+                }
             }
         }
         pending.sort_by(|a, b| a.take.id.cmp(&b.take.id));
-        Ok(pending)
+        issues.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok((pending, issues))
     }
 
     /// Finalize the captured bytes first. A later failure placing the region
@@ -236,20 +276,15 @@ impl StudioDocument {
     }
 
     pub fn discard_take(&self, id: &str) -> Result<()> {
-        let directory = journal_path(&self.takes_path, id)?;
-        if !directory.try_exists()? {
-            return Ok(());
-        }
-        let retired = tempfile::Builder::new()
-            .prefix(".retired-")
-            .tempdir_in(&self.takes_path)?;
-        fs::rename(&directory, retired.path().join("take"))?;
-        sync_dir(&self.takes_path)?;
-        retired.close()?;
-        Ok(())
+        retire(&self.takes_path, id)
     }
 
     pub(super) fn clean_saved_takes(&self) -> Result<()> {
+        for take in self.midi_take_inventory()?.0 {
+            if take.placed {
+                self.discard_midi_take(&take.id)?;
+            }
+        }
         for journal in self.pending_takes()? {
             if journal.placed {
                 self.discard_take(&journal.take.id)?;

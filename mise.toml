@@ -120,13 +120,15 @@ description = "Download and verify the locked built-in VST3 suite"
 depends = ["install"]
 run = "pnpm plugins:prepare"
 
-[tasks.dev]
+[tasks."dev:electron"]
 description = "Build debug native artifacts and start Electron development watchers"
 depends = ["native:debug"]
 run = "pnpm dev"
 
-[tasks."dev:native-desktop"]
+[tasks.dev]
+alias = "dev:native-desktop"
 description = "Launch the native desktop development host"
+depends = ["plugins:prepare"]
 run = ["cargo build -p heron-vst3-host --bin heron-vst3-probe -p heron-clap-host --bin heron-clap-probe", "cargo run -p heron-native-desktop --"]
 
 [tasks."package:native-desktop"]
@@ -135,6 +137,7 @@ depends = ["plugins:prepare"]
 run = [
   "node scripts/native-build.ts build --desktop --profile release",
   "cmake -S packaging/native -B target/native-package",
+  "cmake --build target/native-package --config Release --parallel",
   "cpack --config target/native-package/CPackConfig.cmake",
 ]
 
@@ -144,8 +147,47 @@ depends = ["plugins:prepare"]
 run = [
   "node scripts/native-build.ts universal-macos --desktop --profile release",
   "cmake -S packaging/native -B target/native-package",
+  "cmake --build target/native-package --config Release --parallel",
   "cpack --config target/native-package/CPackConfig.cmake",
 ]
+
+[tasks."package:native-desktop:appimage"]
+description = "Package the standalone Linux native host and its GTK runtime as an AppImage"
+depends = ["plugins:prepare"]
+run = [
+  "node scripts/native-build.ts build --desktop --profile release",
+  "cmake -S packaging/native -B target/native-package",
+  "cmake --build target/native-package --config Release --parallel",
+  "node scripts/native-appimage.ts",
+]
+
+[tasks."package:native-desktop:universal-signed"]
+description = "Sign and notarize the universal native macOS app and disk image"
+depends = ["plugins:prepare"]
+run = [
+  "node scripts/native-build.ts universal-macos --desktop --profile release",
+  "cmake -S packaging/native -B target/native-package",
+  "cmake --build target/native-package --config Release --parallel",
+  "node scripts/package-native-macos.ts",
+]
+
+[tasks."test:native-diagnostics"]
+description = "Verify Crashpad consent and minidump delivery against localhost"
+depends = ["plugins:prepare"]
+run = [
+  "cmake -S packaging/native -B target/native-diagnostics-test -DHERON_DIAGNOSTICS_SMOKE=ON",
+  "cmake --build target/native-diagnostics-test --target heron-diagnostics --config Release --parallel",
+  "cmake --install target/native-diagnostics-test --config Release --component NativeDiagnostics --prefix target/native-diagnostics-test/install",
+  "node scripts/native-diagnostics-smoke.ts",
+]
+
+[tasks."native:stage-symbols"]
+description = "Retain matching native desktop and probe debug files without uploading"
+run = "node scripts/native-symbols.ts stage"
+
+[tasks."native:upload-symbols"]
+description = "Verify and upload matching release symbols when Sentry is configured"
+run = "node scripts/native-symbols.ts upload"
 
 [tasks.docs]
 description = "Start the user documentation site"

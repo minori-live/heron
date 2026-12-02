@@ -69,3 +69,60 @@ verification; installation replaces application files, not project data.
 Installed N-to-N+1 upgrades on Windows, signed macOS and both Linux architectures
 must cover offline checks, interrupted downloads and cancelled saves. Unit tests
 cannot establish installed upgrade behavior; release evidence remains separate.
+
+## Native desktop packages
+
+The Rust/NSH client uses a separate feed under
+`https://heron.minori.live/updates/native/CHANNEL.json`. To include native
+installers in a tagged release, set the repository Actions variable
+`HERON_PUBLISH_NATIVE=true` before pushing the tag. The default release
+continues to publish the Electron installers and their existing manifests.
+The native publisher requires all four native installers, including a signed
+and notarized universal macOS DMG. The first native installation is manual.
+Nix users update through the pinned flake. Local builds and workflow-dispatch
+packages omit the native update client.
+
+The publisher streams each finished installer through SHA-256 and records its
+byte length and filename. Native builds verify the tag against Cargo and
+`VERSION` at compile time. The client selects the current platform, checks the
+version and channel, and constructs the expected GitHub Release URL itself.
+Staging and promotion use the existing `versions/vVERSION` and `current`
+directories with a `native/` child. A stable release advances all compatible
+native channels, and an older tag leaves newer entries in place.
+
+The workspace shows check, download progress, cancel and restart controls. A
+transfer writes to a unique temporary file in the application data directory.
+Only a complete file matching the declared size and digest becomes ready. A
+failed transfer can be retried. Restart uses the Studio save, discard or keep
+for recovery prompt. Stop audio, finish active work and close any Live show
+first. After document close, Heron checks that the workspace is idle again and
+requires the embedded audio worker to exit within 15 seconds. It rechecks the
+installer digest immediately before handing it to the platform.
+
+- Windows opens the verified per-version NSIS installer interactively.
+- macOS opens the verified DMG. The user installs its signed bundle in Finder.
+- Linux replaces the running AppImage at its existing path. Before switching,
+  Heron preserves the previous executable as
+  `<name>.<old-version>.previous.AppImage` beside it. A failed launch
+  restores the previous file. The destination must support a writable
+  directory and hard links.
+
+Run `cargo test --locked -p heron-native-desktop updates::` for the offline,
+interrupted, cancelled, digest, channel and failed-launch cases. The test uses
+a loopback HTTP fixture and temporary files. The release metadata tests in
+`apps/desktop/src/main/updates/update-assets.test.ts` also cover opt-in
+promotion. Installed upgrades, code signing, Gatekeeper acceptance and native
+release publication still require their respective release-host checks.
+
+On its first packaged release launch, Heron Native reads the existing
+Electron `Heron/settings.json` profile. It copies the locale, explicit audio
+worker limits, and absolute swap directory into its own profile. Studio and
+Live recovery files use a separate `heron-native` directory on the chosen
+disk. An existing native snapshot takes precedence on subsequent launches.
+The transition Electron build also stages the last successfully started
+device, backend and buffer size in `native-audio-preferences.json`. A first
+native installation directly from an older Electron build needs its devices
+selected once. Native device and language changes take precedence afterward.
+The importer leaves the old configuration in place and native crash reporting
+requires a new consent choice. Electron-specific preferences remain available
+to the prior installation.

@@ -5,6 +5,34 @@ The public DSN is in the main diagnostics module. It is not an upload credential
 See [runtime authority and consent](#runtime-authority-and-consent) for the
 implementation boundary and historical proposal status.
 
+## Native desktop
+
+Heron Native starts with reporting disabled in its own application profile.
+The **Crash reporting** preference in either workspace takes effect on the next
+tagged release launch. Disabling commits a new consent epoch, revokes Crashpad
+consent and closes the SDK immediately. Each epoch has a separate crash cache.
+Only the process holding the diagnostics profile lock may change consent or
+start the SDK. Development builds use a separate marked profile.
+
+The packaged desktop loads its Sentry Native companion before the audio host.
+The Rust build and package must both carry the version-matched release marker
+and run outside a development or test environment. The companion reports native
+process crashes. Minidumps include stack memory and can contain paths and other
+sensitive material. Heron supplies the application version, disables sessions
+and tracing, and attaches no project or audio files.
+
+`mise run test:native-diagnostics` builds the pinned SDK and an isolated test
+companion, then crashes two disposable child processes. The localhost ingest
+server checks that revocation produces zero requests and a fresh consented crash
+delivers a native minidump. Only the smoke build exports the test crash hook.
+
+`mise run native:stage-symbols` checks debug IDs for the desktop and both probe
+executables against their Windows PDBs, macOS dSYMs or Linux ELF debug data.
+Tagged CI retains these under `release/native-symbols/<version>/<target>`.
+`mise run native:upload-symbols` uses the Sentry upload credentials described
+below. The staged symbols and the deployed program must come from the same
+build.
+
 ## Release symbol uploads
 
 Configure the GitHub Actions repository secret `SENTRY_AUTH_TOKEN` with Sentry

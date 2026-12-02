@@ -3,6 +3,7 @@ use std::fmt::Display;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::SystemTime;
 
 use bwavfile::{
@@ -33,6 +34,42 @@ pub struct PreparedAudio {
     pub source_hash: [u8; 32],
 }
 
+/// Shared by the document worker and the import dialog. Cancellation and the
+/// metadata commit compete for one transition out of the running state.
+#[derive(Debug, Default)]
+pub struct ImportControl(AtomicU8);
+
+impl ImportControl {
+    pub fn cancel(&self) -> bool {
+        self.0
+            .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+    pub(super) fn check(&self) -> Result<()> {
+        if self.0.load(Ordering::Acquire) == 1 {
+            Err(DocumentError::ImportCancelled)
+        } else {
+            Ok(())
+        }
+    }
+    pub(super) fn commit(&self) -> Result<()> {
+        self.0
+            .compare_exchange(0, 2, Ordering::AcqRel, Ordering::Acquire)
+            .map(|_| ())
+            .map_err(|_| DocumentError::ImportCancelled)
+    }
+    pub(super) fn reader<R: Read>(&self, source: R) -> impl Read {
+        struct Cancellable<'a, R>(&'a ImportControl, R);
+        impl<R: Read> Read for Cancellable<'_, R> {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                self.0.check().map_err(io::Error::other)?;
+                self.1.read(buf)
+            }
+        }
+        Cancellable(self, source)
+    }
+}
+
 impl PreparedAudio {
     pub fn hash_hex(&self) -> String {
         hex::encode(self.source_hash)
@@ -46,30 +83,56 @@ impl StudioDocument {
         expected: i64,
         operation_id: &str,
     ) -> Result<Asset> {
+        self.import_audio_with_control(path, expected, operation_id, &ImportControl::default())
+    }
+
+    pub fn import_audio_with_control(
+        &mut self,
+        path: &Path,
+        expected: i64,
+        operation_id: &str,
+        control: &ImportControl,
+    ) -> Result<Asset> {
+        self.import_media(path, expected, operation_id, control, None)
+    }
+
+    pub(super) fn import_media(
+        &mut self,
+        path: &Path,
+        expected: i64,
+        operation_id: &str,
+        control: &ImportControl,
+        freeze: Option<&crate::freeze::FreezeSource>,
+    ) -> Result<Asset> {
         let name = path
             .file_name()
             .ok_or(DocumentError::InvalidCommand)?
             .to_string_lossy();
         let directory = self.path.parent().ok_or(DocumentError::InvalidDocument)?;
-        let (snapshot, source_hash) = spool(path, directory)?;
-        if crate::catalog::has_asset(self.working.db(), source_hash)? {
-            // The catalog still checks/records the edit receipt on a duplicate.
-            return self.import_canonical(
-                source_hash,
-                &name,
-                io::Cursor::new([]),
-                expected,
-                operation_id,
-            );
-        }
-        let mut prepared = transcode_spool(snapshot, source_hash, path, directory, None)?;
-        self.import_canonical(
-            prepared.source_hash,
-            &name,
-            prepared.file.as_file_mut(),
-            expected,
-            operation_id,
-        )
+        let (snapshot, source_hash) = spool(path, directory, control)?;
+        let mut file = if crate::catalog::has_asset(self.working.db(), source_hash)? {
+            // Duplicate lookup only needs the source identity.
+            snapshot
+        } else {
+            transcode_spool(snapshot, source_hash, path, directory, None, control)?
+                .file
+                .into_file()
+        };
+        self.working.edit(crate::catalog::revision, |db| {
+            crate::catalog::import(
+                db,
+                &mut self.writer,
+                &mut file,
+                crate::catalog::ImportRequest {
+                    freeze,
+                    source: source_hash,
+                    name: &name,
+                    expected,
+                    op: operation_id,
+                    control,
+                },
+            )
+        })
     }
 }
 
@@ -79,12 +142,13 @@ fn invalid_audio(error: impl Display) -> DocumentError {
 
 // Decode exactly the bytes that defined the deduplication key, even if the
 // source is replaced or edited during an import.
-fn spool(source: &Path, directory: &Path) -> Result<(File, [u8; 32])> {
+fn spool(source: &Path, directory: &Path, control: &ImportControl) -> Result<(File, [u8; 32])> {
     let mut input = File::open(source)?;
     let mut snapshot = tempfile::tempfile_in(directory)?;
     let mut hasher = Sha256::new();
     let mut block = vec![0; 1024 * 1024];
     loop {
+        control.check()?;
         let read = input.read(&mut block)?;
         if read == 0 {
             break;
@@ -101,8 +165,9 @@ pub fn prepare_audio(
     directory: &Path,
     metadata: Option<ImportMetadata<'_>>,
 ) -> Result<PreparedAudio> {
-    let (snapshot, source_hash) = spool(source, directory)?;
-    transcode_spool(snapshot, source_hash, source, directory, metadata)
+    let control = ImportControl::default();
+    let (snapshot, source_hash) = spool(source, directory, &control)?;
+    transcode_spool(snapshot, source_hash, source, directory, metadata, &control)
 }
 
 fn transcode_spool(
@@ -111,6 +176,7 @@ fn transcode_spool(
     source: &Path,
     directory: &Path,
     metadata: Option<ImportMetadata<'_>>,
+    control: &ImportControl,
 ) -> Result<PreparedAudio> {
     let asset_id = hex::encode(source_hash);
     let now = DateTime::<Utc>::from(SystemTime::now());
@@ -129,6 +195,7 @@ fn transcode_spool(
     let mut writer: Option<AudioFrameWriter<File>> = None;
     let mut pending = Vec::<f32>::with_capacity(256 * 1024);
     let mut emit = |rate, channels, samples: &[f32]| -> Result<()> {
+        control.check()?;
         if samples.is_empty() {
             return Ok(());
         }

@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { verifyUpdateAssets } from "../../../scripts/verify-update-assets.ts"
 import { prepareUpdateManifests } from "../../../scripts/prepare-update-manifests.ts"
+import { prepareNativeUpdate } from "../../../scripts/prepare-native-update.ts"
 import { promoteUpdateManifests } from "../../../scripts/promote-update-manifests.ts"
 import { parse } from "yaml"
 
@@ -139,10 +140,43 @@ describe("release update assets", () => {
       await mkdir(staged, { recursive: true })
       for (const suffix of ["", "-mac", "-linux", "-linux-arm64"])
         await writeFile(join(staged, `${channel}${suffix}.yml`), `version: ${tag.slice(1)}\n`)
+      if (tag !== "v1.0.1") {
+        const version = tag.slice(1)
+        for (const suffix of [
+          "Windows-AMD64.exe",
+          "Darwin-universal.dmg",
+          "x86_64.AppImage",
+          "aarch64.AppImage"
+        ])
+          await writeFile(join(staged, `Heron-Native-${version}-${suffix}`), "abc")
+        await prepareNativeUpdate(staged, staged, version, {
+          HERON_RELEASE_BUILD: "true",
+          GITHUB_EVENT_NAME: "push",
+          GITHUB_REF: `refs/tags/${tag}`
+        })
+      }
     }
     await promoteUpdateManifests(directory, "v1.1.0-alpha.1")
     await promoteUpdateManifests(directory, "v1.1.0-beta.1")
     await promoteUpdateManifests(directory, "v1.0.1")
+    await expect(readFile(join(directory, "current/native/latest.json"))).rejects.toMatchObject({
+      code: "ENOENT"
+    })
+    const nativeBeta = JSON.parse(
+      await readFile(join(directory, "current/native/alpha.json"), "utf8")
+    )
+    expect(nativeBeta.version).toBe("1.1.0-beta.1")
+    expect(nativeBeta.assets["windows-x64"]).toEqual({
+      name: "Heron-Native-1.1.0-beta.1-Windows-AMD64.exe",
+      size: 3,
+      sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    })
+    expect(Object.keys(nativeBeta.assets).sort()).toEqual([
+      "linux-arm64",
+      "linux-x64",
+      "macos-universal",
+      "windows-x64"
+    ])
     expect(parse(await readFile(join(directory, "current/alpha.yml"), "utf8")).version).toBe(
       "1.1.0-beta.1"
     )
@@ -150,10 +184,21 @@ describe("release update assets", () => {
       "1.0.1"
     )
     await promoteUpdateManifests(directory, "v1.1.0")
-    for (const channel of ["latest", "alpha", "beta", "rc"])
+    const cask = await readFile(join(directory, "current/native/Casks/heron-native.rb"), "utf8")
+    expect(cask).toContain('cask "heron-native"')
+    expect(cask).toContain('version "1.1.0"')
+    expect(cask).toContain(`sha256 "${nativeBeta.assets["macos-universal"].sha256}"`)
+    expect(cask).toContain('app "Heron Native.app"')
+    await promoteUpdateManifests(directory, "v1.1.0-beta.1")
+    for (const channel of ["latest", "alpha", "beta", "rc"]) {
       expect(parse(await readFile(join(directory, `current/${channel}.yml`), "utf8")).version).toBe(
         "1.1.0"
       )
+      expect(
+        JSON.parse(await readFile(join(directory, `current/native/${channel}.json`), "utf8"))
+          .version
+      ).toBe("1.1.0")
+    }
   })
   it("does not accept metadata for a different architecture or version", async () => {
     const directory = await mkdtemp(join(tmpdir(), "heron-updates-"))

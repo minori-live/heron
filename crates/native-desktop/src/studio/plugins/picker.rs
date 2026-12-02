@@ -15,11 +15,12 @@ fn add(session: &Rc<Session>, choice: Choice) {
         instrument,
         locator,
         builtin,
+        ara_factory_class_id,
     } = choice;
     if instrument && ch.kind != "instrument" {
         session
             .status
-            .set("Select an instrument channel first".into());
+            .set(crate::i18n::message("Select an instrument channel first"));
         return;
     }
     let slot = if instrument {
@@ -41,6 +42,7 @@ fn add(session: &Rc<Session>, choice: Choice) {
         instrument,
         locator,
         builtin,
+        ara_factory_class_id,
     })));
 }
 
@@ -49,7 +51,7 @@ pub(super) fn picker(s: Rc<Session>) -> impl IntoElement {
     let mut row = view()
         .flex_row()
         .gap_2()
-        .child(text("Plug-in rack").text_lg());
+        .child(crate::i18n::caption("Plug-in rack").text_lg());
     for (label, bundled) in [("Add bundled plug-in", true), ("Browse plug-in", false)] {
         let s = s.clone();
         row = row.child(action(label, move || {
@@ -58,7 +60,7 @@ pub(super) fn picker(s: Rc<Session>) -> impl IntoElement {
             }
             let s = s.clone();
             s.busy.set(true);
-            spawn(async move {
+            s.tasks.spawn(async move {
                 let result = if bundled {
                     plugin_instance::bundled().await.map(Some)
                 } else {

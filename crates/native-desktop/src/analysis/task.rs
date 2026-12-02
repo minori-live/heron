@@ -117,6 +117,7 @@ async fn measure(
                         chunks: vec![],
                     },
                     settings.sample_rate,
+                    None,
                 )
                 .await?;
                 loaded.push(instance.clone());

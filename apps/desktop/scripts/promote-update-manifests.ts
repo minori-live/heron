@@ -1,6 +1,7 @@
-import { copyFile, mkdir, readFile } from "node:fs/promises"
-import { resolve } from "node:path"
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises"
+import { dirname, resolve } from "node:path"
 import { parse } from "yaml"
+import { nativeHomebrewCask } from "./native-homebrew-cask.ts"
 
 const suffixes = ["", "-mac", "-linux", "-linux-arm64"] as const
 const versionPattern =
@@ -55,19 +56,38 @@ export async function promoteUpdateManifests(directory: string, tag: string): Pr
       : channel === "beta"
         ? ["alpha", "beta"]
         : [channel]
-  await mkdir(resolve(directory, "current"), { recursive: true })
-  for (const suffix of suffixes) {
-    const source = resolve(directory, "versions", tag, `${channel}${suffix}.yml`)
-    if (manifestVersion(await readFile(source, "utf8")) !== version)
+  const manifests = [
+    ...suffixes.map((suffix) => ({
+      name: (target: Channel) => `${target}${suffix}.yml`,
+      optional: false
+    })),
+    { name: (target: Channel) => `native/${target}.json`, optional: true }
+  ]
+  for (const manifest of manifests) {
+    const source = resolve(directory, "versions", tag, manifest.name(channel))
+    const contents = await readFile(source, "utf8").catch((error: unknown) => {
+      if (manifest.optional && error instanceof Error && "code" in error && error.code === "ENOENT")
+        return null
+      throw error
+    })
+    if (contents === null) continue
+    if (manifestVersion(contents) !== version)
       throw new Error(`Staged manifest has the wrong version: ${source}`)
     for (const targetChannel of channels) {
-      const destination = resolve(directory, "current", `${targetChannel}${suffix}.yml`)
+      const destination = resolve(directory, "current", manifest.name(targetChannel))
       const existing = await readFile(destination, "utf8").catch((error: unknown) => {
         if (error instanceof Error && "code" in error && error.code === "ENOENT") return null
         throw error
       })
       if (existing !== null && compareReleaseVersions(version, manifestVersion(existing)) <= 0)
         continue
+      if (manifest.name(targetChannel) === "native/latest.json") {
+        const cask = resolve(directory, "current/native/Casks/heron-native.rb")
+        const contentsRuby = nativeHomebrewCask(version, contents)
+        await mkdir(dirname(cask), { recursive: true })
+        await writeFile(cask, contentsRuby)
+      }
+      await mkdir(dirname(destination), { recursive: true })
       await copyFile(source, destination)
     }
   }

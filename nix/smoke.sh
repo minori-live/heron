@@ -4,21 +4,35 @@ set -euo pipefail
 package="$(realpath "${1:?usage: smoke.sh <package> <plugin-platform>}")"
 platform="${2:?usage: smoke.sh <package> <plugin-platform>}"
 
-if [[ -d "$package/Applications/Heron.app" ]]; then
+if [[ -d "$package/Applications/Heron Native.app" ]]; then
+  contents="$package/Applications/Heron Native.app/Contents"
+  resources="$contents/Resources"
+  probes="$contents/MacOS"
+  test -x "$package/bin/heron-native-desktop"
+  test -x "$probes/heron-native-desktop"
+elif [[ -d "$package/share/heron-native" ]]; then
+  resources="$package/share/heron-native"
+  probes="$package/bin"
+  test -x "$probes/heron-native-desktop"
+  test -f "$package/share/applications/heron-native.desktop"
+elif [[ -d "$package/Applications/Heron.app" ]]; then
   resources="$package/Applications/Heron.app/Contents/Resources"
+  probes="$resources"
   test -x "$package/bin/heron"
   test -x "$package/Applications/Heron.app/Contents/MacOS/heron"
+  test -f "$resources/app.asar"
 else
   resources="$package/lib/heron/resources"
+  probes="$resources"
   test -x "$package/bin/heron"
   test -f "$package/share/applications/heron.desktop"
+  test -f "$resources/app.asar"
 fi
 
 manifest="$resources/plugins/bundle-manifest.json"
-probe="$resources/heron-vst3-probe"
-test -f "$resources/app.asar"
+probe="$probes/heron-vst3-probe"
 test -x "$probe"
-test -x "$resources/heron-clap-probe"
+test -x "$probes/heron-clap-probe"
 jq -e --arg platform "$platform" '
   .schemaVersion == 1 and .platform == $platform and (.plugins | length >= 4)
 ' "$manifest"

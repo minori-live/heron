@@ -18,6 +18,18 @@ fn one_file_carries_audio_and_snapshot_and_edits_reuse_audio() {
         Err(ContainerError::Busy)
     ));
     let size = fs::metadata(&path).unwrap().len();
+    struct FailingSource;
+    impl Read for FailingSource {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("source disconnected"))
+        }
+    }
+    assert!(
+        project
+            .append_media((&b"partial append"[..]).chain(FailingSource))
+            .is_err()
+    );
+    assert_eq!(fs::metadata(&path).unwrap().len(), size);
     assert!(matches!(
         project.publish(0, &b"stale"[..]),
         Err(ContainerError::StaleGeneration)
@@ -68,4 +80,36 @@ fn torn_root_or_snapshot_and_unpublished_tail_retain_previous_save() {
         file.write_all(&original).unwrap();
         file.sync_all().unwrap();
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "set HERON_TEST_CAPACITY_DIR to a fresh tmpfs mounted with size=1M"]
+fn disk_full_preserves_saved_audio_and_allows_retry() {
+    let scratch = std::env::var_os("HERON_TEST_CAPACITY_DIR").unwrap();
+    let dir = tempfile::tempdir_in(scratch).unwrap();
+    let path = dir.path().join("full.hrs");
+    let mut project = ProjectWriter::create_new(&path).unwrap();
+    let audio = project.append_media(&b"saved audio"[..]).unwrap();
+    project.publish(0, &b"first"[..]).unwrap();
+    let size = fs::metadata(&path).unwrap().len();
+    for publish in [false, true] {
+        let bytes = std::io::repeat(0x12).take(2 * 1024 * 1024);
+        let error = if publish {
+            project.publish(1, bytes).unwrap_err()
+        } else {
+            project.append_media(bytes).unwrap_err()
+        };
+        assert!(
+            matches!(error, ContainerError::Io(ref e) if e.kind() == std::io::ErrorKind::StorageFull)
+        );
+        assert_eq!(fs::metadata(&path).unwrap().len(), size);
+        let mut saved = SavedProject::open(&path).unwrap();
+        assert_eq!(saved.generation(), 1);
+        let mut bytes = Vec::new();
+        saved.copy_asset(audio, &mut bytes).unwrap();
+        assert_eq!(bytes, b"saved audio");
+    }
+    project.publish(1, &b"second"[..]).unwrap();
+    assert_eq!(SavedProject::open(&path).unwrap().generation(), 2);
 }

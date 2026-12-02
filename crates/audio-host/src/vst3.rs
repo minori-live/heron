@@ -617,7 +617,9 @@ impl Vst3Runtime {
     ) -> Result<(), Box<heron_dsp_runtime::protocol::RpcError>> {
         for (instance_id, instance) in &mut self.instances {
             let Instance { ara, plugin, .. } = instance;
-            if let Some(ara) = ara {
+            if let Some(ara) = ara
+                && !ara.offline
+            {
                 plugin
                     .with_processing_paused(|| ara.sync_live_graph(graph))
                     .map_err(|error| {
@@ -628,6 +630,48 @@ impl Vst3Runtime {
                             error,
                         )
                     })?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Only the private processors supplied by this offline request receive its
+    /// media regions. An active playback document cannot be lent to a renderer.
+    pub(super) fn sync_offline_ara_graph(
+        &mut self,
+        graph: &LiveMixerGraph,
+        playing: Option<&LiveMixerGraph>,
+    ) -> Result<(), Box<heron_dsp_runtime::protocol::RpcError>> {
+        for slot in &graph.plugins {
+            let Some(Instance {
+                ara: Some(ara),
+                plugin,
+                ..
+            }) = self.instances.get_mut(&slot.instance_id)
+            else {
+                continue;
+            };
+            if playing.is_some_and(|g| g.plugins.iter().any(|p| p.instance_id == slot.instance_id))
+            {
+                return Err(Box::new(failures::diagnostic_rpc_error(
+                    Some(&slot.instance_id),
+                    PluginFailureStage::Ara,
+                    "prepare offline ARA graph",
+                    "offline render requires a private ARA plug-in instance",
+                )));
+            }
+            if !ara.offline {
+                plugin
+                    .with_processing_paused(|| ara.sync_live_graph(Some(graph)))
+                    .map_err(|error| {
+                        Box::new(failures::uncertain_diagnostic_rpc_error(
+                            &slot.instance_id,
+                            PluginFailureStage::Ara,
+                            "prepare offline ARA graph",
+                            error,
+                        ))
+                    })?;
+                ara.offline = true;
             }
         }
         Ok(())
@@ -679,9 +723,13 @@ impl Vst3Runtime {
         self.instances
             .values_mut()
             .filter_map(|instance| {
-                instance.ara.as_mut().map(|document| {
-                    document.poll_host_callbacks(include_model_events, callback_sequence)
-                })
+                instance
+                    .ara
+                    .as_mut()
+                    .filter(|a| !a.offline)
+                    .map(|document| {
+                        document.poll_host_callbacks(include_model_events, callback_sequence)
+                    })
             })
             .collect()
     }
@@ -808,7 +856,8 @@ impl Vst3Runtime {
                         Ok((document, factory))
                     },
                 ) {
-                    Ok((plugin, (ara, factory))) => {
+                    Ok((mut plugin, (ara, factory))) => {
+                        plugin.use_ara_document_archive();
                         self.ara_factories.entry(factory_key).or_insert(factory);
                         (plugin, Some(ara))
                     }

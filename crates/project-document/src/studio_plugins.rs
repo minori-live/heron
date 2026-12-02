@@ -5,16 +5,16 @@ use crate::{
     catalog::{self, Operation, blob, query, text},
 };
 use heron_dsp_runtime::protocol::{
-    BinaryPayload, PluginLocator, PluginStateChunk, PluginStateEnvelope,
+    BinaryPayload, PluginFormat, PluginLocator, PluginStateChunk, PluginStateEnvelope,
 };
 use heron_project_storage::{StorageTransaction as Tx, Value};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
 const BLOCK: usize = 1024 * 1024;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginSlot {
     pub id: String,
     pub channel: String,
@@ -23,14 +23,26 @@ pub struct PluginSlot {
     pub instrument: bool,
     pub locator: PluginLocator,
     pub builtin: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ara_factory_class_id: Option<String>,
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+
+// The first three fields are the original MessagePack PluginLocator tuple.
+// An optional fourth field preserves class-specific ARA metadata in the slot.
+#[derive(Serialize, Deserialize)]
+struct StoredLocator(
+    PluginFormat,
+    String,
+    String,
+    #[serde(default, skip_serializing_if = "Option::is_none")] Option<String>,
+);
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StudioPlugin {
     pub slot: PluginSlot,
     pub enabled: bool,
     pub state_id: i64,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Deserialize)]
 pub enum PluginEdit {
     Add(PluginSlot),
     Remove(String),
@@ -128,11 +140,49 @@ pub(crate) fn collect_retired(
 impl StudioDocument {
     pub fn plugins(&self) -> Result<Vec<StudioPlugin>> {
         let tx = self.working.db().read_transaction()?;
-        query(tx.connection(),"SELECT p.id,p.channel,p.name,p.slot,p.instrument,p.locator,p.builtin,p.state_id,p.enabled FROM studio_plugin p JOIN mixer_channel c ON c.id=p.channel WHERE p.visible=1 AND c.visible=1 ORDER BY c.sort_order,p.instrument DESC,p.slot",[])?.into_iter().map(|r|{
-            let [id,ch,name,slot,inst,loc,builtin,state,enabled]=r.as_slice() else{return Err(DocumentError::InvalidDocument)};
-            let locator=rmp_serde::from_slice(loc.to_blob().ok_or(DocumentError::InvalidDocument)?).map_err(|_|DocumentError::InvalidDocument)?;
-            Ok(StudioPlugin{slot:PluginSlot{id:string(id)?,channel:string(ch)?,name:string(name)?,slot:u32_value(slot)?,instrument:flag(inst)?,locator,builtin:builtin.to_text().map(str::to_owned)},enabled:flag(enabled)?,state_id:state.as_int().ok_or(DocumentError::InvalidDocument)?})
-        }).collect()
+        let rows = query(tx.connection(),
+            "SELECT p.id,p.channel,p.name,p.slot,p.instrument,p.locator,p.builtin,p.state_id,p.enabled
+             FROM studio_plugin p JOIN mixer_channel c ON c.id=p.channel
+             WHERE p.visible=1 AND c.visible=1 ORDER BY c.sort_order,p.instrument DESC,p.slot", [])?;
+        rows.into_iter()
+            .map(|row| {
+                let [
+                    id,
+                    channel,
+                    name,
+                    slot,
+                    instrument,
+                    loc,
+                    builtin,
+                    state,
+                    enabled,
+                ] = row.as_slice()
+                else {
+                    return Err(DocumentError::InvalidDocument);
+                };
+                let bytes = loc.to_blob().ok_or(DocumentError::InvalidDocument)?;
+                let StoredLocator(format, artifact_path, native_id, ara_factory_class_id) =
+                    rmp_serde::from_slice(bytes).map_err(|_| DocumentError::InvalidDocument)?;
+                Ok(StudioPlugin {
+                    slot: PluginSlot {
+                        id: string(id)?,
+                        channel: string(channel)?,
+                        name: string(name)?,
+                        slot: u32_value(slot)?,
+                        instrument: flag(instrument)?,
+                        locator: PluginLocator {
+                            format,
+                            artifact_path,
+                            native_id,
+                        },
+                        builtin: builtin.to_text().map(str::to_owned),
+                        ara_factory_class_id,
+                    },
+                    enabled: flag(enabled)?,
+                    state_id: state.as_int().ok_or(DocumentError::InvalidDocument)?,
+                })
+            })
+            .collect()
     }
 
     pub fn plugin_state(&self, id: &str, expected: i64) -> Result<PluginStateEnvelope> {
@@ -230,6 +280,11 @@ impl PluginEdit {
                 || slot.name.trim().is_empty()
                 || slot.locator.artifact_path.trim().is_empty()
                 || slot.locator.native_id.trim().is_empty()
+                || slot.ara_factory_class_id.as_ref().is_some_and(|id| {
+                    slot.locator.format != PluginFormat::Vst3
+                        || id.len() != 32
+                        || !id.bytes().all(|b| b.is_ascii_hexdigit())
+                })
                 || slot.instrument && slot.slot != 0
             {
                 return Err(DocumentError::InvalidCommand);
@@ -244,8 +299,14 @@ impl PluginEdit {
                 .and_then(|r| r[0].to_text())
                 .ok_or(DocumentError::InvalidCommand)?;
             if slot.instrument&&kind!="instrument"||!query(c,"SELECT id FROM studio_plugin WHERE channel=?1 AND slot=?2 AND instrument=?3 AND visible=1",[text(&slot.channel),num(i64::from(slot.slot)),num(i64::from(slot.instrument))])?.is_empty(){return Err(DocumentError::InvalidCommand)}
-            let loc =
-                rmp_serde::to_vec(&slot.locator).map_err(|_| DocumentError::InvalidCommand)?;
+            let locator = &slot.locator;
+            let loc = rmp_serde::to_vec(&StoredLocator(
+                locator.format,
+                locator.artifact_path.clone(),
+                locator.native_id.clone(),
+                slot.ara_factory_class_id.clone(),
+            ))
+            .map_err(|_| DocumentError::InvalidCommand)?;
             query(
                 c,
                 "INSERT INTO studio_plugin(id,channel,name,slot,instrument,locator,builtin) VALUES(?1,?2,?3,?4,?5,?6,?7)",

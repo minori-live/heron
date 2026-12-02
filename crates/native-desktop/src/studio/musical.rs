@@ -13,11 +13,11 @@ fn select_file(session: Rc<Session>, preview: Signal<Option<(PathBuf, MidiFilePr
         return;
     }
     session.busy.set(true);
-    spawn(async move {
+    session.tasks.spawn(async move {
         let result = async {
             let Some(file) = pick_paths(
                 OpenDialog::files()
-                    .title("Import Standard MIDI File")
+                    .title(crate::i18n::message("Import Standard MIDI File"))
                     .filter(FileFilter::new("MIDI", ["mid", "midi"])),
             )
             .await?
@@ -63,7 +63,7 @@ pub fn panel(session: Rc<Session>, state: &Snapshot) -> impl IntoElement {
                 .flex_row()
                 .gap_2()
                 .items_center()
-                .child(text("Musical time").text_lg())
+                .child(crate::i18n::caption("Musical time").text_lg())
                 .child(text(move || format!("{:.1} BPM", bpm.get())))
                 .child(
                     slider()
@@ -130,10 +130,12 @@ pub fn panel(session: Rc<Session>, state: &Snapshot) -> impl IntoElement {
                                 let file = file.clone();
                                 let map = map.clone();
                                 action(
-                                    format!(
-                                        "Import track {} · {}",
-                                        track.source_track + 1,
-                                        track.name
+                                    crate::i18n::formatted(
+                                        "Import track {index} · {name}",
+                                        &[
+                                            ("index", (track.source_track + 1).to_string()),
+                                            ("name", track.name.clone()),
+                                        ],
                                     ),
                                     move || {
                                         let id = session.selected.get_untracked();
@@ -187,11 +189,18 @@ pub fn panel(session: Rc<Session>, state: &Snapshot) -> impl IntoElement {
                 .midi_clips
                 .iter()
                 .map(|clip| {
-                    text(format!(
-                        "MIDI · {} · {}–{} ticks",
-                        clip.channel_id,
-                        clip.start_tick,
-                        clip.start_tick.saturating_add(clip.length_ticks)
+                    text(crate::i18n::formatted(
+                        "MIDI · {channel} · {start}–{end} ticks",
+                        &[
+                            ("channel", clip.channel_id.clone()),
+                            ("start", clip.start_tick.to_string()),
+                            (
+                                "end",
+                                clip.start_tick
+                                    .saturating_add(clip.length_ticks)
+                                    .to_string(),
+                            ),
+                        ],
                     ))
                 })
                 .collect::<Vec<_>>(),

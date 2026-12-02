@@ -144,11 +144,16 @@ export function registerAudioHandlers(context: IpcHandlerContext): void {
       const transition =
         lifecycle.snapshot().audio.status === "running" ? "reconfiguring" : "starting"
       lifecycle.beginAudio(transition)
-      const runtime = normalizeAudioRuntime(
-        await audioHostService.startAudioEngine(validateAudioPreferences(value))
-      )
+      const preferences = validateAudioPreferences(value)
+      const runtime = normalizeAudioRuntime(await audioHostService.startAudioEngine(preferences))
       const resources = await state.commitAudioEngine(runtime)
       lifecycle.completeAudio(runtime)
+      await context.settings
+        .rememberAudioForNative({
+          ...preferences,
+          bufferSize: runtime.outputBufferSize ?? preferences.bufferSize
+        })
+        .catch((error: unknown) => console.warn("Could not stage native audio preferences", error))
       const warnings = []
       if (projects.current) {
         try {
@@ -252,7 +257,14 @@ export function registerAudioHandlers(context: IpcHandlerContext): void {
     const guarded = beginGuardedMutation(context, meta, recovery!)
     if (guarded) return guarded
     try {
-      const session = await context.audioDeviceRecovery.select(validateAudioPreferences(value))
+      const preferences = validateAudioPreferences(value)
+      const session = await context.audioDeviceRecovery.select(preferences)
+      await context.settings
+        .rememberAudioForNative({
+          ...preferences,
+          bufferSize: session.runtime.outputBufferSize ?? preferences.bufferSize
+        })
+        .catch((error: unknown) => console.warn("Could not stage native audio preferences", error))
       const result = rpcSuccess(meta, session)
       finishGuardedMutation(context, meta, "committed", result)
       return result

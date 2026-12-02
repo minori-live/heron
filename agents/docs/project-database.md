@@ -2,6 +2,23 @@
 
 ## Native implementation branch
 
+A Studio audio region stores its start in 48 kHz project frames. Its trim
+offset, length and fades use the asset's original sample rate. The native host
+converts both ends to the active device rate before graph publication. Mixer
+output routing and Sends share a cycle check. Send destination, tap, gain,
+bypass and removal participate in document history. The Studio timeline and
+Mixer commit those edits through the same document worker as Save and Bounce.
+
+Studio stores the hardware input and monitor switch for each audio track. Capture
+arms the selected track on its dedicated engine graph. The capture graph sends
+the selected mono channel or stereo pair to the recorder before monitoring.
+
+Track freeze renders either the source or the pre-fader signal using separate
+offline plug-in instances. One document transaction publishes the render extent,
+its channel reference and undo record. Reopening or bouncing uses the render
+while its source fingerprint matches. Editing a baked source restores live
+playback. Unfreeze and undo retain the original regions and plug-in state.
+
 The Rust document service runs an embedded Turso 0.8.4 working database in MVCC mode. Ordinary edits use separate connections and `BEGIN CONCURRENT`. Schema creation uses an exclusive writer transaction. The host registers SQL large-object functions on the actual transaction connection. Their nested statements share its effects and rollback. Maintenance enumerates OIDs in the local `pg_largeobject_metadata` table. The native implementation exposes a host-authorized export destination and supports range reads, sparse offsets, and copy-on-write over an extent. The [migration plan](native-desktop-storage-refactor-plan.md) describes the target compatibility scope.
 
 Studio publishes alternate checksummed roots in a single `.hrs` or `.heron` file. Media bytes are synchronized before the working document references them. Save appends a sealed metadata snapshot and synchronizes it before the new root. The working copy records its saved snapshot digest for recovery. A reader pins its selected generation. Live uses an independent `.hrl` schema and publishes its sealed snapshot by file replacement. The development host and Electron addon share the Rust document service. The Electron workers described below own the shipping desktop format until cutover.

@@ -54,7 +54,7 @@ pub fn view(session: Rc<Session>) -> impl IntoElement {
                 .flex_row()
                 .gap_2()
                 .items_center()
-                .child(text("Piano roll").text_lg())
+                .child(crate::i18n::caption("Piano roll").text_lg())
                 .child(has_instrument.then(|| {
                     action("New MIDI region", move || {
                         let clock = add.audio.host.telemetry();
@@ -270,10 +270,17 @@ fn region_panel(
                 .child(action("Earlier", move || {
                     s.page.set(page.saturating_sub(1))
                 }))
-                .child(text(format!(
-                    "Ticks {}–{}",
-                    first,
-                    (first + page_size).min(clip.source_offset_ticks + clip.length_ticks)
+                .child(text(crate::i18n::formatted(
+                    "Ticks {start}–{end}",
+                    &[
+                        ("start", first.to_string()),
+                        (
+                            "end",
+                            (first + page_size)
+                                .min(clip.source_offset_ticks + clip.length_ticks)
+                                .to_string(),
+                        ),
+                    ],
                 )))
                 .child(action("Later", move || {
                     s.page.set((page + 1).min(page_limit))
@@ -282,16 +289,22 @@ fn region_panel(
                     s.base.set(base.saturating_sub(12))
                 }))
                 .child(action("Octave +", move || s.base.set((base + 12).min(116))))
-                .child(action(format!("Grid 1/{}", 3840 / step), move || {
-                    s.step.set(match step {
-                        60 => 960,
-                        120 => 60,
-                        240 => 120,
-                        480 => 240,
-                        _ => 480,
-                    });
-                    s.page.set(0);
-                })),
+                .child(action(
+                    crate::i18n::formatted(
+                        "Grid 1/{division}",
+                        &[("division", (3840 / step).to_string())],
+                    ),
+                    move || {
+                        s.step.set(match step {
+                            60 => 960,
+                            120 => 60,
+                            240 => 120,
+                            480 => 240,
+                            _ => 480,
+                        });
+                        s.page.set(0);
+                    },
+                )),
         )
         .child(container().child(rows))
         .child(placement_controls(session, state, clip, step));
@@ -327,7 +340,7 @@ fn placement_controls(
         .flex_row()
         .gap_2()
         .items_center()
-        .child(text("Region"));
+        .child(crate::i18n::caption("Region"));
     for (label, action_kind) in [
         ("Move ←", RegionAction::Earlier),
         ("Move →", RegionAction::Later),
@@ -379,12 +392,15 @@ fn placement_controls(
         new_placement.channel_id = channel.id.clone();
         let edit = session.clone();
         let id = clip.id.clone();
-        row = row.child(action(format!("Move to {}", channel.name), move || {
-            edit.edit(Edit::MidiPlacement {
-                clip: id.clone(),
-                placement: new_placement.clone(),
-            });
-        }));
+        row = row.child(action(
+            crate::i18n::formatted("Move to {track}", &[("track", channel.name.clone())]),
+            move || {
+                edit.edit(Edit::MidiPlacement {
+                    clip: id.clone(),
+                    placement: new_placement.clone(),
+                });
+            },
+        ));
     }
     row
 }
@@ -409,12 +425,14 @@ fn note_controls(
     id: &str,
     step: u64,
 ) -> impl IntoElement {
-    let mut row = container().gap_2().child(text(format!(
-        "{} · tick {} · {} ticks · velocity {}",
-        pitch_name(note.key),
-        note.start_tick,
-        note.duration_ticks,
-        note.velocity
+    let mut row = container().gap_2().child(text(crate::i18n::formatted(
+        "{pitch} · tick {start} · {length} ticks · velocity {velocity}",
+        &[
+            ("pitch", pitch_name(note.key)),
+            ("start", note.start_tick.to_string()),
+            ("length", note.duration_ticks.to_string()),
+            ("velocity", note.velocity.to_string()),
+        ],
     )));
     let mut tools = container().flex_row().gap_2();
     for (label, action_kind) in [

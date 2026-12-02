@@ -550,6 +550,7 @@ fn run_actor(
                 match MidiRecordingSession::start(config, clock) {
                     Ok(session) => {
                         state.recording = Some(session);
+                        enumerate_and_reconcile(&mut state, &mut enumerate_ports);
                         let _ = reply.send(Ok(()));
                     }
                     Err(error) => {
@@ -558,10 +559,12 @@ fn run_actor(
                 }
             }
             Ok(Command::StopRecording { reply }) => {
+                drain_connections(&mut state);
                 let Some(session) = state.recording.take() else {
                     let _ = reply.send(Err("No MIDI recording is active".to_owned()));
                     continue;
                 };
+                enumerate_and_reconcile(&mut state, &mut enumerate_ports);
                 match session.stop() {
                     Ok(takes) => {
                         let _ = reply.send(Ok(MidiRecordingResult { takes }));
@@ -643,6 +646,14 @@ fn enumerate_and_reconcile(
     state.ports = ports;
     let available: BTreeSet<_> = state.ports.iter().map(|port| port.id.clone()).collect();
     let mut wanted = state.route_port_ids.clone();
+    if let Some(session) = &state.recording {
+        wanted.extend(
+            available
+                .iter()
+                .filter(|port| session.wants_input(port))
+                .cloned(),
+        );
+    }
     if state.all_inputs {
         wanted.extend(available.iter().cloned());
     }

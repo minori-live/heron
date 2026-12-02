@@ -1,4 +1,4 @@
-import { mkdir, open, readFile, rename } from "node:fs/promises"
+import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { randomUUID } from "node:crypto"
 import {
@@ -15,6 +15,7 @@ import type {
   ApplicationSettings,
   ApplicationSettingsPatch,
   AudioHostRuntimePreferences,
+  AudioPreferences,
   MeterPeakHold,
   MidiCenterCStandard,
   MidiControlPreferences,
@@ -498,6 +499,20 @@ export class ApplicationSettingsStore {
     const current = await this.get()
     current.audioHostRuntime = validateAudioHostRuntimePreferences(preferences)
     return this.write(current)
+  }
+
+  // The historical renderer stores this selection in Chromium localStorage.
+  // Stage the successfully opened configuration for the side-by-side native app.
+  async rememberAudioForNative(preferences: AudioPreferences): Promise<void> {
+    await mkdir(this.userData, { recursive: true })
+    const path = join(this.userData, "native-audio-preferences.json")
+    const temporary = `${path}.${randomUUID()}.tmp`
+    try {
+      await writeFile(temporary, JSON.stringify(preferences), { flag: "wx", flush: true })
+      await rename(temporary, path)
+    } finally {
+      await rm(temporary, { force: true })
+    }
   }
 
   async configureMidiInput(preferences: MidiSyncPreferences): Promise<ApplicationSettings> {

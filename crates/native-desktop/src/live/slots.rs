@@ -1,6 +1,7 @@
 use super::{Session, worker::State};
 use crate::{
     app::action,
+    i18n::message,
     plugin_instance::{self, Choice},
 };
 use heron_dsp_runtime::protocol::{ControlCommand, ControlResult};
@@ -20,7 +21,8 @@ pub(super) fn rack(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
         .map(|(name, kind)| {
             let s = s.clone();
             let number = state.rig.channels.iter().filter(|c| c.kind == kind).count() + 1;
-            action(format!("Add {name}"), move || {
+            let name = message(name);
+            action(message("Add {kind}").replace("{kind}", &name), move || {
                 s.edit(vec![LiveEdit::Rig(RigEdit::AddChannel(LiveChannel {
                     id: s.operation(),
                     kind: kind.clone(),
@@ -45,7 +47,7 @@ pub(super) fn rack(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
                 .filter(|p| p.channel == c.id && !p.instrument)
                 .map(|p| p.slot)
                 .max()
-                .map_or(0, |n| n + 1);
+                .map_or(0, |n| n.saturating_add(1));
             let options = signal(None::<Vec<Choice>>);
             let mut row = view()
                 .flex_row()
@@ -84,14 +86,17 @@ pub(super) fn rack(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
                 let bus = dst.id.clone();
                 let source = c.id.clone();
                 let s = s.clone();
-                row = row.child(action(format!("Send to {}", dst.name), move || {
-                    s.edit(vec![LiveEdit::Rig(RigEdit::AddSend(LiveSend {
-                        id: s.operation(),
-                        source: source.clone(),
-                        destination: bus.clone(),
-                        tap: SendTap::Post,
-                    }))])
-                }));
+                row = row.child(action(
+                    message("Send to {channel}").replace("{channel}", &dst.name),
+                    move || {
+                        s.edit(vec![LiveEdit::Rig(RigEdit::AddSend(LiveSend {
+                            id: s.operation(),
+                            source: source.clone(),
+                            destination: bus.clone(),
+                            tap: SendTap::Post,
+                        }))])
+                    },
+                ));
             }
             let s = s.clone();
             let is_instrument = c.kind == ChannelKind::Instrument;
@@ -145,7 +150,8 @@ pub(super) fn rack(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
             let id = plugin.id.clone();
             rows.push(
                 action(
-                    format!("Read {} state for capture", plugin.locator.native_id),
+                    message("Read {plugin} state for capture")
+                        .replace("{plugin}", &plugin.locator.native_id),
                     move || {
                         let id = id.clone();
                         s.run(move |s| async move {

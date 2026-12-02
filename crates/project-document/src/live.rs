@@ -114,6 +114,12 @@ impl LiveDocument {
         self.file.save(&mut self.working)
     }
 
+    /// Publish persisted edits to a fresh path. The original document and
+    /// any volatile performance overlay keep their current state.
+    pub fn save_copy(&mut self, path: &Path) -> Result<()> {
+        file::LiveFile::save_copy(&mut self.working, path)
+    }
+
     pub fn discard(self) -> Result<()> {
         self.working.discard()
     }

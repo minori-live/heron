@@ -1,0 +1,124 @@
+name: Native desktop packages
+
+on:
+  workflow_call:
+    inputs:
+      release_updates:
+        type: boolean
+        default: false
+      sign_macos:
+        type: boolean
+        default: false
+    secrets:
+      MAC_CSC_LINK: { required: false }
+      MAC_CSC_KEY_PASSWORD: { required: false }
+      APPLE_API_KEY_P8: { required: false }
+      APPLE_API_KEY_ID: { required: false }
+      APPLE_API_ISSUER: { required: false }
+      SENTRY_AUTH_TOKEN: { required: false }
+  workflow_dispatch:
+    inputs:
+      sign_macos:
+        description: Sign and notarize the universal macOS disk image
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      HERON_NATIVE_RELEASE_BUILD: ${{ inputs.release_updates && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && 'true' || 'false' }}
+      HERON_RELEASE_BUILD: ${{ inputs.release_updates && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && 'true' || 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {
+              name: Windows x64,
+              id: windows-x64,
+              runner: windows-latest,
+              task: "package:native-desktop",
+              files: "release/native/*.exe"
+            }
+          - {
+              name: Linux x64,
+              id: linux-x64,
+              runner: ubuntu-24.04,
+              task: "package:native-desktop:appimage",
+              files: "release/native/*.AppImage"
+            }
+          - {
+              name: Linux ARM64,
+              id: linux-arm64,
+              runner: ubuntu-24.04-arm,
+              task: "package:native-desktop:appimage",
+              files: "release/native/*.AppImage"
+            }
+          - {
+              name: macOS universal,
+              id: macos-universal,
+              runner: macos-latest,
+              task: "package:native-desktop:universal",
+              files: "release/native/*.dmg"
+            }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+        with:
+          github-token: ${{ github.token }}
+      - name: Set up NSIS
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $directory = Join-Path ${env:ProgramFiles(x86)} NSIS
+          if (!(Test-Path (Join-Path $directory makensis.exe))) { choco install nsis --yes --no-progress }
+          $directory >> $env:GITHUB_PATH
+      - name: Enable universal builds
+        if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - name: Keep installer debug information
+        if: inputs.release_updates
+        shell: bash
+        run: |
+          echo 'CARGO_PROFILE_RELEASE_DEBUG=2' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_RELEASE_STRIP=none' >> "$GITHUB_ENV"
+          if [[ "$RUNNER_OS" == macOS ]]; then echo 'CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed' >> "$GITHUB_ENV"; fi
+      - name: Test document publication and recovery
+        run: cargo test --locked -p heron-project-container -p heron-project-storage -p heron-project-document
+      - name: Package
+        if: runner.os != 'macOS' || !inputs.sign_macos
+        run: mise run ${{ matrix.task }}
+      - name: Sign and notarize
+        if: runner.os == 'macOS' && inputs.sign_macos
+        env:
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: mise run package:native-desktop:universal-signed
+      - name: Validate and stage native symbols and upload when configured
+        if: inputs.release_updates
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+        run: mise run native:upload-symbols
+      - uses: actions/upload-artifact@v4
+        if: inputs.release_updates
+        with:
+          name: heron-native-symbols-${{ matrix.id }}
+          path: release/native-symbols
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: heron-native-installer-${{ matrix.id }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error

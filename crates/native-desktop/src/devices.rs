@@ -9,6 +9,7 @@ use crate::{app::action, audio::AudioSession};
 
 #[derive(Clone, Copy)]
 struct Selection {
+    tasks: crate::tasks::WindowTasks,
     backends: Signal<Vec<AudioBackend>>,
     devices: Signal<Option<AudioDeviceList>>,
     backend: Signal<String>,
@@ -25,7 +26,7 @@ impl Selection {
         self.devices.set(None);
         self.input.set(String::new());
         self.output.set(String::new());
-        spawn(async move {
+        self.tasks.spawn(async move {
             let reply = session
                 .request(ControlCommand::ListAudioDevices {
                     backend: backend.clone(),
@@ -62,7 +63,7 @@ impl Selection {
                     self.devices.set(Some(devices));
                 }
                 Err(error) => status.set(error),
-                _ => status.set("Could not read the device list".into()),
+                _ => status.set(crate::i18n::message("Could not read the device list")),
             }
         });
     }
@@ -90,7 +91,9 @@ fn read_preference(path: PathBuf) -> Result<Option<AudioEngineConfig>, String> {
         Ok(file) => serde_json::from_reader(file)
             .map(Some)
             .map_err(|e| e.to_string()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            Ok(crate::preferences::get().audio.clone())
+        }
         Err(error) => Err(error.to_string()),
     }
 }
@@ -106,8 +109,13 @@ fn write_preference(path: PathBuf, config: AudioEngineConfig) -> Result<(), Stri
     Ok(())
 }
 
-pub fn panel(session: Arc<AudioSession>, status: Signal<String>) -> impl IntoElement {
+pub fn panel(
+    session: Arc<AudioSession>,
+    studio: std::rc::Rc<crate::studio::Session>,
+    status: Signal<String>,
+) -> impl IntoElement {
     let selection = Selection {
+        tasks: crate::tasks::WindowTasks::here(),
         backends: signal(Vec::new()),
         devices: signal(None),
         backend: signal(String::new()),
@@ -118,7 +126,7 @@ pub fn panel(session: Arc<AudioSession>, status: Signal<String>) -> impl IntoEle
         changing: signal(false),
     };
     let init = Arc::clone(&session);
-    spawn(async move {
+    selection.tasks.spawn(async move {
         if let Some(path) = preference_file() {
             match blocking(move || read_preference(path)).await {
                 Ok(Ok(Some(config))) => {
@@ -144,14 +152,15 @@ pub fn panel(session: Arc<AudioSession>, status: Signal<String>) -> impl IntoEle
                 selection.backends.set(choices);
             }
             Err(error) => status.set(error),
-            _ => status.set("Could not read the audio backends".into()),
+            _ => status.set(crate::i18n::message("Could not read the audio backends")),
         }
     });
     let choose = Arc::clone(&session);
     let stop = Arc::clone(&session);
+    let inspect = Arc::clone(&session);
     view()
         .gap_2()
-        .child(text("Audio device").text_lg())
+        .child(crate::i18n::caption("Audio device").text_lg())
         .child(dynamic(move || {
             let selected = selection.backend.get();
             view().flex_row().gap_2().child(
@@ -177,7 +186,7 @@ pub fn panel(session: Arc<AudioSession>, status: Signal<String>) -> impl IntoEle
         .child(device_list(selection, false))
         .child(dynamic(move ||{
             let current=selection.buffer.get();
-            view().flex_row().items_center().gap_2().child(text("Buffer (frames)"))
+            view().flex_row().items_center().gap_2().child(crate::i18n::caption("Buffer (frames)"))
                 .child([64,128,256,512,1024].map(|size|{
                     action(if size==current {format!("✓ {size}")}else{size.to_string()},move ||selection.buffer.set(size))
                 }).into_iter().collect::<Vec<_>>())
@@ -197,12 +206,12 @@ pub fn panel(session: Arc<AudioSession>, status: Signal<String>) -> impl IntoEle
                         session_sample_rate: None,
                     };
                     if config.input_device_id.is_empty() || config.output_device_id.is_empty() {
-                        status.set("Choose an input and an output device".into());
+                        status.set(crate::i18n::message("Choose an input and an output device"));
                         return;
                     }
                     selection.changing.set(true);
                     let path=preference_file();
-                    spawn(async move {
+                    selection.tasks.spawn(async move {
                         let reply=session.request(ControlCommand::StartAudioEngine {config:config.clone()}).await;
                         let started=matches!(&reply, Ok(ControlResult::AudioRuntime{runtime}) if runtime.state=="running");
                         audio_status(reply,status);
@@ -223,12 +232,40 @@ pub fn panel(session: Arc<AudioSession>, status: Signal<String>) -> impl IntoEle
                     if selection.changing.get_untracked(){return;}
                     selection.changing.set(true);
                     let session = Arc::clone(&stop);
-                    spawn(async move {
+                    let studio=studio.clone();
+                    selection.tasks.spawn(async move {
+                        if let Err(e)=studio.finish_midi_capture().await {
+                            selection.changing.set(false);
+                            status.set(e);
+                            return;
+                        }
                         audio_status(
                             session.request(ControlCommand::StopAudioEngine).await,
                             status,
                         );
                         selection.changing.set(false);
+                    });
+                }))
+                .child(action("Audio status", move || {
+                    let session = Arc::clone(&inspect);
+                    selection.tasks.spawn(async move {
+                        let reply = session.request(ControlCommand::AudioEngineSnapshot).await;
+                        if let Ok(ControlResult::AudioRuntime { runtime }) = &reply
+                            && runtime.state == "running"
+                        {
+                            let callbacks = session.host.telemetry().callback_generation;
+                            status.set(crate::i18n::formatted(
+                                "{rate} Hz · {size} output frames · {callbacks} callbacks · {xruns} XRUNs",
+                                &[
+                                    ("rate", runtime.output_sample_rate.unwrap_or_default().to_string()),
+                                    ("size", runtime.output_buffer_size.unwrap_or_default().to_string()),
+                                    ("callbacks", callbacks.to_string()),
+                                    ("xruns", runtime.xruns.to_string()),
+                                ],
+                            ));
+                        } else {
+                            audio_status(reply, status);
+                        }
                     });
                 })),
         )
@@ -252,10 +289,10 @@ fn device_list(selection: Selection, input: bool) -> impl IntoElement {
             .flex_row()
             .gap_2()
             .items_center()
-            .child(text(label))
+            .child(crate::i18n::caption(label))
             .child(
                 (devices.is_empty() && selection.devices.get().is_some())
-                    .then(|| text("No devices available")),
+                    .then(|| crate::i18n::caption("No devices available")),
             )
             .child(
                 devices
@@ -285,12 +322,20 @@ fn device_list(selection: Selection, input: bool) -> impl IntoElement {
 
 fn audio_status(reply: Result<ControlResult, String>, status: Signal<String>) {
     let message = match reply {
-        Ok(ControlResult::AudioRuntime { runtime }) => format!(
-            "Audio {} · {} Hz",
-            runtime.state,
-            runtime.sample_rate.unwrap_or_default()
-        ),
-        Ok(ControlResult::Accepted) => "Audio stopped".into(),
+        Ok(ControlResult::AudioRuntime { runtime }) => {
+            let state = match runtime.state.as_str() {
+                "running" => crate::i18n::message("running"),
+                "stopped" => crate::i18n::message("stopped"),
+                _ => runtime.state,
+            };
+            crate::i18n::message("Audio {state} · {rate} Hz")
+                .replace("{state}", &state)
+                .replace(
+                    "{rate}",
+                    &runtime.sample_rate.unwrap_or_default().to_string(),
+                )
+        }
+        Ok(ControlResult::Accepted) => crate::i18n::message("Audio stopped"),
         Ok(_) => "Unexpected audio device response".into(),
         Err(error) => error,
     };

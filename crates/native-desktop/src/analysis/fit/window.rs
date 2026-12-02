@@ -19,19 +19,23 @@ pub fn launcher(curves: Vec<Arc<Curve>>) -> impl IntoElement {
     let opened = signal(false);
     view()
         .child(action("EQ Fit", move || opened.set(true)))
-        .child(
-            desktop::window()
-                .id("analysis-eq-fit")
-                .parent("plugin-analysis")
-                .title("Heron · EQ Fit")
-                .default_size(size(px(660.), px(620.)))
-                .open(opened)
-                .on_open_change(move |e| opened.set(e.open))
-                .content(move || body(curves.clone())),
-        )
+        .child(when(
+            move || opened.get(),
+            move || {
+                let curves = curves.clone();
+                desktop::window()
+                    .id("analysis-eq-fit")
+                    .parent("plugin-analysis")
+                    .title(crate::i18n::message("Heron · EQ Fit"))
+                    .default_size(size(px(660.), px(620.)))
+                    .on_open_change(move |e| opened.set(e.open))
+                    .content(move || body(curves.clone()))
+            },
+        ))
 }
 
 struct Job {
+    tasks: crate::tasks::WindowTasks,
     alive: Rc<AtomicBool>,
     cancel: RefCell<Option<Arc<AtomicBool>>>,
     busy: Signal<bool>,
@@ -53,10 +57,11 @@ impl Job {
         let flag = Arc::new(AtomicBool::new(false));
         self.cancel.replace(Some(Arc::clone(&flag)));
         self.busy.set(true);
-        self.status.set("Fitting measured response…".into());
+        self.status
+            .set(crate::i18n::message("Fitting measured response…"));
         self.result.set(None);
         let job = Rc::clone(self);
-        spawn(async move {
+        self.tasks.spawn(async move {
             let cancelled = Arc::clone(&flag);
             let fit = blocking(move || curve.fit(quota, &flag)).await;
             if !job.alive.load(Ordering::Acquire) {
@@ -65,7 +70,7 @@ impl Job {
             job.cancel.take();
             job.busy.set(false);
             if cancelled.load(Ordering::Acquire) {
-                job.status.set("Fit cancelled".into());
+                job.status.set(crate::i18n::message("Fit cancelled"));
                 return;
             }
             match fit {
@@ -84,6 +89,7 @@ fn body(curves: Vec<Arc<Curve>>) -> impl IntoElement {
     let selected = signal(curves.iter().position(|r| r.input == r.output).unwrap_or(0));
     let quota = signal(3_usize);
     let job = Rc::new(Job {
+        tasks: crate::tasks::WindowTasks::here(),
         alive: Rc::new(AtomicBool::new(true)),
         cancel: RefCell::default(),
         busy: signal(false),
@@ -126,7 +132,7 @@ fn body(curves: Vec<Arc<Curve>>) -> impl IntoElement {
             .gap_2()
             .bg(rgb(0x19222c))
             .text_color(rgb(0xebeff3))
-            .child(text("Measured input → output"))
+            .child(crate::i18n::caption("Measured input → output"))
             .child(sources)
             .child(
                 view()
@@ -139,7 +145,12 @@ fn body(curves: Vec<Arc<Curve>>) -> impl IntoElement {
                             adjust.result.set(None);
                         }
                     }))
-                    .child(text(move || format!("Up to {} bands", quota.get())))
+                    .child(text(move || {
+                        crate::i18n::formatted(
+                            "Up to {count} bands",
+                            &[("count", quota.get().to_string())],
+                        )
+                    }))
                     .child(action("+", move || {
                         if !more.busy.get_untracked() {
                             quota.set((quota.get_untracked() + 1).min(24));
@@ -167,14 +178,16 @@ fn body(curves: Vec<Arc<Curve>>) -> impl IntoElement {
                 let fit = result.get()?;
                 let mut details = view()
                     .gap_2()
-                    .child(text(format!(
-                        "{} bands · output {:+.2} dB · RMS error {:.3} dB · peak {:.3} dB",
-                        fit.bands.len(),
-                        fit.gain,
-                        fit.rms,
-                        fit.max
+                    .child(text(crate::i18n::formatted(
+                        "{bands} bands · output {gain} dB · RMS error {rms} dB · peak {peak} dB",
+                        &[
+                            ("bands", fit.bands.len().to_string()),
+                            ("gain", format!("{:+.2}", fit.gain)),
+                            ("rms", format!("{:.3}", fit.rms)),
+                            ("peak", format!("{:.3}", fit.max)),
+                        ],
                     )))
-                    .child(text(
+                    .child(crate::i18n::caption(
                         "Measured (teal) · fitted (gold) · residual (violet) · ±24 dB",
                     ))
                     .child(trace(
@@ -196,7 +209,7 @@ fn body(curves: Vec<Arc<Curve>>) -> impl IntoElement {
                     )));
                 }
                 for &warning in &fit.warnings {
-                    details = details.child(text(warning));
+                    details = details.child(crate::i18n::caption(warning));
                 }
                 let alive = Rc::clone(&lifetime);
                 Some(details.child(action("Export Heron EQ preset", move || {
@@ -206,7 +219,7 @@ fn body(curves: Vec<Arc<Curve>>) -> impl IntoElement {
                         let saved = async {
                             let Some(path) = pick_save_path(
                                 SaveDialog::new()
-                                    .title("Export Heron EQ preset")
+                                    .title(crate::i18n::message("Export Heron EQ preset"))
                                     .file_name("Measured EQ.json")
                                     .filter(FileFilter::new("Heron EQ preset", ["json"])),
                             )

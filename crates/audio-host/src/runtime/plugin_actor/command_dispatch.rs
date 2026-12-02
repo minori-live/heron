@@ -30,6 +30,28 @@ pub(in crate::runtime) async fn audio_plugin_actor(
     let mut graph_snapshot: Option<LiveMixerGraph> = None;
     let mut graph_transactions = GraphTransactionState::new(session_epoch);
     while let Some(message) = inbox.recv().await {
+        let offline_graph = match &message.command {
+            ActorCommand::Control(ControlCommand::StartBounceOutput { request }) => {
+                Some(&request.graph)
+            }
+            ActorCommand::Control(ControlCommand::StartTrackFreeze { request }) => {
+                Some(&request.graph)
+            }
+            _ => None,
+        };
+        if let Some(graph) = offline_graph.filter(|g| !g.plugins.is_empty())
+            && let error @ ControlResult::Error { .. } = dispatch_ui_actor_command(
+                &ui_sender,
+                &ui_proxy,
+                ActorCommand::SyncOfflineAraGraph {
+                    graph: graph.clone(),
+                },
+            )
+            .await
+        {
+            let _ = message.reply.send(error);
+            continue;
+        }
         let cut = matches!(
             &message.command,
             ActorCommand::Control(ControlCommand::ActivateGraphCut { .. })
@@ -46,12 +68,13 @@ pub(in crate::runtime) async fn audio_plugin_actor(
                     message: "VST3 actor does not accept internal graph lifecycle commands".into(),
                 }
             }
-            ActorCommand::SyncAraGraph { graph } => {
+            command @ (ActorCommand::SyncAraGraph { .. }
+            | ActorCommand::SyncOfflineAraGraph { .. }) => {
                 forward_to_ui(
                     &ui_sender,
                     &ui_proxy,
                     ActorRequest {
-                        command: ActorCommand::SyncAraGraph { graph },
+                        command,
                         reply: message.reply,
                     },
                 )

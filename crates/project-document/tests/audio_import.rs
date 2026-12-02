@@ -1,7 +1,10 @@
 use std::{fs, io::Write};
 
 use bwavfile::{CommonFormat, WaveReader};
-use heron_project_document::audio_import::prepare_audio;
+use heron_project_document::{
+    DocumentError, StudioDocument,
+    audio_import::{ImportControl, prepare_audio},
+};
 use sha2::{Digest, Sha256};
 
 /// A mono PCM RF64 input with ds64 lengths and a 32-bit sentinel on the
@@ -41,6 +44,24 @@ fn imports_rf64_in_blocks_and_keeps_the_encoded_source_identity() {
             .unwrap();
     }
     fs::write(&input, &source).unwrap();
+    let mut doc = StudioDocument::create(
+        &staging.path().join("import.hrs"),
+        &staging.path().join("work"),
+    )
+    .unwrap();
+    let abort = ImportControl::default();
+    assert!(abort.cancel());
+    assert!(matches!(
+        doc.import_audio_with_control(&input, 0, "import", &abort),
+        Err(DocumentError::ImportCancelled)
+    ));
+    assert!(!doc.is_dirty());
+    assert_eq!(doc.operation_revision("import").unwrap(), None);
+    let keep = ImportControl::default();
+    doc.import_audio_with_control(&input, 0, "import", &keep)
+        .unwrap();
+    assert!(!keep.cancel());
+    assert_eq!(doc.assets().unwrap().len(), 1);
     let encoded_hash: [u8; 32] = Sha256::digest(&source).into();
     let result = prepare_audio(&input, staging.path(), None).unwrap();
     assert_eq!(result.source_hash, encoded_hash);

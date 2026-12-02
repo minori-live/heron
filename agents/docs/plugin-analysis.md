@@ -136,3 +136,17 @@ and disposal; spectrogram hover exposes original FFT time/band/peak values.
 Analysis reports remain volatile. Disk/CLI loading, report export/persistence,
 external hardware and an analyzer plug-in are outside current scope. Portable
 EQ Fit export is separate; see [EQ integration](heron-eq.md#eq-fit-window-and-computation).
+
+## Native desktop
+
+Open **Spectrum analysis** from Studio or Live. Choose the effects for each
+chain and start a measurement. Empty chains pass the signal through. The
+difference mode subtracts the two paths sample by sample. The Rust worker
+runs the configured sweep and diagnostic signals with independent instances
+of each effect at its default state. Closing the window cancels its measurement.
+
+The native spectrum view peak-pools each measured time-frequency grid and
+switches between sweeps and channels from the retained report. The other views
+show transfer response, distortion, dynamics, waveform, model and processing
+timing. **EQ Fit** fits a selected response, overlays the fitted curve and saves
+a Heron EQ v1 JSON preset. These windows keep their results in memory.

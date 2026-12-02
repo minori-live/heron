@@ -54,6 +54,9 @@ impl LiveFile {
         if &header[..8] == b"HRSTUDIO" {
             return Err(DocumentError::WrongKind);
         }
+        if &header != b"SQLite format 3\0" && crate::is_legacy_archive(&mut file)? {
+            return Err(DocumentError::LegacyArchive);
+        }
         let base = digest(&mut file)?;
         file.rewind()?;
         let working = WorkingCopy::open_snapshot(
@@ -91,6 +94,21 @@ impl LiveFile {
         self.locked = locked;
         sync_directory(dir)?;
         working.saved(digest)
+    }
+
+    pub fn save_copy(working: &mut WorkingCopy, path: &Path) -> Result<()> {
+        check_extension(path)?;
+        let mut snapshot = working.checkpoint()?;
+        snapshot.rewind()?;
+        let directory = parent(path);
+        let staging = tempfile::tempdir_in(directory)?;
+        let temporary_path = staging.path().join("copy");
+        let mut locked = open_writer(&temporary_path, true)?;
+        io::copy(&mut snapshot, &mut locked)?;
+        locked.sync_all()?;
+        publish(&locked, &temporary_path, path, false)?;
+        sync_directory(directory)?;
+        Ok(())
     }
 }
 

@@ -7,6 +7,7 @@ use std::{
 };
 
 mod edit;
+pub mod takes;
 pub use edit::{MidiNoteChange, MidiPlacement};
 
 use heron_dsp_runtime::{
@@ -39,7 +40,7 @@ pub struct MidiImport {
     pub import_tempo: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct MusicalArrangement {
     pub midi_clips: Vec<LiveMidiClip>,
     /// Source or operation identities, in the same order as each runtime note batch.

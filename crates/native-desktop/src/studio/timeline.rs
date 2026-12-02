@@ -41,7 +41,7 @@ pub fn panel(session: Rc<Session>) -> impl IntoElement {
                     .flex_row()
                     .gap_2()
                     .items_center()
-                    .child(text("Audio timeline").text_lg())
+                    .child(crate::i18n::caption("Audio timeline").text_lg())
                     .child(action("◀", move || {
                         origin.set(start.saturating_sub(length).max(0))
                     }))
@@ -83,15 +83,16 @@ pub fn panel(session: Rc<Session>) -> impl IntoElement {
                         };
                         let clock = seek.audio.host.telemetry();
                         if clock.sample_rate == 0 {
-                            seek.status
-                                .set("Start the output device before seeking".into());
+                            seek.status.set(crate::i18n::message(
+                                "Start the output device before seeking",
+                            ));
                             return;
                         }
                         let device_frame = (*frame * f64::from(clock.sample_rate)
                             / f64::from(PROJECT_SAMPLE_RATE))
                         .round() as i64;
                         let seek = seek.clone();
-                        spawn(async move {
+                        seek.tasks.spawn(async move {
                             if let Err(e) = seek
                                 .audio
                                 .position_transport("seek", Some(device_frame))
@@ -126,6 +127,21 @@ pub fn panel(session: Rc<Session>) -> impl IntoElement {
                 }
                 let left = x.max(0.) as f32;
                 let width = ((end.min(WIDTH as f64) as f32) - left).clamp(3., WIDTH);
+                let source_frame = |position: f64| {
+                    p.source_offset
+                        .saturating_add(
+                            (((position - x) / (end - x)).clamp(0., 1.) * p.length as f64).round()
+                                as u64,
+                        )
+                        .min(p.source_offset + p.length)
+                };
+                let visible = source_frame(x.max(0.))..source_frame(end.min(f64::from(WIDTH)));
+                let wave = crate::wave::region(
+                    state.path.clone(),
+                    crate::arrangement::media_range(asset),
+                    visible,
+                    width,
+                );
                 let session = session.clone();
                 let id = clip.id.clone();
                 let select_id = id.clone();
@@ -151,12 +167,12 @@ pub fn panel(session: Rc<Session>) -> impl IntoElement {
                         .child(
                             button()
                                 .w(px(width))
-                                .h(px(26.))
+                                .h(px(43.))
                                 .overflow_hidden()
                                 .bg(rgb(if active { 0x417f76 } else { 0x365a6a }))
                                 .accessibility_label(asset.name.clone())
                                 .on_press(move || selected.set(select_id.clone()))
-                                .child(text(asset.name.clone())),
+                                .child(view().child(text(asset.name.clone())).child(wave)),
                         ),
                 );
             }
@@ -248,9 +264,9 @@ fn inspector(session: Rc<Session>, clip: &AudioClip, asset: &Asset) -> impl Into
         let asset = asset.clone();
         action(label, move || match change(cmd, &editor, &p, &asset) {
             Some(next) if next != p => editor.edit(Edit::Region(id.clone(), Some(next))),
-            None => editor
-                .status
-                .set("Place the playhead inside the region to trim".into()),
+            None => editor.status.set(crate::i18n::message(
+                "Place the playhead inside the region to trim",
+            )),
             _ => {}
         })
     };
@@ -258,14 +274,25 @@ fn inspector(session: Rc<Session>, clip: &AudioClip, asset: &Asset) -> impl Into
     let remove = session.clone();
     view()
         .gap_2()
-        .child(text(format!(
-            "{} · start {:.3} s · source {:.3}–{:.3} s · fades {:.0}/{:.0} ms",
-            asset.name,
-            p.start_frame as f64 / f64::from(PROJECT_SAMPLE_RATE),
-            p.source_offset as f64 / rate,
-            (p.source_offset + p.length) as f64 / rate,
-            p.fade_in as f64 * 1000. / rate,
-            p.fade_out as f64 * 1000. / rate
+        .child(text(crate::i18n::formatted(
+            "{name} · start {start} s · source {from}–{to} s · fades {in}/{out} ms",
+            &[
+                ("name", asset.name.clone()),
+                (
+                    "start",
+                    format!(
+                        "{:.3}",
+                        p.start_frame as f64 / f64::from(PROJECT_SAMPLE_RATE)
+                    ),
+                ),
+                ("from", format!("{:.3}", p.source_offset as f64 / rate)),
+                (
+                    "to",
+                    format!("{:.3}", (p.source_offset + p.length) as f64 / rate),
+                ),
+                ("in", format!("{:.0}", p.fade_in as f64 * 1000. / rate)),
+                ("out", format!("{:.0}", p.fade_out as f64 * 1000. / rate)),
+            ],
         )))
         .child(
             view()

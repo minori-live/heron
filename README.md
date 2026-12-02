@@ -80,6 +80,22 @@ ASIO is a registered trademark of Steinberg Media Technologies GmbH.
 Until 1.0, project formats and compatibility may change without a migration
 guarantee. See the [roadmap](agents/docs/roadmap.md) for milestones and priorities.
 
+## Native desktop preview
+
+The native desktop on this branch can create and open single-file Studio
+(`.hrs`, `.heron`) and Live (`.hrl`) projects. To run it from the checkout,
+launch the host with the locked built-in plug-ins.
+
+```sh
+mise run dev
+```
+
+Copy a saved file to open it on another installation. The native format and
+the published 0.9.1 Electron format are separate. Keep the published app
+available for existing 0.9.1 projects. The [migration plan](agents/docs/native-desktop-storage-refactor-plan.md)
+tracks the release checks. Use `mise run dev:electron` to start the earlier
+desktop from the same checkout.
+
 ## User manual
 
 The [Heron user manual](https://heron.minori.live/manual/) covers installation,

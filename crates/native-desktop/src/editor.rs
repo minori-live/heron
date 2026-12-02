@@ -35,6 +35,13 @@ pub(crate) struct Class {
     pub(crate) class_id: String,
     pub(crate) name: String,
     pub(crate) categories: Vec<String>,
+    pub(crate) ara: Option<AraClass>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AraClass {
+    pub(crate) factory_class_id: String,
 }
 
 pub(crate) fn probe(path: &Path) -> Result<Vec<Class>, String> {
@@ -45,6 +52,10 @@ pub(crate) fn probe(path: &Path) -> Result<Vec<Class>, String> {
     let helper = std::env::current_exe()
         .map_err(|e| e.to_string())?
         .with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    probe_with(path, &helper)
+}
+
+pub(crate) fn probe_with(path: &Path, helper: &Path) -> Result<Vec<Class>, String> {
     let mut command = Command::new(helper);
     #[cfg(windows)]
     {
@@ -56,12 +67,17 @@ pub(crate) fn probe(path: &Path) -> Result<Vec<Class>, String> {
         .arg("--")
         .arg(path)
         .output()
-        .map_err(|error| format!("Could not start {name}: {error}"))?;
+        .map_err(|error| format!("Could not start {}: {error}", helper.display()))?;
     if !output.status.success() {
-        return Err(format!("{name} failed ({})", output.status));
+        return Err(format!("{} failed ({})", helper.display(), output.status));
     }
-    let result: Probe =
-        serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())?;
+    // Native plug-ins sometimes write banners to stdout before the probe's JSON.
+    let result = output
+        .stdout
+        .split(|b| *b == b'\n')
+        .rev()
+        .find_map(|line| serde_json::from_slice::<Probe>(line).ok())
+        .ok_or("Plug-in probe did not return its class inventory")?;
     if result.module.classes.is_empty() {
         return Err("No audio plug-in class in this module".into());
     }
@@ -77,6 +93,7 @@ pub(crate) fn format(path: &Path) -> Result<PluginFormat, String> {
 }
 
 pub struct Editor {
+    tasks: crate::tasks::WindowTasks,
     #[cfg(windows)]
     parent: std::cell::Cell<Option<usize>>,
     audio: Arc<AudioSession>,
@@ -95,9 +112,12 @@ impl Editor {
         }
         self.busy.set(true);
         let editor = self.clone();
-        spawn(async move {
-            match pick_paths(OpenDialog::files_and_folders().title("Open VST3 or CLAP plug-in"))
-                .await
+        self.tasks.spawn(async move {
+            match pick_paths(
+                OpenDialog::files_and_folders()
+                    .title(crate::i18n::message("Open VST3 or CLAP plug-in")),
+            )
+            .await
             {
                 Ok(Some(paths)) => {
                     if let Some(path) = paths.into_iter().next() {
@@ -132,7 +152,7 @@ impl Editor {
         let path = path.to_string_lossy().into_owned();
         let class = class.clone();
         self.busy.set(true);
-        spawn(async move {
+        self.tasks.spawn(async move {
             let id = format!("editor-{}", class.class_id);
             let sample_rate = editor.audio.host.telemetry().sample_rate;
             let result = editor
@@ -165,7 +185,7 @@ impl Editor {
                         version: 1,
                         chunks: vec![],
                     },
-                    ara_factory_class_id: None,
+                    ara_factory_class_id: class.ara.map(|a| a.factory_class_id),
                 })
                 .await;
             match result {
@@ -175,7 +195,9 @@ impl Editor {
                     editor.choices.set(None);
                     editor.active.set(Some(id));
                 }
-                Ok(_) => editor.status.set("Unexpected plug-in load response".into()),
+                Ok(_) => editor
+                    .status
+                    .set(crate::i18n::message("Unexpected plug-in load response")),
                 Err(error) => editor.status.set(error),
             }
             editor.busy.set(false);
@@ -278,7 +300,7 @@ impl Editor {
         };
         self.busy.set(true);
         let editor = self.clone();
-        spawn(async move {
+        self.tasks.spawn(async move {
             if let Err(error) = editor.detach(id).await {
                 editor.status.set(error);
             }
@@ -296,6 +318,7 @@ impl Editor {
     }
     pub fn new(audio: Arc<AudioSession>, status: Signal<String>) -> Rc<Self> {
         Rc::new(Self {
+            tasks: crate::tasks::WindowTasks::here(),
             #[cfg(windows)]
             parent: std::cell::Cell::default(),
             audio,

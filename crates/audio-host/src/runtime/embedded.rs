@@ -687,6 +687,35 @@ impl EmbeddedAudioHost {
         drain_midi_control_events(MIDI_INPUT.get())
     }
 
+    /// An installer can replace platform libraries only after the embedded
+    /// worker has exited. The application calls this on its owner thread
+    /// after closing its windows and releasing all document and editor leases.
+    pub fn close_and_wait(&self) -> Result<(), EmbeddedRuntimeError> {
+        let worker = self
+            .state
+            .runtime_thread
+            .lock()
+            .map_err(|_| EmbeddedRuntimeError::Closed)?
+            .take()
+            .ok_or(EmbeddedRuntimeError::Closed)?;
+        self.close();
+        let messages = self.state.messages.clone();
+        let (finished, wait) = std_mpsc::sync_channel(1);
+        thread::Builder::new()
+            .name("heron-update-shutdown".into())
+            .spawn(move || {
+                let _ = messages.blocking_send(DirectMessage::Close);
+                let _ = finished.send(worker.join().is_ok());
+            })
+            .map_err(|error| EmbeddedRuntimeError::RuntimeThread(error.to_string()))?;
+        match wait.recv_timeout(Duration::from_secs(15)) {
+            Ok(true) => Ok(()),
+            _ => Err(EmbeddedRuntimeError::RuntimeThread(
+                "could not confirm audio shutdown".into(),
+            )),
+        }
+    }
+
     pub fn close(&self) {
         if self.state.closed.swap(true, Ordering::AcqRel) {
             return;

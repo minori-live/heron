@@ -1,4 +1,5 @@
 use super::{Session, midi, runtime, worker::State};
+use crate::i18n::message;
 use crate::{app::action, audio::AudioSession, plugin_instance};
 use heron_dsp_runtime::protocol::{ControlCommand, ControlResult, PluginParameter};
 use heron_project_document::live::{Field, FieldValue};
@@ -64,7 +65,12 @@ pub(super) fn panel(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
             let id = p.id.clone();
             let s = s.clone();
             action(
-                format!("{} · slot {} parameters", p.channel, p.slot + 1),
+                format!(
+                    "{} · {}",
+                    super::labels::channel(&state.rig, &p.channel),
+                    message("Slot {number} parameters")
+                        .replace("{number}", &(u64::from(p.slot) + 1).to_string())
+                ),
                 move || {
                     let id = id.clone();
                     s.run(move |s| async move { inspect(&s, id).await })

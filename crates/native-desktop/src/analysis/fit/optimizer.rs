@@ -220,7 +220,7 @@ impl Context<'_> {
             let next = self.evaluate(
                 best.bands
                     .iter()
-                    .zip(step.chunks_exact(3))
+                    .zip(step.as_chunks::<3>().0)
                     .map(|(band, step)| {
                         let mut p = params(band);
                         for (value, delta) in p.iter_mut().zip(step) {
