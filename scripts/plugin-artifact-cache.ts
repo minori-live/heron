@@ -53,7 +53,8 @@ export async function fetchPluginArtifact(
       lastError = new Error(`Plug-in download failed (${response.status})`)
     } catch (error) {
       lastError = error
-      if (!isRetryablePluginDownloadError(error) || attempt === PLUGIN_DOWNLOAD_ATTEMPTS) throw error
+      if (!isRetryablePluginDownloadError(error) || attempt === PLUGIN_DOWNLOAD_ATTEMPTS)
+        throw error
     }
     await new Promise((resolve) => setTimeout(resolve, attempt * 1_000))
   }
