@@ -33,7 +33,7 @@ describe("electron updater adapter", () => {
     expect(await driver.check()).toBeNull()
     await driver.download(vi.fn())
     expect(updater.quitAndInstall).not.toHaveBeenCalled()
-    driver.install(vi.fn())
+    await driver.install(vi.fn())
     expect(updater.quitAndInstall).toHaveBeenCalledWith(false, true)
   })
 })

@@ -8,6 +8,26 @@ In the initial Windows MVCC run, the 1 GiB synthetic stereo BWF took 1.71 s to i
 
 ### Studio import and multitrack playback
 
+On a Windows Ryzen 9 5950X, each run imported the same 64 MiB WAV into a fresh 48 kHz project on `C:` and immediately saved it. The Electron path used `AudioImportService.import([wav], operationId)` with `AssetMaterializer`, the built `project-worker.mjs`, and `ProjectService.save()`. The native path sent `import-audio` and `save` through `NativeStudioSession` to `StudioDocument`. Each run used a fresh Node 26.13.1 process with Heron 0.9.1, PGlite 0.5.17 and Turso core 0.8.4. Fixture generation, project creation and UI were outside the timers. The WAV had a 44-byte header and 16,777,205 stereo PCM16 frames with both channels set to `round(327 × sin(2π × (frame % 128) / 128))` at 48 kHz. Both paths returned the expected frame count.
+
+| DSP add-on | Application storage path | WAV import, runs 1 / 2 | Immediate save, runs 1 / 2 |
+| ---------- | ------------------------ | ---------------------: | -------------------------: |
+| Release    | Electron / PGlite        |        2.533 / 2.599 s |            1.254 / 1.417 s |
+| Release    | Native Studio / Turso    |        1.895 / 2.172 s |            0.031 / 0.056 s |
+| Debug      | Electron / PGlite        |        8.393 / 8.598 s |            0.778 / 1.110 s |
+| Debug      | Native Studio / Turso    |      10.670 / 11.615 s |            0.043 / 0.040 s |
+
+Both paths used the same binary within each build profile. The release run at `c9125e24` used `cargo build --release --locked --jobs 2 -p heron-dsp-node --lib` and set `NAPI_RS_NATIVE_LIBRARY_PATH` to a `.node` copy of `target/release/heron_dsp_node.dll`. The four processes ran in native, Electron, Electron, native order. Six Rust compiler processes were active at the start of each run, and average host CPU usage during import and save ranged from 37% to 54%. The debug measurements used `a8db6087`.
+
+The same release binary and application paths also processed a **1 GiB WAV once per storage path**. Extending the 128-frame repeating signal above to 268,435,445 stereo frames produced 2,147,499,944 bytes of canonical float32 BWF. Electron ran first with 86 GiB of free physical memory and 36% average host CPU usage. Native Studio followed with 90 GiB free and 24% average host CPU usage. A separate process reopened each saved file with a fresh profile and verified the frame count and original source SHA-256 from the saved catalog.
+
+| Application storage path | WAV import | Immediate save |   Saved `.hrs` file |
+| ------------------------ | ---------: | -------------: | ------------------: |
+| Electron / PGlite        |   39.279 s |        8.721 s | 1,055,959,040 bytes |
+| Native Studio / Turso    |   27.747 s |        0.041 s | 2,147,966,888 bytes |
+
+In a separate native debug import with other compilation active, file size sampling observed the complete 64 MiB source snapshot at 1.46 s, 128 MiB of decoded float32 BWF at 8.62 s, and the first `.hrs` growth at 9.28 s. The project reached its final import size at 13.46 s and the call returned at 13.49 s. The longest gap between observations was 0.65 s.
+
 Run `cargo run --release --locked -p heron-project-document --example studio_import -- <new-directory>`. The example writes a 1 GiB, 48 kHz stereo PCM16 WAV, times the same `StudioDocument::import_audio` call used by the desktop, saves, and prepares a 16-track arrangement. Each track plays 349.525 seconds from a different range of the same stereo float BWF. All tracks start together.
 
 On a Windows Ryzen 9 5950X, importing 268,435,445 frames took 37.447 seconds and saving immediately afterward took 0.110 seconds. Fixture generation was outside the timed import. The canonical BWF occupied 2,147,499,944 bytes. The Windows process working set peaked at 24.54 MiB over the complete example. The saved project with all 16 regions occupied 2,148,061,096 bytes and reopening and checking its catalog took 0.104 seconds.
