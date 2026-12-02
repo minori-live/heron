@@ -25,7 +25,7 @@ use windows::Win32::System::Threading::{
     QueryFullProcessImageNameW, WaitForSingleObject,
 };
 use windows::Win32::System::Variant::VT_BLOB;
-use windows::core::{IUnknown, Interface, PCSTR, PCWSTR, PWSTR, implement};
+use windows::core::{AgileReference, IUnknown, Interface, PCSTR, PCWSTR, PWSTR, implement};
 
 use super::{
     APPLICATION_CAPTURE_STATUS_CAPTURING, APPLICATION_CAPTURE_STATUS_ERROR,
@@ -280,12 +280,16 @@ unsafe fn activate_process_loopback(
     process_id: u32,
     include_process_tree: bool,
 ) -> windows::core::Result<IAudioClient> {
+    // windows-core 0.101 made IUnknown !Send/!Sync (NonNull). The completion
+    // handler must still be Sync for IUnknownImpl, and ActivateAudioInterfaceAsync
+    // may finish on another apartment, so hand the client across as an agile
+    // reference instead of moving the raw IUnknown through the channel.
     #[implement(windows::Win32::Media::Audio::IActivateAudioInterfaceCompletionHandler)]
-    struct CompletionHandler(mpsc::Sender<windows::core::Result<IUnknown>>);
+    struct CompletionHandler(mpsc::Sender<windows::core::Result<AgileReference<IAudioClient>>>);
 
     fn retrieve_activation_result(
         operation: &IActivateAudioInterfaceAsyncOperation,
-    ) -> windows::core::Result<IUnknown> {
+    ) -> windows::core::Result<AgileReference<IAudioClient>> {
         let mut result = windows::core::HRESULT::default();
         let mut interface: Option<IUnknown> = None;
         // SAFETY: the completion callback is invoked with a valid COM operation reference.
@@ -293,12 +297,14 @@ unsafe fn activate_process_loopback(
             operation.GetActivateResult(&mut result, &mut interface)?;
         }
         result.ok()?;
-        interface.ok_or_else(|| {
+        let interface = interface.ok_or_else(|| {
             windows::core::Error::new(
                 windows::Win32::Media::Audio::AUDCLNT_E_DEVICE_INVALIDATED,
                 "audio interface was not returned after activation",
             )
-        })
+        })?;
+        let client: IAudioClient = interface.cast()?;
+        AgileReference::new(&client)
     }
 
     impl windows::Win32::Media::Audio::IActivateAudioInterfaceCompletionHandler_Impl
@@ -365,7 +371,7 @@ unsafe fn activate_process_loopback(
                 "timed out waiting for process loopback activation",
             )
         })??;
-    interface.cast()
+    interface.resolve()
 }
 
 #[derive(Clone, Copy)]
