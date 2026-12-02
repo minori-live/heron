@@ -22,6 +22,45 @@ export interface PluginPrepareOptions {
   fetchArtifact?: (url: string) => Promise<Response>
 }
 
+const PLUGIN_DOWNLOAD_TIMEOUT_MS = 180_000
+const PLUGIN_DOWNLOAD_ATTEMPTS = 3
+
+function isRetryablePluginDownloadError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  if (error.name === "AbortError" || error.name === "TimeoutError") return true
+  const code = (error as NodeJS.ErrnoException).code
+  return (
+    code === "ECONNRESET" ||
+    code === "ECONNREFUSED" ||
+    code === "ETIMEDOUT" ||
+    code === "ENOTFOUND" ||
+    code === "EAI_AGAIN"
+  )
+}
+
+export async function fetchPluginArtifact(
+  url: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<Response> {
+  let lastError: unknown
+  for (let attempt = 1; attempt <= PLUGIN_DOWNLOAD_ATTEMPTS; attempt++) {
+    try {
+      const response = await fetchImpl(url, {
+        signal: AbortSignal.timeout(PLUGIN_DOWNLOAD_TIMEOUT_MS)
+      })
+      if (response.ok || response.status < 500 || attempt === PLUGIN_DOWNLOAD_ATTEMPTS)
+        return response
+      lastError = new Error(`Plug-in download failed (${response.status})`)
+    } catch (error) {
+      lastError = error
+      if (!isRetryablePluginDownloadError(error) || attempt === PLUGIN_DOWNLOAD_ATTEMPTS)
+        throw error
+    }
+    await new Promise((resolve) => setTimeout(resolve, attempt * 1_000))
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError))
+}
+
 async function* downloadChunks(body: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
   const reader = body.getReader()
   try {
@@ -61,10 +100,7 @@ async function cachedArchive(
   const partial = join(directory, `${asset.file}.${randomUUID()}.partial`)
   try {
     const url = `https://github.com/${PLUGIN_REPOSITORY}/releases/download/v${version}/${asset.file}`
-    const response = await (
-      options.fetchArtifact ??
-      ((url: string) => fetch(url, { signal: AbortSignal.timeout(120_000) }))
-    )(url)
+    const response = await (options.fetchArtifact ?? fetchPluginArtifact)(url)
     if (!response.ok || !response.body)
       throw new Error(`Plug-in download failed (${response.status}): ${asset.file}`)
     let received = 0

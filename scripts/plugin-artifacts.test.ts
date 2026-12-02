@@ -15,7 +15,7 @@ import {
   type PluginLock,
   type PluginRelease
 } from "./plugin-artifact-contract.ts"
-import { preparePluginArtifacts } from "./plugin-artifact-cache.ts"
+import { fetchPluginArtifact, preparePluginArtifacts } from "./plugin-artifact-cache.ts"
 import { extractPluginArchive, validatePluginBinary } from "./plugin-artifact-extract.ts"
 import { revoxResourceFixture } from "./test-support/revox-resource-fixture.ts"
 import {
@@ -168,6 +168,22 @@ async function workspace(context: TestContext, archive = runtimeArchive()) {
   await writeFile(join(root, "heron-plugins.lock.json"), JSON.stringify(lock))
   return { root, lock, archive }
 }
+
+await test("default plug-in downloads retry transient timeouts and server errors", async () => {
+  const attempts: Array<string | number> = []
+  const response = await fetchPluginArtifact("https://example.test/plugin.zip", async () => {
+    attempts.push(attempts.length === 0 ? "timeout" : attempts.length === 1 ? 503 : 200)
+    if (attempts.at(-1) === "timeout") {
+      const error = new Error("The operation was aborted due to timeout")
+      error.name = "TimeoutError"
+      throw error
+    }
+    if (attempts.at(-1) === 503) return new Response("busy", { status: 503 })
+    return new Response("ok", { status: 200 })
+  })
+  assert.equal(response.status, 200)
+  assert.deepEqual(attempts, ["timeout", 503, 200])
+})
 
 await test("preparation stages the locked release, preserves executable modes and replaces stale bundles", async (context) => {
   const { root, archive } = await workspace(context)

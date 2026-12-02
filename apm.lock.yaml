@@ -1,11 +1,13 @@
-lockfile_version: '1'
-generated_at: '2026-11-16T03:49:49.996931+00:00'
-apm_version: 0.35.0
+lockfile_version: '4'
+generated_at: '2026-12-01T10:17:55.187533+00:00'
+apm_version: 0.39.1
+manifest_targets:
+- agent-skills
 dependencies:
 - repo_url: antfu/skills
   name: pinia
   host: github.com
-  resolved_commit: d524ed287eef22757297827ce42e3cad88abd20c
+  resolved_commit: 0ecc25a6dcc805074133f7315fb6965450c70990
   version: unknown
   virtual_path: skills/pinia
   is_virtual: true
@@ -13,6 +15,7 @@ dependencies:
   deployed_files:
   - .agents/skills/pinia
   - .agents/skills/pinia/GENERATION.md
+  - .agents/skills/pinia/LICENSE.md
   - .agents/skills/pinia/SKILL.md
   - .agents/skills/pinia/references/advanced-hmr.md
   - .agents/skills/pinia/references/advanced-nuxt.md
@@ -25,6 +28,7 @@ dependencies:
   - .agents/skills/pinia/references/features-plugins.md
   deployed_file_hashes:
     .agents/skills/pinia/GENERATION.md: sha256:47bfd4333c0001384506f0a5ee4a9ddff270a34b464006a21b0af56bca3a75c6
+    .agents/skills/pinia/LICENSE.md: sha256:2a596f697b619094b6f4067936e0f385027a393bce32211383db0478774c1cb2
     .agents/skills/pinia/SKILL.md: sha256:4efb2e7d17717bd796082a52431b182708b68ce0c7ca6ca067eb5d63a7728ba8
     .agents/skills/pinia/references/advanced-hmr.md: sha256:661ff58636eaca335805df317c93848aba710e5957aab5f921eba9b57b69192d
     .agents/skills/pinia/references/advanced-nuxt.md: sha256:4dee15ff68614fd2953dcd8bcb7988a49ca83c2843606dbb17e04dfe9c23db01
@@ -35,11 +39,15 @@ dependencies:
     .agents/skills/pinia/references/features-composables.md: sha256:e218809b50506ca8177eee9e3926a8e3601f636ea13b661c9a432b3af2251653
     .agents/skills/pinia/references/features-composing-stores.md: sha256:2c4245338e3e3f368c6665775909eef5e062645e0252a6f760817a73f677df7e
     .agents/skills/pinia/references/features-plugins.md: sha256:49ed91fca1682e3c2862161b984810267765cc7fc0f620342d49ee997d61f031
-  content_hash: sha256:3d0d79c0c1f2063039f38bfa27bebd895712546c112b75d1ebf332f36c978361
+  content_hash: sha256:98adc4f7ef3d2d46a86d3cfee0b9522fab47a7d9a3f2ce03a9fa1b98beef61fe
+  carried_licenses:
+  - path: LICENSE.md
+    source: LICENSE.md
+    hash: sha256:2a596f697b619094b6f4067936e0f385027a393bce32211383db0478774c1cb2
 - repo_url: antfu/skills
   name: pnpm
   host: github.com
-  resolved_commit: d524ed287eef22757297827ce42e3cad88abd20c
+  resolved_commit: 0ecc25a6dcc805074133f7315fb6965450c70990
   version: unknown
   virtual_path: skills/pnpm
   is_virtual: true
@@ -47,6 +55,7 @@ dependencies:
   deployed_files:
   - .agents/skills/pnpm
   - .agents/skills/pnpm/GENERATION.md
+  - .agents/skills/pnpm/LICENSE.md
   - .agents/skills/pnpm/SKILL.md
   - .agents/skills/pnpm/references/best-practices-ci.md
   - .agents/skills/pnpm/references/best-practices-migration.md
@@ -60,12 +69,16 @@ dependencies:
   - .agents/skills/pnpm/references/features-config-dependencies.md
   - .agents/skills/pnpm/references/features-global-virtual-store.md
   - .agents/skills/pnpm/references/features-hooks.md
+  - .agents/skills/pnpm/references/features-multi-ecosystem.md
   - .agents/skills/pnpm/references/features-overrides.md
   - .agents/skills/pnpm/references/features-patches.md
   - .agents/skills/pnpm/references/features-peer-deps.md
   - .agents/skills/pnpm/references/features-supply-chain-security.md
+  - .agents/skills/pnpm/references/features-task-orchestration.md
+  - .agents/skills/pnpm/references/features-versioning.md
   deployed_file_hashes:
     .agents/skills/pnpm/GENERATION.md: sha256:fa4272966ae339865694878764ae5f0fc4a918dda0dbc01be8edc60f42d0c420
+    .agents/skills/pnpm/LICENSE.md: sha256:2a596f697b619094b6f4067936e0f385027a393bce32211383db0478774c1cb2
     .agents/skills/pnpm/SKILL.md: sha256:4394f900bbb5f5b46bbac1f83ad36bac3ed8042d8ddfc60cefc18985bd629c1b
     .agents/skills/pnpm/references/best-practices-ci.md: sha256:9f45158554b37c3eb178c2488fcd7ad30db391a583000b9749f52d12792a5d02
     .agents/skills/pnpm/references/best-practices-migration.md: sha256:90c756a094770fd6ca3e655f39e7e0c921dab342a0900798616f4828eb5ff088
@@ -79,15 +92,22 @@ dependencies:
     .agents/skills/pnpm/references/features-config-dependencies.md: sha256:291dfd96f482b9cc61acebd495451a04970abe63fd7d1e15d13d8e761a0abe0a
     .agents/skills/pnpm/references/features-global-virtual-store.md: sha256:4f812a9609d2d6e5e73b6fad3ca938ec155db9d1854ee0869b21b3549ac8fed1
     .agents/skills/pnpm/references/features-hooks.md: sha256:58ca367778061960c04a61b6e711b60106f043d8d74ceb7b4d1b21e89544fc26
+    .agents/skills/pnpm/references/features-multi-ecosystem.md: sha256:450a6611d21d4537015ae0e5bcbac23f896462d32c860177dbf1bf014b9ce9fc
     .agents/skills/pnpm/references/features-overrides.md: sha256:90f5118057fc16b83a4291b886cbb969a2a94c04d13260a98417ab7cf07fb225
     .agents/skills/pnpm/references/features-patches.md: sha256:6d9ecbbe89b035c807e9460243ce71cd3f4dfb67dca803f927cd5251dbb63496
     .agents/skills/pnpm/references/features-peer-deps.md: sha256:22c754db4caa6e7f37f1936bcd7df10ef7b3744567424ae94102d416773e82e3
     .agents/skills/pnpm/references/features-supply-chain-security.md: sha256:60b330f2f9f4169bc0f538fedbec8fa171c812d2808fcb4a745747c6159335c0
-  content_hash: sha256:4722b564c32bfe966aa6948932285d87833f98d0544254c7746e1c8fe3c0cb05
+    .agents/skills/pnpm/references/features-task-orchestration.md: sha256:19b9073fd1a099c447608b0517b42fe13655a3e41c01da7290e357b6abfbd8a2
+    .agents/skills/pnpm/references/features-versioning.md: sha256:fde4ca26942ed7203456c881e7c7332cd2bc71112747227cea87659997be08cb
+  content_hash: sha256:f27662fc6289ff988ade19e8ca7e77477ec1c6d5445381d213fe82f7eeb2fc83
+  carried_licenses:
+  - path: LICENSE.md
+    source: LICENSE.md
+    hash: sha256:2a596f697b619094b6f4067936e0f385027a393bce32211383db0478774c1cb2
 - repo_url: antfu/skills
   name: vite
   host: github.com
-  resolved_commit: d524ed287eef22757297827ce42e3cad88abd20c
+  resolved_commit: 0ecc25a6dcc805074133f7315fb6965450c70990
   version: unknown
   virtual_path: skills/vite
   is_virtual: true
@@ -95,6 +115,7 @@ dependencies:
   deployed_files:
   - .agents/skills/vite
   - .agents/skills/vite/GENERATION.md
+  - .agents/skills/vite/LICENSE.md
   - .agents/skills/vite/SKILL.md
   - .agents/skills/vite/references/build-and-ssr.md
   - .agents/skills/vite/references/core-config.md
@@ -104,6 +125,7 @@ dependencies:
   - .agents/skills/vite/references/rolldown-migration.md
   deployed_file_hashes:
     .agents/skills/vite/GENERATION.md: sha256:6617ea71d23126c7f357b61bfda7d3e2c5258cdd46a0f70e6ee8cd93d31c74cb
+    .agents/skills/vite/LICENSE.md: sha256:2a596f697b619094b6f4067936e0f385027a393bce32211383db0478774c1cb2
     .agents/skills/vite/SKILL.md: sha256:311367ff6b95605d668bd6eb6a2914356d048fd66bd02699e5fedb4332e2a191
     .agents/skills/vite/references/build-and-ssr.md: sha256:9beb8b4b7b42a0e7aa729375045f9dcc9a4cbab3158abe3e6ddc9451762f59d3
     .agents/skills/vite/references/core-config.md: sha256:818fbba3a9842052bf8ee06213bd74fded5330e5af8b72bf7457cf22666efe87
@@ -111,11 +133,15 @@ dependencies:
     .agents/skills/vite/references/core-plugin-api.md: sha256:879d8fa47b76250f0eaed501754f98db4af9d13b56c9c26c42e8118658c3501f
     .agents/skills/vite/references/environment-api.md: sha256:3685282c3d95c3ded6c2f550135b615d441e2c914a5b3189af8c0eac608e9d2c
     .agents/skills/vite/references/rolldown-migration.md: sha256:3e4618be20c99ad5919f7d319429052174dbb391217cfb4d7829bde2472ccfb1
-  content_hash: sha256:5e18ea991f479f4dd3662ae65223763dc50e8b68ef989457d109d2bc6c7d85db
+  content_hash: sha256:69c974fbeccf368ac5ad74466b2fb38d7a05b5cd371009a061e776a113f8655a
+  carried_licenses:
+  - path: LICENSE.md
+    source: LICENSE.md
+    hash: sha256:2a596f697b619094b6f4067936e0f385027a393bce32211383db0478774c1cb2
 - repo_url: antfu/skills
   name: vue
   host: github.com
-  resolved_commit: d524ed287eef22757297827ce42e3cad88abd20c
+  resolved_commit: 0ecc25a6dcc805074133f7315fb6965450c70990
   version: unknown
   virtual_path: skills/vue
   is_virtual: true
@@ -123,21 +149,27 @@ dependencies:
   deployed_files:
   - .agents/skills/vue
   - .agents/skills/vue/GENERATION.md
+  - .agents/skills/vue/LICENSE.md
   - .agents/skills/vue/SKILL.md
   - .agents/skills/vue/references/advanced-patterns.md
   - .agents/skills/vue/references/core-new-apis.md
   - .agents/skills/vue/references/script-setup-macros.md
   deployed_file_hashes:
     .agents/skills/vue/GENERATION.md: sha256:a1cca834d41b52e2f6e20fd3b21d9c6bf1101fafc253b8d28cd199e17ec382a5
+    .agents/skills/vue/LICENSE.md: sha256:2a596f697b619094b6f4067936e0f385027a393bce32211383db0478774c1cb2
     .agents/skills/vue/SKILL.md: sha256:be148f51894085055710f424f7c8a6d5e6dade7045afcfa633b84629f19cc84f
     .agents/skills/vue/references/advanced-patterns.md: sha256:5a9e266c64b39e31965c35e4532058e0e6d46f01eb026d6b235c5662f8fc9c0e
     .agents/skills/vue/references/core-new-apis.md: sha256:43fd52bfea0728f554da166272672a324d311f7a6142092085c8a3682ffa4031
     .agents/skills/vue/references/script-setup-macros.md: sha256:f83bf0744905cbfe5b91aaaf5e5f4bb6de8eb76e3bf2f0d92280393f7b6a055b
-  content_hash: sha256:3e0cc9be03e933aaccab8c5a3dce65a1670ee3fda63b238ebf1985cdb41d4673
+  content_hash: sha256:09627f87e51e7afd650d8c591ba8fe5d06e61a07c269e68179eb39e1bd319b18
+  carried_licenses:
+  - path: LICENSE.md
+    source: LICENSE.md
+    hash: sha256:2a596f697b619094b6f4067936e0f385027a393bce32211383db0478774c1cb2
 - repo_url: anthropics/skills
   name: frontend-design
   host: github.com
-  resolved_commit: 1780c5e5a552fd4d1c9d6a7b0cab26b0c2bef064
+  resolved_commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
   version: unknown
   virtual_path: skills/frontend-design
   is_virtual: true
@@ -149,11 +181,11 @@ dependencies:
   deployed_file_hashes:
     .agents/skills/frontend-design/LICENSE.txt: sha256:0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594
     .agents/skills/frontend-design/SKILL.md: sha256:d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3
-  content_hash: sha256:89496d5dd00f4810205f351759594fc2742bf8eea85a2f2b2d1de59f4bd91576
+  content_hash: sha256:d43ace63d22e3502ab5c53b63138dafd0431ed5fd2fa63320285c8167ab27de6
 - repo_url: anthropics/skills
   name: skill-creator
   host: github.com
-  resolved_commit: 1780c5e5a552fd4d1c9d6a7b0cab26b0c2bef064
+  resolved_commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
   version: unknown
   virtual_path: skills/skill-creator
   is_virtual: true
@@ -197,43 +229,57 @@ dependencies:
     .agents/skills/skill-creator/scripts/run_eval.py: sha256:43e3b8f80dbf69c343967ba77e268fae991d9fa3ed68b32a0ff02532cd48657f
     .agents/skills/skill-creator/scripts/run_loop.py: sha256:7bd6f674203168520517eec94c55f493c0d154339b061b4d7c0f0dad187d0f21
     .agents/skills/skill-creator/scripts/utils.py: sha256:3af8ae62c40c73ab712207436a0d9a981e845f25c5a7040229eb189cc8e45bb1
-  content_hash: sha256:b2bfe91d69ca99994c0566baede889e7d2b9bb8791c6b6106c5d387392f717f6
+  content_hash: sha256:412558e2d4103a965f8bd319273797a4787f1d4635c2b16f1df0d77d7e0680f4
 - repo_url: lennney/stop-that-shit
   name: stop-that-shit
   host: github.com
-  resolved_commit: 694bbd59e26b522cd63801a01590ccaa77c7fe84
-  resolved_ref: 694bbd59e26b522cd63801a01590ccaa77c7fe84
+  resolved_commit: 8d50e944fde93b7f59e2620a36ccdcaaddb964cd
+  resolved_ref: 8d50e944fde93b7f59e2620a36ccdcaaddb964cd
   version: unknown
   virtual_path: skills/stop-that-shit
   is_virtual: true
   package_type: claude_skill
   deployed_files:
   - .agents/skills/stop-that-shit
+  - .agents/skills/stop-that-shit/LICENSE
   - .agents/skills/stop-that-shit/SKILL.md
   - .agents/skills/stop-that-shit/agents/openai.yaml
   deployed_file_hashes:
-    .agents/skills/stop-that-shit/SKILL.md: sha256:d414f5d6532230cef2ee104c9bd8f77507114026e5497245fb794ee46088283b
+    .agents/skills/stop-that-shit/LICENSE: sha256:fd3dedc4895151462fe37e0140082568534d6a39169065d68a5d521fdeff8fa4
+    .agents/skills/stop-that-shit/SKILL.md: sha256:d2c9fbe048652ddeb7aefea3733f27cab6140cd5c0bc718556fe758ffdd846bd
     .agents/skills/stop-that-shit/agents/openai.yaml: sha256:e899bc82bf4aa161c7fd4a19e163abddbe43418315ac29a865217dee76deb0db
-  content_hash: sha256:68ed7164a6def20e3eec36fc04334d9606a3636ef841ca131b982f6842d6ef7c
+  content_hash: sha256:f7e848b11748cb489ed70e17e844171802954068f9736562ef767f279994c67b
+  resolved_tag: 0.2.6
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:fd3dedc4895151462fe37e0140082568534d6a39169065d68a5d521fdeff8fa4
 - repo_url: lennney/stop-that-shit
   name: stss
   host: github.com
-  resolved_commit: 694bbd59e26b522cd63801a01590ccaa77c7fe84
-  resolved_ref: 694bbd59e26b522cd63801a01590ccaa77c7fe84
+  resolved_commit: 8d50e944fde93b7f59e2620a36ccdcaaddb964cd
+  resolved_ref: 8d50e944fde93b7f59e2620a36ccdcaaddb964cd
   version: unknown
   virtual_path: skills/stss
   is_virtual: true
   package_type: claude_skill
   deployed_files:
   - .agents/skills/stss
+  - .agents/skills/stss/LICENSE
   - .agents/skills/stss/SKILL.md
   - .agents/skills/stss/agents/openai.yaml
   - .agents/skills/stss/references/examples.md
   deployed_file_hashes:
+    .agents/skills/stss/LICENSE: sha256:fd3dedc4895151462fe37e0140082568534d6a39169065d68a5d521fdeff8fa4
     .agents/skills/stss/SKILL.md: sha256:7c969f970a8b095bdd857f7a2ee9c440c7a7ca64827354d42c18c3012521d00c
     .agents/skills/stss/agents/openai.yaml: sha256:2452069609a07d4ad39179c5929d17c0f0c00bfca423017cfa5ce5669566afd5
     .agents/skills/stss/references/examples.md: sha256:7c007d45cc5a9ae11306ece686eaba6f94da3fd7632ad621f3aa745d78df8ad5
-  content_hash: sha256:fc6b95cb75f86c244f83b7f044f307a66b036dd06a1ee8b70cc499cb77aba3e8
+  content_hash: sha256:4314235ec95ed1593338dd2361c27f529df6fab36f9d39f04b029fd5a44645d8
+  resolved_tag: 0.2.6
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:fd3dedc4895151462fe37e0140082568534d6a39169065d68a5d521fdeff8fa4
 - repo_url: leonardomso/rust-skills
   name: rust-skills
   host: github.com
@@ -814,7 +860,7 @@ dependencies:
     .agents/skills/rust-skills/rules/unsafe-no-mangle-unsafe.md: sha256:429ffbd81bcf9f749614472a06c9ea2c14f3d242294318797ba5e30d7d559cd7
     .agents/skills/rust-skills/rules/unsafe-safety-comment.md: sha256:4892500c59f446eb8031fcf2cc98bf64f3323276abee0355409f4af53cbdcaab
     .agents/skills/rust-skills/rules/unsafe-send-sync-manual.md: sha256:106ca8ba1843ec8dfe9658c5db41fd99d106bcf2b8b4ece41e8db1dd347372f2
-  content_hash: sha256:b0a055da7be8a53d7e9a15fa84ea7371d8564a7498f0a531aecf16b75213ee72
+  content_hash: sha256:7d8ea69827431af9945feb50311af8994215fa91730ca13f8cf3eee4ec0cb9c7
 - repo_url: luoling8192/create-pr-with-evidence-skill
   name: create-pr-with-evidence
   host: github.com
@@ -835,33 +881,40 @@ dependencies:
     .agents/skills/create-pr-with-evidence-skill/SKILL.md: sha256:6def1b815322fb4b4cb0c3df2dfa2c6425e1fe6cc8c5e7341fbd5d0a04a6e7e0
     .agents/skills/create-pr-with-evidence-skill/agents/openai.yaml: sha256:7bfe8e22a250cc7881a5ea34988dcee0947ffa793b99b16b5fa577e43816250d
     .agents/skills/create-pr-with-evidence-skill/references/pr-body.md: sha256:7836e9abe91bdca10ca5625c825003200a5cdd08052d4fd470ce0c55cc7a7e8d
-  content_hash: sha256:1e41687d4ccb56066f12548ddcc942cf03ad6f9345cee3ebb2d8c00d1c34acab
+  content_hash: sha256:0c2838bd27f0e766328796e82d07ca2d495f78fd9d80cd535831f6e58216cb10
 - repo_url: mattpocock/skills
   name: grill-me
   host: github.com
-  resolved_commit: 5863806dd4e15c63174bee4e7515a4256792ecfa
+  resolved_commit: fe3b143d813e0d9f0b22531e4e4c5f239745d643
   version: unknown
   virtual_path: skills/productivity/grill-me
   is_virtual: true
   package_type: claude_skill
   deployed_files:
   - .agents/skills/grill-me
+  - .agents/skills/grill-me/LICENSE
   - .agents/skills/grill-me/SKILL.md
   - .agents/skills/grill-me/agents/openai.yaml
   deployed_file_hashes:
+    .agents/skills/grill-me/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
     .agents/skills/grill-me/SKILL.md: sha256:caaf8b8de1684f96e26b28f3c29189db5c89cce4b73e1c93d86164f66ef88637
     .agents/skills/grill-me/agents/openai.yaml: sha256:c061e39c3e0f9d865fb1b97556d485704af2a8a58f4b8221a8917a5c2074a32b
-  content_hash: sha256:fe33aaa8e8dcd606107b1bfe3109f257b4a7e0f4907afd6506b62ccfb73cd1d3
+  content_hash: sha256:eb2880386e9259f4ca51167f518c81cea969850d8f45bd8f79f579dcbbad902e
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
 - repo_url: microsoft/apm
   name: apm-usage
   host: github.com
-  resolved_commit: f574a62c2a35f3c6b271763931df8dd1ed20fe21
+  resolved_commit: 368ec273d248a3c11a1171d345d1a819a52c673f
   version: unknown
   virtual_path: packages/apm-guide/.apm/skills/apm-usage
   is_virtual: true
   package_type: claude_skill
   deployed_files:
   - .agents/skills/apm-usage
+  - .agents/skills/apm-usage/LICENSE
   - .agents/skills/apm-usage/SKILL.md
   - .agents/skills/apm-usage/authentication.md
   - .agents/skills/apm-usage/commands.md
@@ -872,16 +925,21 @@ dependencies:
   - .agents/skills/apm-usage/troubleshooting.md
   - .agents/skills/apm-usage/workflow.md
   deployed_file_hashes:
-    .agents/skills/apm-usage/SKILL.md: sha256:715b6d3497d5ca30f4751463091b8ff7cd85dc51e375d2176aea8f0867081c38
-    .agents/skills/apm-usage/authentication.md: sha256:12b24d08eef2fa4ff33752297d2e080c381144669a7c5ed42b352a1171dad4c3
-    .agents/skills/apm-usage/commands.md: sha256:ae8b793b4d907dd7ffe449d9261574121cb8141c24fb3406f4217d319ed51227
-    .agents/skills/apm-usage/dependencies.md: sha256:25608884d3e0839fa5d421fb43ab950f24506188cd530e48e3277a20d7a75634
-    .agents/skills/apm-usage/governance.md: sha256:7489356994e05d984348af6b37504b40971a80dcccde12c25cf2398926ea1aeb
+    .agents/skills/apm-usage/LICENSE: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+    .agents/skills/apm-usage/SKILL.md: sha256:ea6d9154469f0a482f5dbfa84e7cee83683653fb62735f566cb51bcb44afade7
+    .agents/skills/apm-usage/authentication.md: sha256:4711e131ce7b54b8e110a41b3722803f1ede2c0f778a166bb5c9a7937bea2834
+    .agents/skills/apm-usage/commands.md: sha256:67ef25d4811c743ff573c3134aff43072b66a88fcfd4c67a8c9d93ac8b927f70
+    .agents/skills/apm-usage/dependencies.md: sha256:3d9a059e7c88df79a510471b48b0539be22c78fbf17cc31fbc73beef3da3936d
+    .agents/skills/apm-usage/governance.md: sha256:1691a749bc3afdcdcb8e0a1df5783e44038381bcb682d67cc38e60a7943f56c6
     .agents/skills/apm-usage/installation.md: sha256:a8d33ceeb41626d809ed07e0cdd16ba74f0510b5842bab64b7f6dc3e3fdb1057
-    .agents/skills/apm-usage/package-authoring.md: sha256:3aa51296a70099a81feed7447ac21bc82dceb79b8bdf18ce547fd4667691ea29
-    .agents/skills/apm-usage/troubleshooting.md: sha256:dae797b388dcb591c2276e8d2c07aee2a5313c5188aae15c4486bb7fee4065cd
-    .agents/skills/apm-usage/workflow.md: sha256:1bbb710fa9fd710aa2258aea52f6d905c6a2b3d366a1fdc723b028b4bfd2dbae
-  content_hash: sha256:8308eba53b8e0bc14daf6027b0f79f268131dcf7462672ce7fe7a6b76a13cd79
+    .agents/skills/apm-usage/package-authoring.md: sha256:249e4797ed27b5c9df06f51365781bb21065131c76ab1a0a0eaf1e19bfcf56aa
+    .agents/skills/apm-usage/troubleshooting.md: sha256:8ccdb12268da67f484706f825f7b5ae8fdb9bc9960defdf4212093d480b36313
+    .agents/skills/apm-usage/workflow.md: sha256:3fd38f78fe8efdd085fe7d82b3f7117c3cb065bf1a722bfa82ee348b7f25cc23
+  content_hash: sha256:ee5a6b664ad28c23de2f836e3325c0dc90a5b463545b04134cbf117221daba74
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 - repo_url: vuejs-ai/skills
   name: vue-best-practices
   host: github.com
@@ -892,6 +950,7 @@ dependencies:
   package_type: claude_skill
   deployed_files:
   - .agents/skills/vue-best-practices
+  - .agents/skills/vue-best-practices/LICENSE
   - .agents/skills/vue-best-practices/SKILL.md
   - .agents/skills/vue-best-practices/references/animation-class-based-technique.md
   - .agents/skills/vue-best-practices/references/animation-state-driven-technique.md
@@ -916,6 +975,7 @@ dependencies:
   - .agents/skills/vue-best-practices/references/state-management.md
   - .agents/skills/vue-best-practices/references/updated-hook-performance.md
   deployed_file_hashes:
+    .agents/skills/vue-best-practices/LICENSE: sha256:2ea4e714425cf682879c4dea3d0d0a1a379a1418f463063f9eea1aa709ad946d
     .agents/skills/vue-best-practices/SKILL.md: sha256:3a601da4b2cc46b1712fcedb1ce434f0c263e29c2a8193ccf84dcbd0b7c03378
     .agents/skills/vue-best-practices/references/animation-class-based-technique.md: sha256:3d59a496337d412870464c502a3b60c590c60b7047254abddb141b62ae7bd42e
     .agents/skills/vue-best-practices/references/animation-state-driven-technique.md: sha256:d780b876e5bb18b52b7646660b2e5fff1cd672a07a1c40b5809227d6893eb90e
@@ -939,7 +999,11 @@ dependencies:
     .agents/skills/vue-best-practices/references/sfc.md: sha256:dfe09f28869a2bc44e618068c3b6269f55d925d096714df25e253d2bbb58c28f
     .agents/skills/vue-best-practices/references/state-management.md: sha256:9e98a1c6d9009c0c8ef7228b6b3bcf10d30be6b713ffcef448ab7db3b419a851
     .agents/skills/vue-best-practices/references/updated-hook-performance.md: sha256:ded08ce93f9b23082538846f84e8d159d84af757c27b2c6b43a9283df803a32b
-  content_hash: sha256:40229445c32bee0726ac4e36aae0bfbd50a72b44c5061b178b839f3a533052f9
+  content_hash: sha256:7d9130a2b8d2cfa45ad2062ce09279f9bb5f4b6f5f787b03c4f8fccdfcbdeb21
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:2ea4e714425cf682879c4dea3d0d0a1a379a1418f463063f9eea1aa709ad946d
 - repo_url: vuejs-ai/skills
   name: vue-testing-best-practices
   host: github.com
@@ -950,6 +1014,7 @@ dependencies:
   package_type: claude_skill
   deployed_files:
   - .agents/skills/vue-testing-best-practices
+  - .agents/skills/vue-testing-best-practices/LICENSE
   - .agents/skills/vue-testing-best-practices/SKILL.md
   - .agents/skills/vue-testing-best-practices/reference/async-component-testing.md
   - .agents/skills/vue-testing-best-practices/reference/teleport-testing-complexity.md
@@ -963,6 +1028,7 @@ dependencies:
   - .agents/skills/vue-testing-best-practices/reference/testing-suspense-async-components.md
   - .agents/skills/vue-testing-best-practices/reference/testing-vitest-recommended-for-vue.md
   deployed_file_hashes:
+    .agents/skills/vue-testing-best-practices/LICENSE: sha256:2ea4e714425cf682879c4dea3d0d0a1a379a1418f463063f9eea1aa709ad946d
     .agents/skills/vue-testing-best-practices/SKILL.md: sha256:376fd21d6adfd37f7d102fa17ca099abddef16943389f37588405b013cef23b8
     .agents/skills/vue-testing-best-practices/reference/async-component-testing.md: sha256:75b1c7b3949a5f0211824c525fd7b3f8a6b2cdd4933592ada65f37ecaa4146d3
     .agents/skills/vue-testing-best-practices/reference/teleport-testing-complexity.md: sha256:5a42ce8eb5497b5165b09cd758b647ddf4bb537be9cf808a84bee7ae8c3aca39
@@ -975,17 +1041,22 @@ dependencies:
     .agents/skills/vue-testing-best-practices/reference/testing-pinia-store-setup.md: sha256:005a375c587bd33d1eb3a1b7fe1c89e42daf4c115014e49cf327ab5af5d0ed4e
     .agents/skills/vue-testing-best-practices/reference/testing-suspense-async-components.md: sha256:12307929380fcf0e8bcbd6be23a6bc1710904c9462cec945f80ce4b5aa0b7f12
     .agents/skills/vue-testing-best-practices/reference/testing-vitest-recommended-for-vue.md: sha256:acfa0b3986e092f43d4cd8090864860cff07ffa3aaa62a10c5a622770ccaeb6b
-  content_hash: sha256:d52dfe7bc614d83e910e76d02505acc231760fdb0629f7a7dfc1eae3f3140389
+  content_hash: sha256:ed8607fb12ee1c81f362da54a1f56d3a9a221c71e6d7a80ef36bac79b9096194
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:2ea4e714425cf682879c4dea3d0d0a1a379a1418f463063f9eea1aa709ad946d
 - repo_url: vueuse/skills
   name: vueuse-functions
   host: github.com
-  resolved_commit: 004812b4aa0815f5745ac30a6a7dc4927aec7b3d
+  resolved_commit: 1d68392e1c11b29cfbe95bb116e49889f260eb00
   version: unknown
   virtual_path: skills/vueuse-functions
   is_virtual: true
   package_type: claude_skill
   deployed_files:
   - .agents/skills/vueuse-functions
+  - .agents/skills/vueuse-functions/LICENSE
   - .agents/skills/vueuse-functions/SKILL.md
   - .agents/skills/vueuse-functions/references/computedAsync.md
   - .agents/skills/vueuse-functions/references/computedEager.md
@@ -1137,6 +1208,7 @@ dependencies:
   - .agents/skills/vueuse-functions/references/useJwt.md
   - .agents/skills/vueuse-functions/references/useKeyModifier.md
   - .agents/skills/vueuse-functions/references/useLastChanged.md
+  - .agents/skills/vueuse-functions/references/useLiveAnnouncer.md
   - .agents/skills/vueuse-functions/references/useLocalStorage.md
   - .agents/skills/vueuse-functions/references/useMagicKeys.md
   - .agents/skills/vueuse-functions/references/useManualRefHistory.md
@@ -1208,6 +1280,7 @@ dependencies:
   - .agents/skills/vueuse-functions/references/useSupported.md
   - .agents/skills/vueuse-functions/references/useSwipe.md
   - .agents/skills/vueuse-functions/references/useTemplateRefsList.md
+  - .agents/skills/vueuse-functions/references/useTemporalNow.md
   - .agents/skills/vueuse-functions/references/useTextDirection.md
   - .agents/skills/vueuse-functions/references/useTextSelection.md
   - .agents/skills/vueuse-functions/references/useTextareaAutosize.md
@@ -1232,6 +1305,7 @@ dependencies:
   - .agents/skills/vueuse-functions/references/useVibrate.md
   - .agents/skills/vueuse-functions/references/useVirtualList.md
   - .agents/skills/vueuse-functions/references/useWakeLock.md
+  - .agents/skills/vueuse-functions/references/useWebMCP.md
   - .agents/skills/vueuse-functions/references/useWebNotification.md
   - .agents/skills/vueuse-functions/references/useWebSocket.md
   - .agents/skills/vueuse-functions/references/useWebWorker.md
@@ -1255,6 +1329,7 @@ dependencies:
   - .agents/skills/vueuse-functions/references/watchWithFilter.md
   - .agents/skills/vueuse-functions/references/whenever.md
   deployed_file_hashes:
+    .agents/skills/vueuse-functions/LICENSE: sha256:44d916aa917ef8232a46995f444a3997956468ced8bef4354a60671bc5d4c2f4
     .agents/skills/vueuse-functions/SKILL.md: sha256:ec22fb39602221cef5165dac22232e5012fcbd20be276c0abf5311fb6fea3793
     .agents/skills/vueuse-functions/references/computedAsync.md: sha256:028f0643b3f5a6f5df4be8486ab6373fe7eb1c261db51f794b7f9f44c0fa349b
     .agents/skills/vueuse-functions/references/computedEager.md: sha256:ec8db12bc47db477a6eca2786f3052201d70d96f22a165b2a590e9599210169d
@@ -1289,7 +1364,7 @@ dependencies:
     .agents/skills/vueuse-functions/references/reactify.md: sha256:e09b52ccefd75ef8951e744e892799f0cdbd64e10462f0c307f8c79ebc414cb8
     .agents/skills/vueuse-functions/references/reactifyObject.md: sha256:38d6bd16dffd13abf893a6a33ef2d7a7a3514e4810865ae404b8a7054df02a5f
     .agents/skills/vueuse-functions/references/reactiveComputed.md: sha256:e77c31e7da5c85b2976c330aef5f02292ce78ee9cf974f51595ef3751f3deef0
-    .agents/skills/vueuse-functions/references/reactiveOmit.md: sha256:06021647f000be3a6dd33eece42db32b31f13a59d8e967539b9b3d1ee9ac63c6
+    .agents/skills/vueuse-functions/references/reactiveOmit.md: sha256:c0a34b9cec9630980293a3bba854685efb9fad860bfbf84432887941567d4e2d
     .agents/skills/vueuse-functions/references/reactivePick.md: sha256:ec20b59e63ba42c17b1973fe83d4a8f550a6e114b6f6477705b480678addf06d
     .agents/skills/vueuse-functions/references/refAutoReset.md: sha256:ec83c77303e99cddac04a25b74e21e7860412f88084da7a239215ccbeb982288
     .agents/skills/vueuse-functions/references/refDebounced.md: sha256:2602eadb5103a66fe8fa1e9b1972866b6301617f422e3dfe4f385cd8926daed8
@@ -1334,7 +1409,7 @@ dependencies:
     .agents/skills/vueuse-functions/references/useAverage.md: sha256:587ff28415451a710002b56f2de7ee7c03d29a166e10b643dac10da8068e937e
     .agents/skills/vueuse-functions/references/useAxios.md: sha256:91468e8241e390c7ca0fc2f44345716ccbe8133328d614fa50bd02ff844e8c87
     .agents/skills/vueuse-functions/references/useBase64.md: sha256:6c1c6ac203d658368695b44001ae173934de29d7dd30a2428427e9f26f53df60
-    .agents/skills/vueuse-functions/references/useBattery.md: sha256:c3acfe097e7afbc8b1bee4d90aaf4f2e9e860caf0dcfd44f029a1056f8304165
+    .agents/skills/vueuse-functions/references/useBattery.md: sha256:1c13f26b27d2001c3e73f232ff373f836ae8562a55ab61e12531a400ccaaafc4
     .agents/skills/vueuse-functions/references/useBluetooth.md: sha256:48a5d47c82360f7bfcba2b624be7a735b3a16d99de3aa9678f32333304718c11
     .agents/skills/vueuse-functions/references/useBreakpoints.md: sha256:42510de5fc7d4cb034ee499c12bb24fd0fe1b8cff6a1dd4466a9bb7057305446
     .agents/skills/vueuse-functions/references/useBroadcastChannel.md: sha256:629812275ffc2bf2d126c66a58ec39ca53239b50fde766dc5aa85e37de2e4751
@@ -1349,7 +1424,7 @@ dependencies:
     .agents/skills/vueuse-functions/references/useColorMode.md: sha256:5a1cb244cd4cf1641be5feee115e98911a64f23dedf26f13a5711cc53b9697b1
     .agents/skills/vueuse-functions/references/useConfirmDialog.md: sha256:023d0ee359871d39ec10844448765c4fc51ee3b7ac7a90626a6d69df98ce81e8
     .agents/skills/vueuse-functions/references/useCookies.md: sha256:22c1f1ef60150e2067de151197b07ddf9ecef88e2369101ddfb65c6c5c69dd4c
-    .agents/skills/vueuse-functions/references/useCountdown.md: sha256:7e33c7a03fb78a2c3a10dae6f894bea3b4ec7ba298d7144ab1be3bae9a8f9e29
+    .agents/skills/vueuse-functions/references/useCountdown.md: sha256:564aa07defa6f1721ee14a0965928887d7ebd9b40ac2ce2a7fecf0089d1dd400
     .agents/skills/vueuse-functions/references/useCounter.md: sha256:5a60fbcfcdd2f98b0cecf62b73483af26ebd299abcb126fe8286729f64d4eb22
     .agents/skills/vueuse-functions/references/useCssSupports.md: sha256:f1d5de50de2057dbfd10eff772feab47242b706ee7f23bfa29befa882286c1c6
     .agents/skills/vueuse-functions/references/useCssVar.md: sha256:fdcfcd678a5220e2548108d285a8963f3cc1d436c6cb4bb9ca63c1899a63c0ee
@@ -1371,7 +1446,7 @@ dependencies:
     .agents/skills/vueuse-functions/references/useElementBounding.md: sha256:fc5825b79aa7a5a7ace599d5763c06ea060565bdc65cbfe603fe734a9adf38b8
     .agents/skills/vueuse-functions/references/useElementByPoint.md: sha256:9a4c5ee890e9c1a56a0d4640807608e70c7a60040742eb3b5d18a9c82c5b9ccf
     .agents/skills/vueuse-functions/references/useElementHover.md: sha256:f0d5db48bbf1d4948a7d5d44b8b4f08bcf98cfbe97bd8a276c27d9c3dd0e8802
-    .agents/skills/vueuse-functions/references/useElementOverflow.md: sha256:36c12072336fe0702034d0e5884298f809561437b805fe02f69fe23969d97c99
+    .agents/skills/vueuse-functions/references/useElementOverflow.md: sha256:04d1e8a6bc3b63889b808487e8ee407a56a3557d379d29c32459c82af113f689
     .agents/skills/vueuse-functions/references/useElementSize.md: sha256:7ce07a9a4a143a754e04c20a6ceff46efe9c925bee8642bbfc2c21cae606746d
     .agents/skills/vueuse-functions/references/useElementVisibility.md: sha256:71f6aed9041cf3216133a95b331ea1539beca3b605e32fae8fb0dc3d29ed4fa9
     .agents/skills/vueuse-functions/references/useEventBus.md: sha256:0a1ad55654b2bf3d11109554fa2cff7b4aa43e27f3aa1801064dcbd73fc42fdb
@@ -1380,7 +1455,7 @@ dependencies:
     .agents/skills/vueuse-functions/references/useExtractedObservable.md: sha256:f59ace8c9aac254ccd9deea3415d76a94bfc22d4cefefd7f208fe2d203519163
     .agents/skills/vueuse-functions/references/useEyeDropper.md: sha256:b55a75e0e074f5ca16cfad9016a2cac87ebc7b4217e13d053f5157147edc1989
     .agents/skills/vueuse-functions/references/useFavicon.md: sha256:686a53d31c453c470c5226501790b63e18b7bbc38a2568729726b730fcf5bb90
-    .agents/skills/vueuse-functions/references/useFetch.md: sha256:abdf558236c498adb4aba893bdb219b84e4aa7e21c3080ca542e7f957f210f96
+    .agents/skills/vueuse-functions/references/useFetch.md: sha256:7e8403846fc3bbbcfb4ff2e40be20d4073828ba74129df4dd06bf7cf597406cd
     .agents/skills/vueuse-functions/references/useFileDialog.md: sha256:1890096f821c5479c67fc1629dbff780ed9f5bc8c8beddff0caf218f497cae68
     .agents/skills/vueuse-functions/references/useFileSystemAccess.md: sha256:61fc484d99f215b7bf40139176b6fa91f27ce0a68414192ce5e26e15cf1ef96d
     .agents/skills/vueuse-functions/references/useFirestore.md: sha256:cf59a9fb9d8620a98a755ae77666a9ec0041da618b61e903873f10d8d2ace8a0
@@ -1394,7 +1469,7 @@ dependencies:
     .agents/skills/vueuse-functions/references/useGamepad.md: sha256:a7ea4f814c374442999de01f29e0b4221cd97d1a1dbff90ca3204f99a01d5ceb
     .agents/skills/vueuse-functions/references/useGeolocation.md: sha256:90303e5a29de99ed7d2c9d11f578388a5fbd61e13cc96aece76532552d2ec190
     .agents/skills/vueuse-functions/references/useIDBKeyval.md: sha256:9e4f6cf5857714480ffdf9c50b707f8089df29baf2ca300f336a7cd8a2502671
-    .agents/skills/vueuse-functions/references/useIdle.md: sha256:3fb458dec5eb08ed81c6347e750b203356737c19fbed58bad1345ea88f6fe256
+    .agents/skills/vueuse-functions/references/useIdle.md: sha256:f95ed7b2c8607db03c10bb8fb92ffa6a6bb956a3a8e04320df5733d905d35bac
     .agents/skills/vueuse-functions/references/useImage.md: sha256:4a33cfddf99675a1f4f99301e497ac45a2e198c1c6c45873b3a73d27530980c0
     .agents/skills/vueuse-functions/references/useInfiniteScroll.md: sha256:a5556984c93872623cc95a5f49d962726b6e0df22d35ae37ddf7e259b1f607f8
     .agents/skills/vueuse-functions/references/useIntersectionObserver.md: sha256:f083a0c606907d5b24f1d7870f05b3f8cbb05ab1445c66a1bc9d41506c4f4e32
@@ -1406,6 +1481,7 @@ dependencies:
     .agents/skills/vueuse-functions/references/useJwt.md: sha256:a1a5de113dd2e57338bf4b62e5ae28aad29bb9860898ccdb35d38ce33a9fdb28
     .agents/skills/vueuse-functions/references/useKeyModifier.md: sha256:8b6887b5898e7a8d2ecfea8d3170ee6c6bae8b959ccfa73659dfcc4d18d2b553
     .agents/skills/vueuse-functions/references/useLastChanged.md: sha256:49923cbae61983be901940258a78c0858b672f0faa516c31282f8575c99f7bca
+    .agents/skills/vueuse-functions/references/useLiveAnnouncer.md: sha256:e327fbb081ded87614a8ecc595852c3b02b32d803b2f9a4b4a23efdf5b2f5724
     .agents/skills/vueuse-functions/references/useLocalStorage.md: sha256:f17a8fb769164ee096222d233db51c78e3a1b613c8496949bf5fb5a79be58e22
     .agents/skills/vueuse-functions/references/useMagicKeys.md: sha256:70bd22fab3ed9c10f493151d6f1101b58ac8e2bcdd3f2f15a6625a9c30b6bdb5
     .agents/skills/vueuse-functions/references/useManualRefHistory.md: sha256:35ee11fb580918aa14672fa8c0ff9b25b4a1eb0b32d073a0c4c7a90cb512b413
@@ -1417,7 +1493,7 @@ dependencies:
     .agents/skills/vueuse-functions/references/useMemory.md: sha256:952fa573a644d57af39303243f9bb2c0c6ff847be1115307a00aa04947313ef1
     .agents/skills/vueuse-functions/references/useMin.md: sha256:40557b6dc75ed299c5d2b0303d3fdb8207cead90440db6dd2989c4d4a0c9a1ca
     .agents/skills/vueuse-functions/references/useMounted.md: sha256:46e8e03b2e57f7fd1a1712767335faad58252376f70b01725d6c7761e2240ee1
-    .agents/skills/vueuse-functions/references/useMouse.md: sha256:567b7a2361801d0e004f638ffdd2aecefbc0f2270d68b43123f3dd48d3bcbe0b
+    .agents/skills/vueuse-functions/references/useMouse.md: sha256:012d14a9fffcd80b382e6fff65df27cd5a2152e2c15242c991ab777ac27ec36e
     .agents/skills/vueuse-functions/references/useMouseInElement.md: sha256:a3e0de0f45e9fd610ea8b1221274bc4d9724f3f137517f9e0c3b7315c57abc26
     .agents/skills/vueuse-functions/references/useMousePressed.md: sha256:dcd8eb5bbe22bc13443a3d845fea246e2a9439a5dff2cb75d16a07a8166c9ee6
     .agents/skills/vueuse-functions/references/useMutationObserver.md: sha256:8c75d8e6fe53aab1cae57094ca8cc3494bc80c363597368cb673776884385be1
@@ -1477,9 +1553,10 @@ dependencies:
     .agents/skills/vueuse-functions/references/useSupported.md: sha256:851afe051e3ee8a25486c9fcbac9436ae4f8b9ad28b0bc0e1c0fd0856be71937
     .agents/skills/vueuse-functions/references/useSwipe.md: sha256:80d36644cbbf4c1e8bb7eeda9fca70cf38231d83d62d7c02e48cb2932c58f798
     .agents/skills/vueuse-functions/references/useTemplateRefsList.md: sha256:e32c4076dca47d17f6f493a707eb57773a22e05b1dd36aae4725e304514453c5
+    .agents/skills/vueuse-functions/references/useTemporalNow.md: sha256:8080ae1d420ffea4a790ef05b6dd40c40d3c3efc244df1a5d4e9984c958cf098
     .agents/skills/vueuse-functions/references/useTextDirection.md: sha256:82e44c0cac58572a9fe3f0587752301fa302bdadbc2266e78f3ec7bd520de7cf
     .agents/skills/vueuse-functions/references/useTextSelection.md: sha256:fe4a606f2e8da35d4250b608e8bd7cd25deb85b63a60dde12741a2c0ee583b58
-    .agents/skills/vueuse-functions/references/useTextareaAutosize.md: sha256:e4e1512b3fd6b9f3642e16407dbc6929888a100c87175cc3dea45eae9cd7742e
+    .agents/skills/vueuse-functions/references/useTextareaAutosize.md: sha256:dae0d2fa0d93273ef8e2739e3985f4b19a4ba3c29ace01161a7ae3b767409f3f
     .agents/skills/vueuse-functions/references/useThrottleFn.md: sha256:025e14e8f1513c8bcbeca45f5fe4e11f668cbd8f1a8cfc14182ba4e8da9f68d4
     .agents/skills/vueuse-functions/references/useThrottledRefHistory.md: sha256:e5d38de5baf9fdca5a44a5c56033312ed1605dc8e723e6a83402598d7594c110
     .agents/skills/vueuse-functions/references/useTimeAgo.md: sha256:9fda8a54576e200bfb5e52ebf309b583d74117d86e7d7a92b471fe8a9d166ca2
@@ -1501,6 +1578,7 @@ dependencies:
     .agents/skills/vueuse-functions/references/useVibrate.md: sha256:c545b53fce30cdc99b02ffed5b2b04ee07b57a2287ce681c022772ca8b757363
     .agents/skills/vueuse-functions/references/useVirtualList.md: sha256:9d27da4fb06d3a3860fde13175e277f940fcd31f84186b1c53c7577a0f59069d
     .agents/skills/vueuse-functions/references/useWakeLock.md: sha256:3eb9000244e7e478c029b5f1075c08dd8b0a2f1b178635f539cc6dd8da37b619
+    .agents/skills/vueuse-functions/references/useWebMCP.md: sha256:5dd17bc2387909cfe113a6572b9e236240a4715ac4c6b380caa68c75cb8a8496
     .agents/skills/vueuse-functions/references/useWebNotification.md: sha256:0112ca0a331e59accc79e9467a86dde63d02a1c178f69b389acbafb8d5405884
     .agents/skills/vueuse-functions/references/useWebSocket.md: sha256:c9aba94052393a3dba8986a2f65b456defaa5645e2233ddd3696d2040f69967e
     .agents/skills/vueuse-functions/references/useWebWorker.md: sha256:4bc9240e3bc14c5e5db8e3c5b41b63d9b23ad286b5ae86606640a1b744999934
@@ -1523,7 +1601,11 @@ dependencies:
     .agents/skills/vueuse-functions/references/watchTriggerable.md: sha256:0320c96a1d2b4b4fd44cb007ff15c6be99ebc821609347fdc0fd9d4fc81a956b
     .agents/skills/vueuse-functions/references/watchWithFilter.md: sha256:78e6f9e2b099873e21359d424344bc4b488e8fa64ae9a44c553b6420def35117
     .agents/skills/vueuse-functions/references/whenever.md: sha256:3f414db7da638478ae17699ed57c1ea470c8c8c5f17373a469f35f1241333553
-  content_hash: sha256:612a11e8af3f9c01b433ed42dc8b8534b5d8732f60649d5170bcc5728b0669cb
+  content_hash: sha256:35477a94a96df1bffe5824683d33318cf13a59256bc0ef56fec554d7514002ea
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:44d916aa917ef8232a46995f444a3997956468ced8bef4354a60671bc5d4c2f4
 deployments:
 - kind: project-relative
   target: agent-skills
@@ -1536,13 +1618,22 @@ deployments:
   content_hash: null
 - kind: project-relative
   target: agent-skills
+  value: .agents/skills/apm-usage/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
+  active_owner: microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
+  content_hash: sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+- kind: project-relative
+  target: agent-skills
   value: .agents/skills/apm-usage/SKILL.md
   runtime: null
   scope: project
   owners:
   - microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
   active_owner: microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
-  content_hash: sha256:715b6d3497d5ca30f4751463091b8ff7cd85dc51e375d2176aea8f0867081c38
+  content_hash: sha256:ea6d9154469f0a482f5dbfa84e7cee83683653fb62735f566cb51bcb44afade7
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/apm-usage/authentication.md
@@ -1551,7 +1642,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
   active_owner: microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
-  content_hash: sha256:12b24d08eef2fa4ff33752297d2e080c381144669a7c5ed42b352a1171dad4c3
+  content_hash: sha256:4711e131ce7b54b8e110a41b3722803f1ede2c0f778a166bb5c9a7937bea2834
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/apm-usage/commands.md
@@ -1560,7 +1651,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
   active_owner: microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
-  content_hash: sha256:ae8b793b4d907dd7ffe449d9261574121cb8141c24fb3406f4217d319ed51227
+  content_hash: sha256:67ef25d4811c743ff573c3134aff43072b66a88fcfd4c67a8c9d93ac8b927f70
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/apm-usage/dependencies.md
@@ -1569,7 +1660,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
   active_owner: microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
-  content_hash: sha256:25608884d3e0839fa5d421fb43ab950f24506188cd530e48e3277a20d7a75634
+  content_hash: sha256:3d9a059e7c88df79a510471b48b0539be22c78fbf17cc31fbc73beef3da3936d
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/apm-usage/governance.md
@@ -1578,7 +1669,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
   active_owner: microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
-  content_hash: sha256:7489356994e05d984348af6b37504b40971a80dcccde12c25cf2398926ea1aeb
+  content_hash: sha256:1691a749bc3afdcdcb8e0a1df5783e44038381bcb682d67cc38e60a7943f56c6
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/apm-usage/installation.md
@@ -1596,7 +1687,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
   active_owner: microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
-  content_hash: sha256:3aa51296a70099a81feed7447ac21bc82dceb79b8bdf18ce547fd4667691ea29
+  content_hash: sha256:249e4797ed27b5c9df06f51365781bb21065131c76ab1a0a0eaf1e19bfcf56aa
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/apm-usage/troubleshooting.md
@@ -1605,7 +1696,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
   active_owner: microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
-  content_hash: sha256:dae797b388dcb591c2276e8d2c07aee2a5313c5188aae15c4486bb7fee4065cd
+  content_hash: sha256:8ccdb12268da67f484706f825f7b5ae8fdb9bc9960defdf4212093d480b36313
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/apm-usage/workflow.md
@@ -1614,7 +1705,7 @@ deployments:
   owners:
   - microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
   active_owner: microsoft/apm/packages/apm-guide/.apm/skills/apm-usage
-  content_hash: sha256:1bbb710fa9fd710aa2258aea52f6d905c6a2b3d366a1fdc723b028b4bfd2dbae
+  content_hash: sha256:3fd38f78fe8efdd085fe7d82b3f7117c3cb065bf1a722bfa82ee348b7f25cc23
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/create-pr-with-evidence-skill
@@ -1707,6 +1798,15 @@ deployments:
   content_hash: null
 - kind: project-relative
   target: agent-skills
+  value: .agents/skills/grill-me/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills/skills/productivity/grill-me
+  active_owner: mattpocock/skills/skills/productivity/grill-me
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: agent-skills
   value: .agents/skills/grill-me/SKILL.md
   runtime: null
   scope: project
@@ -1741,6 +1841,15 @@ deployments:
   - antfu/skills/skills/pinia
   active_owner: antfu/skills/skills/pinia
   content_hash: sha256:47bfd4333c0001384506f0a5ee4a9ddff270a34b464006a21b0af56bca3a75c6
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/pinia/LICENSE.md
+  runtime: null
+  scope: project
+  owners:
+  - antfu/skills/skills/pinia
+  active_owner: antfu/skills/skills/pinia
+  content_hash: sha256:2a596f697b619094b6f4067936e0f385027a393bce32211383db0478774c1cb2
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/pinia/SKILL.md
@@ -1849,6 +1958,15 @@ deployments:
   - antfu/skills/skills/pnpm
   active_owner: antfu/skills/skills/pnpm
   content_hash: sha256:fa4272966ae339865694878764ae5f0fc4a918dda0dbc01be8edc60f42d0c420
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/pnpm/LICENSE.md
+  runtime: null
+  scope: project
+  owners:
+  - antfu/skills/skills/pnpm
+  active_owner: antfu/skills/skills/pnpm
+  content_hash: sha256:2a596f697b619094b6f4067936e0f385027a393bce32211383db0478774c1cb2
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/pnpm/SKILL.md
@@ -1968,6 +2086,15 @@ deployments:
   content_hash: sha256:58ca367778061960c04a61b6e711b60106f043d8d74ceb7b4d1b21e89544fc26
 - kind: project-relative
   target: agent-skills
+  value: .agents/skills/pnpm/references/features-multi-ecosystem.md
+  runtime: null
+  scope: project
+  owners:
+  - antfu/skills/skills/pnpm
+  active_owner: antfu/skills/skills/pnpm
+  content_hash: sha256:450a6611d21d4537015ae0e5bcbac23f896462d32c860177dbf1bf014b9ce9fc
+- kind: project-relative
+  target: agent-skills
   value: .agents/skills/pnpm/references/features-overrides.md
   runtime: null
   scope: project
@@ -2002,6 +2129,24 @@ deployments:
   - antfu/skills/skills/pnpm
   active_owner: antfu/skills/skills/pnpm
   content_hash: sha256:60b330f2f9f4169bc0f538fedbec8fa171c812d2808fcb4a745747c6159335c0
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/pnpm/references/features-task-orchestration.md
+  runtime: null
+  scope: project
+  owners:
+  - antfu/skills/skills/pnpm
+  active_owner: antfu/skills/skills/pnpm
+  content_hash: sha256:19b9073fd1a099c447608b0517b42fe13655a3e41c01da7290e357b6abfbd8a2
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/pnpm/references/features-versioning.md
+  runtime: null
+  scope: project
+  owners:
+  - antfu/skills/skills/pnpm
+  active_owner: antfu/skills/skills/pnpm
+  content_hash: sha256:fde4ca26942ed7203456c881e7c7332cd2bc71112747227cea87659997be08cb
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/rust-skills
@@ -4758,13 +4903,22 @@ deployments:
   content_hash: null
 - kind: project-relative
   target: agent-skills
+  value: .agents/skills/stop-that-shit/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - lennney/stop-that-shit/skills/stop-that-shit
+  active_owner: lennney/stop-that-shit/skills/stop-that-shit
+  content_hash: sha256:fd3dedc4895151462fe37e0140082568534d6a39169065d68a5d521fdeff8fa4
+- kind: project-relative
+  target: agent-skills
   value: .agents/skills/stop-that-shit/SKILL.md
   runtime: null
   scope: project
   owners:
   - lennney/stop-that-shit/skills/stop-that-shit
   active_owner: lennney/stop-that-shit/skills/stop-that-shit
-  content_hash: sha256:d414f5d6532230cef2ee104c9bd8f77507114026e5497245fb794ee46088283b
+  content_hash: sha256:d2c9fbe048652ddeb7aefea3733f27cab6140cd5c0bc718556fe758ffdd846bd
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/stop-that-shit/agents/openai.yaml
@@ -4783,6 +4937,15 @@ deployments:
   - lennney/stop-that-shit/skills/stss
   active_owner: lennney/stop-that-shit/skills/stss
   content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/stss/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - lennney/stop-that-shit/skills/stss
+  active_owner: lennney/stop-that-shit/skills/stss
+  content_hash: sha256:fd3dedc4895151462fe37e0140082568534d6a39169065d68a5d521fdeff8fa4
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/stss/SKILL.md
@@ -4828,6 +4991,15 @@ deployments:
   - antfu/skills/skills/vite
   active_owner: antfu/skills/skills/vite
   content_hash: sha256:6617ea71d23126c7f357b61bfda7d3e2c5258cdd46a0f70e6ee8cd93d31c74cb
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/vite/LICENSE.md
+  runtime: null
+  scope: project
+  owners:
+  - antfu/skills/skills/vite
+  active_owner: antfu/skills/skills/vite
+  content_hash: sha256:2a596f697b619094b6f4067936e0f385027a393bce32211383db0478774c1cb2
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/vite/SKILL.md
@@ -4909,6 +5081,15 @@ deployments:
   - vuejs-ai/skills/skills/vue-best-practices
   active_owner: vuejs-ai/skills/skills/vue-best-practices
   content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/vue-best-practices/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - vuejs-ai/skills/skills/vue-best-practices
+  active_owner: vuejs-ai/skills/skills/vue-best-practices
+  content_hash: sha256:2ea4e714425cf682879c4dea3d0d0a1a379a1418f463063f9eea1aa709ad946d
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/vue-best-practices/SKILL.md
@@ -5127,6 +5308,15 @@ deployments:
   content_hash: null
 - kind: project-relative
   target: agent-skills
+  value: .agents/skills/vue-testing-best-practices/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - vuejs-ai/skills/skills/vue-testing-best-practices
+  active_owner: vuejs-ai/skills/skills/vue-testing-best-practices
+  content_hash: sha256:2ea4e714425cf682879c4dea3d0d0a1a379a1418f463063f9eea1aa709ad946d
+- kind: project-relative
+  target: agent-skills
   value: .agents/skills/vue-testing-best-practices/SKILL.md
   runtime: null
   scope: project
@@ -5244,6 +5434,15 @@ deployments:
   content_hash: sha256:a1cca834d41b52e2f6e20fd3b21d9c6bf1101fafc253b8d28cd199e17ec382a5
 - kind: project-relative
   target: agent-skills
+  value: .agents/skills/vue/LICENSE.md
+  runtime: null
+  scope: project
+  owners:
+  - antfu/skills/skills/vue
+  active_owner: antfu/skills/skills/vue
+  content_hash: sha256:2a596f697b619094b6f4067936e0f385027a393bce32211383db0478774c1cb2
+- kind: project-relative
+  target: agent-skills
   value: .agents/skills/vue/SKILL.md
   runtime: null
   scope: project
@@ -5287,6 +5486,15 @@ deployments:
   - vueuse/skills/skills/vueuse-functions
   active_owner: vueuse/skills/skills/vueuse-functions
   content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/vueuse-functions/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - vueuse/skills/skills/vueuse-functions
+  active_owner: vueuse/skills/skills/vueuse-functions
+  content_hash: sha256:44d916aa917ef8232a46995f444a3997956468ced8bef4354a60671bc5d4c2f4
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/vueuse-functions/SKILL.md
@@ -5601,7 +5809,7 @@ deployments:
   owners:
   - vueuse/skills/skills/vueuse-functions
   active_owner: vueuse/skills/skills/vueuse-functions
-  content_hash: sha256:06021647f000be3a6dd33eece42db32b31f13a59d8e967539b9b3d1ee9ac63c6
+  content_hash: sha256:c0a34b9cec9630980293a3bba854685efb9fad860bfbf84432887941567d4e2d
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/vueuse-functions/references/reactivePick.md
@@ -6006,7 +6214,7 @@ deployments:
   owners:
   - vueuse/skills/skills/vueuse-functions
   active_owner: vueuse/skills/skills/vueuse-functions
-  content_hash: sha256:c3acfe097e7afbc8b1bee4d90aaf4f2e9e860caf0dcfd44f029a1056f8304165
+  content_hash: sha256:1c13f26b27d2001c3e73f232ff373f836ae8562a55ab61e12531a400ccaaafc4
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/vueuse-functions/references/useBluetooth.md
@@ -6141,7 +6349,7 @@ deployments:
   owners:
   - vueuse/skills/skills/vueuse-functions
   active_owner: vueuse/skills/skills/vueuse-functions
-  content_hash: sha256:7e33c7a03fb78a2c3a10dae6f894bea3b4ec7ba298d7144ab1be3bae9a8f9e29
+  content_hash: sha256:564aa07defa6f1721ee14a0965928887d7ebd9b40ac2ce2a7fecf0089d1dd400
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/vueuse-functions/references/useCounter.md
@@ -6339,7 +6547,7 @@ deployments:
   owners:
   - vueuse/skills/skills/vueuse-functions
   active_owner: vueuse/skills/skills/vueuse-functions
-  content_hash: sha256:36c12072336fe0702034d0e5884298f809561437b805fe02f69fe23969d97c99
+  content_hash: sha256:04d1e8a6bc3b63889b808487e8ee407a56a3557d379d29c32459c82af113f689
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/vueuse-functions/references/useElementSize.md
@@ -6420,7 +6628,7 @@ deployments:
   owners:
   - vueuse/skills/skills/vueuse-functions
   active_owner: vueuse/skills/skills/vueuse-functions
-  content_hash: sha256:abdf558236c498adb4aba893bdb219b84e4aa7e21c3080ca542e7f957f210f96
+  content_hash: sha256:7e8403846fc3bbbcfb4ff2e40be20d4073828ba74129df4dd06bf7cf597406cd
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/vueuse-functions/references/useFileDialog.md
@@ -6546,7 +6754,7 @@ deployments:
   owners:
   - vueuse/skills/skills/vueuse-functions
   active_owner: vueuse/skills/skills/vueuse-functions
-  content_hash: sha256:3fb458dec5eb08ed81c6347e750b203356737c19fbed58bad1345ea88f6fe256
+  content_hash: sha256:f95ed7b2c8607db03c10bb8fb92ffa6a6bb956a3a8e04320df5733d905d35bac
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/vueuse-functions/references/useImage.md
@@ -6646,6 +6854,15 @@ deployments:
   - vueuse/skills/skills/vueuse-functions
   active_owner: vueuse/skills/skills/vueuse-functions
   content_hash: sha256:49923cbae61983be901940258a78c0858b672f0faa516c31282f8575c99f7bca
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/vueuse-functions/references/useLiveAnnouncer.md
+  runtime: null
+  scope: project
+  owners:
+  - vueuse/skills/skills/vueuse-functions
+  active_owner: vueuse/skills/skills/vueuse-functions
+  content_hash: sha256:e327fbb081ded87614a8ecc595852c3b02b32d803b2f9a4b4a23efdf5b2f5724
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/vueuse-functions/references/useLocalStorage.md
@@ -6753,7 +6970,7 @@ deployments:
   owners:
   - vueuse/skills/skills/vueuse-functions
   active_owner: vueuse/skills/skills/vueuse-functions
-  content_hash: sha256:567b7a2361801d0e004f638ffdd2aecefbc0f2270d68b43123f3dd48d3bcbe0b
+  content_hash: sha256:012d14a9fffcd80b382e6fff65df27cd5a2152e2c15242c991ab777ac27ec36e
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/vueuse-functions/references/useMouseInElement.md
@@ -7287,6 +7504,15 @@ deployments:
   content_hash: sha256:e32c4076dca47d17f6f493a707eb57773a22e05b1dd36aae4725e304514453c5
 - kind: project-relative
   target: agent-skills
+  value: .agents/skills/vueuse-functions/references/useTemporalNow.md
+  runtime: null
+  scope: project
+  owners:
+  - vueuse/skills/skills/vueuse-functions
+  active_owner: vueuse/skills/skills/vueuse-functions
+  content_hash: sha256:8080ae1d420ffea4a790ef05b6dd40c40d3c3efc244df1a5d4e9984c958cf098
+- kind: project-relative
+  target: agent-skills
   value: .agents/skills/vueuse-functions/references/useTextDirection.md
   runtime: null
   scope: project
@@ -7311,7 +7537,7 @@ deployments:
   owners:
   - vueuse/skills/skills/vueuse-functions
   active_owner: vueuse/skills/skills/vueuse-functions
-  content_hash: sha256:e4e1512b3fd6b9f3642e16407dbc6929888a100c87175cc3dea45eae9cd7742e
+  content_hash: sha256:dae0d2fa0d93273ef8e2739e3985f4b19a4ba3c29ace01161a7ae3b767409f3f
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/vueuse-functions/references/useThrottleFn.md
@@ -7501,6 +7727,15 @@ deployments:
   - vueuse/skills/skills/vueuse-functions
   active_owner: vueuse/skills/skills/vueuse-functions
   content_hash: sha256:3eb9000244e7e478c029b5f1075c08dd8b0a2f1b178635f539cc6dd8da37b619
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/vueuse-functions/references/useWebMCP.md
+  runtime: null
+  scope: project
+  owners:
+  - vueuse/skills/skills/vueuse-functions
+  active_owner: vueuse/skills/skills/vueuse-functions
+  content_hash: sha256:5dd17bc2387909cfe113a6572b9e236240a4715ac4c6b380caa68c75cb8a8496
 - kind: project-relative
   target: agent-skills
   value: .agents/skills/vueuse-functions/references/useWebNotification.md
