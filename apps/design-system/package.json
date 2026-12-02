@@ -28,7 +28,7 @@
     "@storybook/addon-vitest": "catalog:",
     "@storybook/vue3": "catalog:",
     "@storybook/vue3-vite": "catalog:",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "@unhead/vue": "catalog:",
     "@vitejs/plugin-vue": "catalog:",
     "@vitest/browser-playwright": "catalog:storybook",

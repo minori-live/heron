@@ -8,11 +8,17 @@
     "drizzleOrm": "0.45.3",
     "truceStateEncoder": "6.3.0"
   },
+  "physicalUpgrade": {
+    "reason": "PGlite 0.6.x embeds PostgreSQL 19 and cannot open PGDATA produced by 0.5.x (PostgreSQL 18). The committed archive was upgraded with the official pg_dump path so the fixture stays loadable without changing logical project rows or opaque plug-in state bytes.",
+    "fromPglite": "0.5.17",
+    "toPglite": "0.6.1",
+    "method": "Open original archive with @electric-sql/pglite@0.5.17, dump via @electric-sql/pglite-tools@0.4.17 pgDump, restore into @electric-sql/pglite@0.6.1, then dumpDataDir(none) and gzip"
+  },
   "archive": {
     "file": "legacy-builtins-0.6.4.hrs.gz",
-    "sha256": "72f9c29db2855e83156b463f0c0efa7712125d0192101498fd9ca604b2d659d4",
-    "rawSha256": "0292c67498ee8669af3b9a908c2b02bf6d6b5b828eee3ecf71559630d72ae8e7",
-    "rawBytes": 41956352
+    "sha256": "08a1fe3c9eb136bbd079ad864e5c29a5ca2ee46991a83b06682a963caf8098cb",
+    "rawSha256": "821bb1574050c2c2874d436d5807eb033bc4942f05ae461d55e66aecee34bac5",
+    "rawBytes": 41755648
   },
   "states": [
     {

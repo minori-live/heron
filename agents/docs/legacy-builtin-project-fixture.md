@@ -71,3 +71,10 @@ saves an unrelated project note and reopens the new archive to ensure the state
 survives another save. Native plug-in restoration, sound, editor opening, and
 catalog relocation belong to the host integration acceptance checks; this
 database regression does not claim to verify those behaviors.
+
+PGlite 0.6.x embeds PostgreSQL 19 and cannot initialize PGDATA from 0.5.x
+(PostgreSQL 18). The committed `.hrs.gz` was therefore physically upgraded with
+the official `pg_dump` path (`@electric-sql/pglite@0.5.17` →
+`@electric-sql/pglite-tools@0.4.17` → `@electric-sql/pglite@0.6.1`) so the
+fixture stays loadable. Logical project rows and the opaque plug-in state bytes
+were verified unchanged; see `provenance.json` `physicalUpgrade`.
