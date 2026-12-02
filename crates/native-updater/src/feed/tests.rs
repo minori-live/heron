@@ -15,23 +15,55 @@ fn native_channel_rejects_downgrades_and_other_installers() {
     let linux = ("linux-x64", "x86_64.AppImage");
     let current = Version::parse("1.0.0-beta.2").unwrap();
     assert!(
-        parse(&manifest("1.0.0-beta.1"), &current, linux)
+        parse(&manifest("1.0.0-beta.1"), &current, linux, FromHost::Native)
             .unwrap()
             .is_none()
     );
-    assert!(parse(&manifest("1.0.0-rc.1"), &current, linux).is_err());
+    assert!(parse(&manifest("1.0.0-rc.1"), &current, linux, FromHost::Native).is_err());
     assert!(
-        parse(&manifest("1.0.0"), &current, linux)
+        parse(&manifest("1.0.0"), &current, linux, FromHost::Native)
             .unwrap()
             .is_some()
     );
     let stable = Version::parse("1.0.0").unwrap();
-    assert!(parse(&manifest("2.0.0-beta.1"), &stable, linux).is_err());
+    assert!(parse(&manifest("2.0.0-beta.1"), &stable, linux, FromHost::Native).is_err());
     assert!(
         parse(
             &manifest("2.0.0"),
             &stable,
-            ("windows-x64", "Windows-AMD64.exe")
+            ("windows-x64", "Windows-AMD64.exe"),
+            FromHost::Native
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn same_tag_migrates_electron_once_without_reinstalling_native_or_downgrading() {
+    let linux = ("linux-x64", "x86_64.AppImage");
+    let current = Version::new(1, 1, 0);
+    let same = manifest("1.1.0");
+    assert!(
+        parse(&same, &current, linux, FromHost::Electron)
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        parse(&same, &current, linux, FromHost::Native)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        parse(&manifest("1.0.9"), &current, linux, FromHost::Electron)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        parse(
+            &manifest("1.2.0-beta.1"),
+            &current,
+            linux,
+            FromHost::Electron
         )
         .is_err()
     );
@@ -49,7 +81,7 @@ fn offline_and_interrupted_updates_preserve_prior_package_and_project() {
         .build()
         .new_agent();
     assert_eq!(
-        fetch(&loopback, &url, &current, linux),
+        fetch(&loopback, &url, &current, linux, FromHost::Native),
         Err(Failure::Network)
     );
     let fixture = tempfile::tempdir().unwrap();
@@ -58,7 +90,9 @@ fn offline_and_interrupted_updates_preserve_prior_package_and_project() {
     std::fs::write(&project, b"project").unwrap();
     std::fs::write(&app, b"previous").unwrap();
     let cache = fixture.path().join("downloads");
-    let offer = parse(&manifest("1.1.0"), &current, linux).unwrap().unwrap();
+    let offer = parse(&manifest("1.1.0"), &current, linux, FromHost::Native)
+        .unwrap()
+        .unwrap();
     let flag = Transfer::default();
     let socket = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = socket.local_addr().unwrap();

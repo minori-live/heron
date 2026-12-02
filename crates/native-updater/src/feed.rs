@@ -10,7 +10,7 @@ use std::{
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Failure {
+pub enum Failure {
     Network,
     Metadata,
     Integrity,
@@ -20,7 +20,7 @@ pub(super) enum Failure {
     Install,
 }
 impl Failure {
-    pub(super) fn message(self) -> &'static str {
+    pub fn message(self) -> &'static str {
         match self {
             Self::Network => "The update server could not be reached",
             Self::Metadata => "The update metadata is invalid",
@@ -34,7 +34,7 @@ impl Failure {
 }
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Asset {
+pub struct Asset {
     pub name: String,
     pub size: u64,
     pub sha256: String,
@@ -47,23 +47,23 @@ struct Feed {
     assets: BTreeMap<String, Asset>,
 }
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Offer {
+pub struct Offer {
     pub version: Version,
     pub asset: Asset,
 }
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Ready {
+pub struct Ready {
     pub offer: Offer,
     pub path: PathBuf,
 }
 
 #[derive(Default)]
-pub(super) struct Transfer {
+pub struct Transfer {
     pub cancel: AtomicBool,
     pub bytes: std::sync::atomic::AtomicU64,
 }
 
-pub(super) fn platform() -> Option<(&'static str, &'static str)> {
+pub fn platform() -> Option<(&'static str, &'static str)> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("windows", "x86_64") => Some(("windows-x64", "Windows-AMD64.exe")),
         ("macos", "x86_64" | "aarch64") => Some(("macos-universal", "Darwin-universal.dmg")),
@@ -72,7 +72,7 @@ pub(super) fn platform() -> Option<(&'static str, &'static str)> {
         _ => None,
     }
 }
-pub(super) fn channel(v: &Version) -> Result<&'static str, Failure> {
+pub fn channel(v: &Version) -> Result<&'static str, Failure> {
     if !v.build.is_empty() {
         return Err(Failure::Metadata);
     }
@@ -91,10 +91,17 @@ pub(super) fn channel(v: &Version) -> Result<&'static str, Failure> {
         _ => Err(Failure::Metadata),
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FromHost {
+    Native,
+    Electron,
+}
+
 fn parse(
     bytes: &[u8],
     current: &Version,
     platform: (&str, &str),
+    host: FromHost,
 ) -> Result<Option<Offer>, Failure> {
     let feed: Feed = serde_json::from_slice(bytes).map_err(|_| Failure::Metadata)?;
     let version = Version::parse(&feed.version).map_err(|_| Failure::Metadata)?;
@@ -105,7 +112,7 @@ fn parse(
     {
         return Err(Failure::Metadata);
     }
-    if version <= *current {
+    if version < *current || (version == *current && host == FromHost::Native) {
         return Ok(None);
     }
     let asset = feed.assets.get(platform.0).ok_or(Failure::Metadata)?;
@@ -134,19 +141,20 @@ fn agent() -> ureq::Agent {
         .build()
         .into()
 }
-pub(super) fn check(current: &Version) -> Result<Option<Offer>, Failure> {
+pub fn check(current: &Version, host: FromHost) -> Result<Option<Offer>, Failure> {
     let platform = platform().ok_or(Failure::Metadata)?;
     let url = format!(
         "https://heron.minori.live/updates/native/{}.json",
         channel(current)?
     );
-    fetch(&agent(), &url, current, platform)
+    fetch(&agent(), &url, current, platform, host)
 }
 fn fetch(
     agent: &ureq::Agent,
     url: &str,
     current: &Version,
     platform: (&str, &str),
+    host: FromHost,
 ) -> Result<Option<Offer>, Failure> {
     let mut body = agent
         .get(url)
@@ -158,7 +166,7 @@ fn fetch(
         .limit(32 * 1024)
         .read_to_vec()
         .map_err(|_| Failure::Metadata)?;
-    parse(&bytes, current, platform)
+    parse(&bytes, current, platform, host)
 }
 fn copy_verified(
     mut source: impl Read,
@@ -216,7 +224,7 @@ fn stage(offer: Offer, dir: &Path, body: impl Read, transfer: &Transfer) -> Resu
     tmp.persist(&ready.path).map_err(|_| Failure::Disk)?;
     Ok(ready)
 }
-pub(super) fn download(offer: Offer, dir: &Path, transfer: &Transfer) -> Result<Ready, Failure> {
+pub fn download(offer: Offer, dir: &Path, transfer: &Transfer) -> Result<Ready, Failure> {
     let ready = Ready {
         path: dir.join(&offer.asset.name),
         offer: offer.clone(),

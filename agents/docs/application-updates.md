@@ -78,7 +78,8 @@ installers in a tagged release, set the repository Actions variable
 `HERON_PUBLISH_NATIVE=true` before pushing the tag. The default release
 continues to publish the Electron installers and their existing manifests.
 The native publisher requires all four native installers, including a signed
-and notarized universal macOS DMG. The first native installation is manual.
+and notarized universal macOS DMG. Users can install these artifacts manually
+or receive them through an explicitly published Electron transition release.
 Nix users update through the pinned flake. Local builds and workflow-dispatch
 packages omit the native update client.
 
@@ -107,7 +108,49 @@ installer digest immediately before handing it to the platform.
   restores the previous file. The destination must support a writable
   directory and hard links.
 
-Run `cargo test --locked -p heron-native-desktop updates::` for the offline,
+### Migrating installed Electron releases
+
+Before pushing the transition tag, set both repository Actions variables
+`HERON_ELECTRON_NATIVE_MIGRATION=true` and `HERON_PUBLISH_NATIVE=true`.
+The tag workflow rejects a migration without native publishing. It builds a
+normal Electron installer with a migration marker embedded in main and stages
+the four native installers and their channel JSON alongside the ordinary
+Electron YAML. Publish the draft and let the manifest promotion workflow
+finish. Earlier installed Electron versions first receive the marked release
+through their usual channel. Its existing update settings and banner then
+offer **Install Heron Native**.
+
+The transition release uses the native feed for its installed channel. It can
+offer the same version for the change of host, or a newer compatible release.
+Both clients reject downgrades. Once on the native host, the same tag produces
+no further offer. Without the migration marker a packaged Electron installation
+continues using its regular updater, including the macOS update ZIP. Removing
+the variable affects future Electron builds. An already installed transition
+build retains its marker.
+
+Electron main uses its existing idle, close/save, mutation-drain and audio
+shutdown checks. The N-API adapter and native desktop use the same Rust library
+to select the platform artifact, stream and verify its length and SHA-256, and
+verify it again at handoff. Windows opens the NSIS installer for the separate
+`Heron Native` installation directory. macOS opens the notarized DMG containing
+the separate native application bundle. Cancelling either installer leaves
+the Electron application available. On Linux, the transition preserves the
+old Electron executable as `<name>.<version>.electron.previous.AppImage`
+beside the original launch path. The next native upgrade can keep its own
+`<name>.<version>.previous.AppImage` there too. A failed exec restores the
+previous executable. Installing does not convert any project file. The old
+application and its corresponding documents can be reopened independently.
+
+Release acceptance requires the published Electron YAML, native JSON and all
+four assets, a real installed pre-transition version and a transition build.
+Check the old version's update into the transition, cancel a project save, then
+confirm installation and open the new host. Verify Gatekeeper acceptance of the
+signed and notarized macOS DMG and app, Windows NSIS install/cancel, and the
+AppImage backup and relaunch on Linux x64 and arm64. Windows currently uses
+the project's unsigned installer policy. Tests with a loopback server and
+staged artifacts do not exercise those published installation chains.
+
+Run `cargo test --locked -p heron-native-updater` for the offline,
 interrupted, cancelled, digest, channel and failed-launch cases. The test uses
 a loopback HTTP fixture and temporary files. The release metadata tests in
 `apps/desktop/src/main/updates/update-assets.test.ts` also cover opt-in

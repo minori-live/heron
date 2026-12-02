@@ -69,6 +69,7 @@ jobs:
     timeout-minutes: 90
     env:
       HERON_RELEASE_BUILD: ${{ inputs.release_updates && startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push' && 'true' || 'false' }}
+      HERON_ELECTRON_NATIVE_MIGRATION: ${{ inputs.release_updates && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && vars.HERON_ELECTRON_NATIVE_MIGRATION == 'true' && 'true' || 'false' }}
     strategy:
       fail-fast: false
       matrix:

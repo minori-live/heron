@@ -2,6 +2,23 @@ import { describe, expect, it } from "vitest"
 import { releaseBuild } from "./release-build"
 
 describe("release build eligibility", () => {
+  it("embeds the native migration only in an explicitly opted-in tag", () => {
+    const environment = {
+      HERON_RELEASE_BUILD: "true",
+      GITHUB_REF: "refs/tags/v1.0.0",
+      GITHUB_EVENT_NAME: "push",
+      HERON_ELECTRON_NATIVE_MIGRATION: "true"
+    }
+    expect(releaseBuild("1.0.0", environment)).toEqual({
+      version: "1.0.0",
+      channel: "latest",
+      nativeMigration: true
+    })
+    expect(releaseBuild("1.0.0", { ...environment, HERON_RELEASE_BUILD: "false" })).toBeNull()
+    expect(
+      releaseBuild("1.0.0", { ...environment, HERON_ELECTRON_NATIVE_MIGRATION: "false" })
+    ).not.toHaveProperty("nativeMigration")
+  })
   it("keeps local and ordinary CI builds disabled, even at a tag", () => {
     expect(releaseBuild("1.0.0", {})).toBeNull()
     expect(releaseBuild("1.0.0", { GITHUB_REF: "refs/tags/v1.0.0" })).toBeNull()

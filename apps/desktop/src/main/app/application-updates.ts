@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain } from "electron"
+import { join } from "node:path"
 import { IPC_CHANNELS, IPC_PROTOCOL_VERSION } from "@heron/contracts"
 import type { ReleaseBuild } from "../../shared/release-build"
 import type { ApplicationServices } from "../ipc"
@@ -11,6 +12,8 @@ import {
   revisionConflictFailure
 } from "../ipc"
 import { UpdateService, electronUpdateDriver } from "../updates"
+import { nativeMigrationDriver } from "../updates/native-migration-driver"
+import type { UpdateDriver } from "../updates/update-service"
 
 declare const __HERON_RELEASE__: ReleaseBuild | null
 
@@ -24,15 +27,29 @@ export async function registerUpdates(
     release?.version === app.getVersion() &&
     (process.platform !== "linux" || Boolean(process.env.APPIMAGE))
   // Do not even instantiate the updater in development or packaging smoke builds.
-  const module = enabled ? await import("electron-updater") : null
-  const driver =
-    module && release ? electronUpdateDriver(module.default.autoUpdater, release.channel) : null
+  let driver: UpdateDriver | null = null
+  if (enabled && release) {
+    if (release.nativeMigration) {
+      const { NativeMigration } = await import("@heron/dsp-node")
+      const migration = new NativeMigration(
+        release.version,
+        join(app.getPath("userData"), "native-updates")
+      )
+      driver = nativeMigrationDriver(migration, () => app.quit())
+    } else {
+      const module = await import("electron-updater")
+      driver = electronUpdateDriver(module.default.autoUpdater, release.channel)
+    }
+  }
   const target = context.lifecycle.applicationState.desktopSession
   const service = new UpdateService({
     currentVersion: app.getVersion(),
     channel: driver ? release!.channel : null,
+    ...(driver && release?.nativeMigration && { targetHost: "native" }),
     driver,
-    hasProject: () => context.projects.current !== null,
+    hasProject: () =>
+      context.projects.current !== null ||
+      Boolean(release?.nativeMigration && context.liveDocuments?.current),
     prepareInstall,
     async isIdle() {
       if (context.isShuttingDown() || context.operations.activeCount > 0) return false

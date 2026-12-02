@@ -22,7 +22,9 @@ onMounted(() => {
   >
     <SettingsSection
       :title="t('updates.version', { version: updates.snapshot?.currentVersion ?? '' })"
-      :description="t('updates.policy')"
+      :description="
+        t(updates.snapshot?.targetHost === 'native' ? 'updates.migrationPolicy' : 'updates.policy')
+      "
     >
       <div class="flex flex-col items-start gap-3">
         <p class="m-0 text-ui-xs text-ui-text-muted" role="status">
@@ -53,7 +55,13 @@ onMounted(() => {
           variant="primary"
           :disabled="updates.busy"
           @click="updates.install()"
-          >{{ t("updates.install") }}</UiButton
+          >{{
+            t(
+              updates.snapshot?.targetHost === "native"
+                ? "updates.installNative"
+                : "updates.install"
+            )
+          }}</UiButton
         >
       </div>
     </SettingsSection>

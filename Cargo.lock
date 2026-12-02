@@ -1963,6 +1963,7 @@ dependencies = [
  "heron-dsp-core",
  "heron-dsp-resample",
  "heron-dsp-runtime",
+ "heron-native-updater",
  "heron-project-document",
  "napi",
  "napi-build",
@@ -1970,6 +1971,8 @@ dependencies = [
  "rmp-serde",
  "serde",
  "sha2",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -2012,6 +2015,7 @@ dependencies = [
  "gdk4-x11",
  "heron-audio-host",
  "heron-dsp-runtime",
+ "heron-native-updater",
  "heron-project-document",
  "libloading 0.9.1",
  "nsh-base",
@@ -2019,15 +2023,26 @@ dependencies = [
  "nsh-platform-linux",
  "nsh-platform-macos",
  "nsh-platform-windows",
- "semver",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "tokio",
- "ureq",
  "uuid 1.20.0",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "heron-native-updater"
+version = "0.9.1"
+dependencies = [
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "ureq",
+ "windows",
 ]
 
 [[package]]

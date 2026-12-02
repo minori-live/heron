@@ -4,6 +4,7 @@ import type { ApplicationUpdateCommand, ApplicationUpdateSnapshot } from "@heron
 import { mutationMeta, readMeta, rpcErrorMessage } from "../rpc"
 import { useProjectStore } from "./project"
 import { useStudioWorkflowStore } from "./studioWorkflow"
+import { useLiveStore } from "./live"
 import { useTransportStore } from "./transport"
 import { useOperationStore } from "./operations"
 import { useRecordingStore } from "./recording"
@@ -77,6 +78,10 @@ export const useApplicationUpdatesStore = defineStore("application-updates", () 
         return
       }
       if (project.session && !(await useStudioWorkflowStore().closeProject())) return
+      if (snapshot.value.targetHost === "native") {
+        const live = useLiveStore()
+        if (live.isOpen && !(await live.close())) return
+      }
       await refresh()
       await send("install")
     } finally {

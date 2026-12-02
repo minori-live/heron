@@ -13,6 +13,7 @@ members = [
     "crates/project-document",
     "crates/project-storage",
     "crates/native-desktop",
+    "crates/native-updater",
     "crates/rubberband-sys",
     "crates/vst3-host-sys",
     "crates/vst3-host",
@@ -86,6 +87,7 @@ heron-audio-engine = { path = "crates/audio-engine" }
 heron-audio-host = { path = "crates/audio-host" }
 heron-project-container = { path = "crates/project-container" }
 heron-project-document = { path = "crates/project-document" }
+heron-native-updater = { path = "crates/native-updater" }
 heron-project-storage = { path = "crates/project-storage" }
 heron-vst3-host = { path = "crates/vst3-host" }
 heron-vst3-host-sys = { path = "crates/vst3-host-sys" }

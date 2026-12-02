@@ -7,6 +7,8 @@
     "check": "Check for updates",
     "download": "Download when idle",
     "install": "Restart and update",
+    "installNative": "Install Heron Native",
+    "migrationPolicy": "This release offers Heron Native as the next update. After you confirm, Heron closes your project and audio engine before handing off to the native installer.",
     "phases": {
       "disabled": "Automatic updates are unavailable in this build. Install a tagged release to enable them.",
       "idle": "No update is currently pending.",

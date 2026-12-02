@@ -7,6 +7,8 @@
     "check": "检查更新",
     "download": "空闲时下载",
     "install": "重启并更新",
+    "installNative": "安装 Heron Native",
+    "migrationPolicy": "此发行版的下一次更新将迁移到 Heron Native。确认后，Heron 会先关闭工程和音频引擎，再启动原生安装程序。",
     "phases": {
       "disabled": "此构建不支持自动更新，请安装带版本标签的发行版。",
       "idle": "目前没有待安装的更新。",

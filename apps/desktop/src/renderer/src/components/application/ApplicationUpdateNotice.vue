@@ -32,7 +32,9 @@ watch(
       size="sm"
       :disabled="updates.busy"
       @click="updates.install()"
-      >{{ t("updates.install") }}</UiButton
+      >{{
+        t(updates.snapshot.targetHost === "native" ? "updates.installNative" : "updates.install")
+      }}</UiButton
     >
   </div>
 </template>

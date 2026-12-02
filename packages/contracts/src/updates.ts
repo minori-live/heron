@@ -20,6 +20,7 @@ export interface ApplicationUpdateSnapshot {
   phase: UpdatePhase
   currentVersion: string
   channel: string | null
+  targetHost?: "native"
   availableVersion: string | null
   progress: number
   error: UpdateFailure | null

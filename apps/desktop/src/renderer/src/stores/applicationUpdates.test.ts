@@ -5,7 +5,11 @@ import { useApplicationUpdatesStore } from "./applicationUpdates"
 import { useProjectStore } from "./project"
 import { rpcSuccess, testBootstrap } from "../test/ipc"
 
-const { closeProject } = vi.hoisted(() => ({ closeProject: vi.fn() }))
+const { closeProject, closeLive } = vi.hoisted(() => ({
+  closeProject: vi.fn(),
+  closeLive: vi.fn()
+}))
+vi.mock("./live", () => ({ useLiveStore: () => ({ isOpen: true, close: closeLive }) }))
 vi.mock("./studioWorkflow", () => ({ useStudioWorkflowStore: () => ({ closeProject }) }))
 vi.mock("./transport", () => ({ useTransportStore: () => ({ snapshot: { state: "stopped" } }) }))
 vi.mock("./recording", () => ({ useRecordingStore: () => ({ lifecycle: { status: "idle" } }) }))
@@ -25,6 +29,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
   useProjectStore().applyBootstrap(testBootstrap())
   closeProject.mockReset()
+  closeLive.mockReset()
   Object.assign(window.heron, {
     updateSnapshot: vi.fn(async () => rpcSuccess(ready)),
     updateCommand: vi.fn(async () =>
@@ -35,6 +40,18 @@ beforeEach(() => {
 })
 
 describe("application updates", () => {
+  it("keeps the running Electron show when its migration save is cancelled", async () => {
+    vi.mocked(window.heron.updateSnapshot).mockResolvedValue(
+      rpcSuccess({ ...ready, targetHost: "native" })
+    )
+    closeLive.mockResolvedValue(false)
+    const store = useApplicationUpdatesStore()
+    await store.connect()
+    await store.install()
+    expect(closeLive).toHaveBeenCalledOnce()
+    expect(window.heron.updateCommand).not.toHaveBeenCalled()
+    expect(store.snapshot?.phase).toBe("ready")
+  })
   it("never requests installation when the save/close workflow is cancelled", async () => {
     useProjectStore().lifecycle = {
       status: "open",

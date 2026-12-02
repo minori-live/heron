@@ -8,13 +8,14 @@ import type {
 export interface UpdateDriver {
   check(): Promise<string | null>
   download(progress: (percent: number) => void): Promise<void>
-  install(failed: () => void): void
+  install(failed: () => void): void | Promise<void>
   dispose(): void
 }
 
 export interface UpdateServiceOptions {
   currentVersion: string
   channel: string | null
+  targetHost?: "native"
   driver: UpdateDriver | null
   isIdle(): Promise<boolean>
   hasProject(): boolean
@@ -40,6 +41,7 @@ export class UpdateService {
       phase: options.driver ? "idle" : "disabled",
       currentVersion: options.currentVersion,
       channel: options.channel,
+      ...(options.targetHost && { targetHost: options.targetHost }),
       availableVersion: null,
       progress: 0,
       error: null
@@ -170,7 +172,7 @@ export class UpdateService {
       return
     }
     try {
-      this.options.driver!.install(() => this.fail("install-failed", true))
+      await this.options.driver!.install(() => this.fail("install-failed", true))
     } catch {
       this.fail("install-failed", true)
     }

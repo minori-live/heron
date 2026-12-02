@@ -1,6 +1,7 @@
 export interface ReleaseBuild {
   version: string
   channel: string
+  nativeMigration?: true
 }
 
 export function releaseBuild(
@@ -17,5 +18,11 @@ export function releaseBuild(
   const match =
     /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)\.(0|[1-9]\d*))?$/.exec(version)
   if (!match) throw new Error("Release versions must be X.Y.Z or X.Y.Z-alpha/beta/rc.N")
-  return { version, channel: match[4] ?? "latest" }
+  return {
+    version,
+    channel: match[4] ?? "latest",
+    ...(environment.HERON_ELECTRON_NATIVE_MIGRATION === "true" && {
+      nativeMigration: true as const
+    })
+  }
 }

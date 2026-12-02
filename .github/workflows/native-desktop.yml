@@ -90,8 +90,8 @@ jobs:
           echo 'CARGO_PROFILE_RELEASE_DEBUG=2' >> "$GITHUB_ENV"
           echo 'CARGO_PROFILE_RELEASE_STRIP=none' >> "$GITHUB_ENV"
           if [[ "$RUNNER_OS" == macOS ]]; then echo 'CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed' >> "$GITHUB_ENV"; fi
-      - name: Test document publication and recovery
-        run: cargo test --locked -p heron-project-container -p heron-project-storage -p heron-project-document
+      - name: Test document publication, recovery and update handoff
+        run: cargo test --locked -p heron-project-container -p heron-project-storage -p heron-project-document -p heron-native-updater
       - name: Package
         if: runner.os != 'macOS' || !inputs.sign_macos
         run: mise run ${{ matrix.task }}

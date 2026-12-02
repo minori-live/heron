@@ -1,12 +1,14 @@
-use super::feed::{Failure, Ready};
+use super::feed::{Failure, FromHost, Ready};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::process::Command;
 
-pub(super) fn handoff(ready: &Ready) -> Result<(), Failure> {
+pub fn handoff(ready: &Ready, from: FromHost) -> Result<(), Failure> {
     ready.verify()?;
+    #[cfg(not(target_os = "linux"))]
+    let _ = from;
     #[cfg(windows)]
     {
-        use nsh_platform_windows::windows::{
+        use windows::{
             Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
             core::{HSTRING, PCWSTR, w},
         };
@@ -41,7 +43,7 @@ pub(super) fn handoff(ready: &Ready) -> Result<(), Failure> {
     {
         let source = std::env::var_os("APPIMAGE").ok_or(Failure::Install)?;
         let image = std::fs::canonicalize(source).map_err(|_| Failure::Install)?;
-        replace_appimage(ready, &image, |path| {
+        replace_appimage(ready, &image, from, |path| {
             use std::os::unix::process::CommandExt;
             let mut child = Command::new(path);
             child
@@ -68,6 +70,7 @@ pub(super) fn handoff(ready: &Ready) -> Result<(), Failure> {
 fn replace_appimage(
     ready: &Ready,
     image: &std::path::Path,
+    from: FromHost,
     launch: impl FnOnce(&std::path::Path) -> std::io::Result<()>,
 ) -> Result<(), Failure> {
     use std::io::Read;
@@ -97,10 +100,11 @@ fn replace_appimage(
     }
     .verify()?;
     let name = image.file_name().ok_or(Failure::Install)?.to_string_lossy();
-    let backup = parent.join(format!(
-        "{name}.{}.previous.AppImage",
-        env!("CARGO_PKG_VERSION")
-    ));
+    let version = env!("CARGO_PKG_VERSION");
+    let backup = parent.join(match from {
+        FromHost::Electron => format!("{name}.{version}.electron.previous.AppImage"),
+        FromHost::Native => format!("{name}.{version}.previous.AppImage"),
+    });
     // Both names stay on the same filesystem. Preserve a runnable previous image
     // before publishing the verified one at the existing desktop shortcut's path.
     std::fs::hard_link(image, &backup).map_err(|_| Failure::Install)?;
@@ -117,6 +121,62 @@ fn replace_appimage(
         return Err(Failure::Install);
     }
     Ok(())
+}
+
+#[test]
+fn same_tag_migration_and_next_native_update_preserve_both_appimages() {
+    use super::feed::{Asset, Offer};
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir().unwrap();
+    let image = dir.path().join("Heron.AppImage");
+    let original = b"\x7fELF\0\0\0\0AI\x02electron";
+    std::fs::write(&image, original).unwrap();
+    let native = b"\x7fELF\0\0\0\0AI\x02native";
+    let next = b"\x7fELF\0\0\0\0AI\x02next";
+    let current = semver::Version::parse(env!("CARGO_PKG_VERSION")).unwrap();
+    let later = semver::Version::new(current.major, current.minor, current.patch + 1);
+    for (version, bytes, host) in [
+        (current.clone(), native.as_slice(), FromHost::Electron),
+        (later, next.as_slice(), FromHost::Native),
+    ] {
+        let path = dir.path().join("staged");
+        std::fs::write(&path, bytes).unwrap();
+        let ready = Ready {
+            path,
+            offer: Offer {
+                version,
+                asset: Asset {
+                    name: "Heron.AppImage".into(),
+                    size: bytes.len() as u64,
+                    sha256: Sha256::digest(bytes)
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect(),
+                },
+            },
+        };
+        replace_appimage(&ready, &image, host, |destination| {
+            assert_eq!(std::fs::read(destination)?, bytes);
+            Ok(())
+        })
+        .unwrap();
+    }
+    assert_eq!(std::fs::read(&image).unwrap(), next);
+    assert_eq!(
+        std::fs::read(dir.path().join(format!(
+            "Heron.AppImage.{current}.electron.previous.AppImage"
+        )))
+        .unwrap(),
+        original
+    );
+    assert_eq!(
+        std::fs::read(
+            dir.path()
+                .join(format!("Heron.AppImage.{current}.previous.AppImage"))
+        )
+        .unwrap(),
+        native
+    );
 }
 
 #[test]
@@ -139,11 +199,13 @@ fn appimage_handoff_rolls_back_a_failed_launch_and_retains_the_prior_version() {
     };
     std::fs::write(&ready.path, b"abc").unwrap();
     assert_eq!(
-        replace_appimage(&ready, &image, |_| Err(std::io::Error::other("fixture"))),
+        replace_appimage(&ready, &image, FromHost::Native, |_| Err(
+            std::io::Error::other("fixture")
+        )),
         Err(Failure::Install)
     );
     assert_eq!(std::fs::read(&image).unwrap(), old);
-    replace_appimage(&ready, &image, |p| {
+    replace_appimage(&ready, &image, FromHost::Native, |p| {
         assert_eq!(std::fs::read(p)?, b"abc");
         Ok(())
     })

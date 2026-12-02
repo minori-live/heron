@@ -36,6 +36,8 @@ rustPlatform.buildRustPackage {
     "-p"
     "heron-project-document"
     "-p"
+    "heron-native-updater"
+    "-p"
     "heron-project-storage"
     "-p"
     "heron-project-container"
