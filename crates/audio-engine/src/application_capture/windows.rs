@@ -275,36 +275,44 @@ fn requested_capture_format(sample_rate: u32) -> (WAVEFORMATEX, MixFormat) {
     (wave_format, format)
 }
 
+/// Convert an ActivateAudioInterfaceAsync result into a marshal-safe handoff.
+///
+/// windows-core 0.101 made `IUnknown` `!Send`/`!Sync`. The completion handler
+/// must still be `Sync` for `IUnknownImpl`, and the callback may finish on
+/// another apartment, so the waiting MTA worker receives an `AgileReference`
+/// instead of a raw interface pointer.
+fn agile_from_activate_result(
+    result: windows::core::HRESULT,
+    interface: Option<IUnknown>,
+) -> windows::core::Result<AgileReference<IUnknown>> {
+    result.ok()?;
+    let interface = interface.ok_or_else(|| {
+        windows::core::Error::new(
+            windows::Win32::Media::Audio::AUDCLNT_E_DEVICE_INVALIDATED,
+            "audio interface was not returned after activation",
+        )
+    })?;
+    AgileReference::new(&interface)
+}
+
 #[allow(unsafe_op_in_unsafe_fn)]
 unsafe fn activate_process_loopback(
     process_id: u32,
     include_process_tree: bool,
 ) -> windows::core::Result<IAudioClient> {
-    // windows-core 0.101 made IUnknown !Send/!Sync (NonNull). The completion
-    // handler must still be Sync for IUnknownImpl, and ActivateAudioInterfaceAsync
-    // may finish on another apartment, so hand the client across as an agile
-    // reference instead of moving the raw IUnknown through the channel.
     #[implement(windows::Win32::Media::Audio::IActivateAudioInterfaceCompletionHandler)]
-    struct CompletionHandler(mpsc::Sender<windows::core::Result<AgileReference<IAudioClient>>>);
+    struct CompletionHandler(mpsc::Sender<windows::core::Result<AgileReference<IUnknown>>>);
 
     fn retrieve_activation_result(
         operation: &IActivateAudioInterfaceAsyncOperation,
-    ) -> windows::core::Result<AgileReference<IAudioClient>> {
+    ) -> windows::core::Result<AgileReference<IUnknown>> {
         let mut result = windows::core::HRESULT::default();
         let mut interface: Option<IUnknown> = None;
         // SAFETY: the completion callback is invoked with a valid COM operation reference.
         unsafe {
             operation.GetActivateResult(&mut result, &mut interface)?;
         }
-        result.ok()?;
-        let interface = interface.ok_or_else(|| {
-            windows::core::Error::new(
-                windows::Win32::Media::Audio::AUDCLNT_E_DEVICE_INVALIDATED,
-                "audio interface was not returned after activation",
-            )
-        })?;
-        let client: IAudioClient = interface.cast()?;
-        AgileReference::new(&client)
+        agile_from_activate_result(result, interface)
     }
 
     impl windows::Win32::Media::Audio::IActivateAudioInterfaceCompletionHandler_Impl
@@ -371,7 +379,7 @@ unsafe fn activate_process_loopback(
                 "timed out waiting for process loopback activation",
             )
         })??;
-    interface.resolve()
+    interface.resolve()?.cast()
 }
 
 #[derive(Clone, Copy)]
@@ -605,6 +613,52 @@ unsafe fn process_path(process_id: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn activate_result_rejects_failed_hresult_before_building_an_agile_handoff() {
+        let error = agile_from_activate_result(windows::Win32::Foundation::E_FAIL, None)
+            .expect_err("failed activation must not produce an agile handoff");
+        assert_eq!(error.code(), windows::Win32::Foundation::E_FAIL);
+    }
+
+    #[test]
+    fn activate_result_rejects_a_missing_interface_with_device_invalidated() {
+        let error = agile_from_activate_result(windows::core::HRESULT(0), None)
+            .expect_err("activation without an interface must fail closed");
+        assert_eq!(
+            error.code(),
+            windows::Win32::Media::Audio::AUDCLNT_E_DEVICE_INVALIDATED
+        );
+    }
+
+    #[test]
+    fn activate_result_builds_an_agile_handoff_that_resolves_on_the_waiting_thread() {
+        // SAFETY: this test owns a temporary MTA apartment and only uses the
+        // enumerator on that thread before and after the agile round-trip.
+        unsafe {
+            if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
+                return;
+            }
+            let enumerator: IMMDeviceEnumerator =
+                match CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        windows::Win32::System::Com::CoUninitialize();
+                        return;
+                    }
+                };
+            let unknown: IUnknown = enumerator.cast().expect("enumerators expose IUnknown");
+            let agile = agile_from_activate_result(windows::core::HRESULT(0), Some(unknown))
+                .expect("successful activation results become agile handoffs");
+            let resolved: IUnknown = agile
+                .resolve()
+                .expect("agile references resolve on the waiting MTA thread");
+            let _: IMMDeviceEnumerator = resolved
+                .cast()
+                .expect("resolved handoffs retain the original interface");
+            windows::Win32::System::Com::CoUninitialize();
+        }
+    }
 
     #[test]
     fn foreign_platform_target_prepares_an_unsupported_silent_route() {
