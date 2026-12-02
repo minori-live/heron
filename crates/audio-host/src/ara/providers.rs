@@ -18,18 +18,16 @@ use heron_dsp_runtime::{
     tempo::{TempoEvent as RuntimeTempoEvent, TempoMap, TimeSignatureEvent},
 };
 
-use crate::engine::decode_clip_audio;
+use crate::engine::decode_media_audio;
 
 use super::{AraCallbackSink, AraTransportRequest, CallbackObjectKind, SourceSpec, TrackGraph};
 
 type StereoFrames = Arc<Vec<[f32; 2]>>;
-type DecodedAudioCache = Arc<Mutex<HashMap<(String, u32), StereoFrames>>>;
 type TimelineEvents = (Vec<TempoEvent>, Vec<BarSignatureEvent>);
 
 #[derive(Clone, Default)]
 pub(super) struct AudioRegistry {
-    sources: Arc<RwLock<HashMap<usize, SourceSpec>>>,
-    decoded: DecodedAudioCache,
+    sources: Arc<RwLock<HashMap<usize, Arc<SourceSpec>>>>,
 }
 
 impl AudioRegistry {
@@ -37,7 +35,7 @@ impl AudioRegistry {
         self.sources
             .write()
             .map_err(|_| AraError::Poisoned)?
-            .insert(address, source);
+            .insert(address, Arc::new(source));
         Ok(())
     }
 
@@ -63,24 +61,21 @@ impl AudioAccessProvider for AudioRegistry {
             .get(&source.address())
             .cloned()
             .ok_or(AraError::InvalidArgument("unknown ARA audio source"))?;
-        let cache_key = (spec.path.clone(), spec.sample_rate);
-        let cached = self
-            .decoded
-            .lock()
-            .map_err(|_| AraError::Poisoned)?
-            .get(&cache_key)
-            .cloned();
-        let frames = match cached {
-            Some(frames) => frames,
+        if spec.direct {
+            return Ok(Box::new(super::media_reader::FileAudioReader::open(
+                &spec.media,
+                spec.sample_count,
+            )?));
+        }
+        let mut cached = spec.decoded.lock().map_err(|_| AraError::Poisoned)?;
+        let frames = match &*cached {
+            Some(frames) => Arc::clone(frames),
             None => {
                 let frames = Arc::new(
-                    decode_clip_audio(&spec.path, spec.sample_rate)
+                    decode_media_audio(&spec.media, spec.sample_rate)
                         .map_err(|_| AraError::Peer("could not decode ARA audio source"))?,
                 );
-                self.decoded
-                    .lock()
-                    .map_err(|_| AraError::Poisoned)?
-                    .insert(cache_key, Arc::clone(&frames));
+                *cached = Some(Arc::clone(&frames));
                 frames
             }
         };

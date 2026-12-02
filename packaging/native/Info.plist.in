@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>live.minori.heron.native</string>
+  <key>CFBundleExecutable</key><string>heron-native-desktop</string>
+  <key>CFBundleName</key><string>Heron Native</string>
+  <key>CFBundleIconFile</key><string>icon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>@HERON_VERSION@</string>
+  <key>CFBundleShortVersionString</key><string>@HERON_VERSION@</string>
+  <key>LSMinimumSystemVersion</key><string>14.2</string>
+  <key>NSMicrophoneUsageDescription</key><string>Record and monitor the audio inputs selected in Heron.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Capture audio from applications selected in Heron.</string>
+</dict></plist>

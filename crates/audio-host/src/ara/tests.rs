@@ -13,6 +13,55 @@ fn planar_reads_zero_fill_outside_the_source() {
 }
 
 #[test]
+fn file_reader_reads_planar_samples_at_native_rate_from_the_selected_extent() {
+    use bwavfile::{WaveFmt, WaveWriter};
+    use heron_dsp_runtime::protocol::MediaFileRange;
+    use std::io::Cursor;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let mut wave = Cursor::new(Vec::new());
+    let mut writer = WaveWriter::new(&mut wave, WaveFmt::new_pcm_mono(32_000, 16))
+        .unwrap()
+        .audio_frame_writer()
+        .unwrap();
+    writer.write_frames(&[8192_i16, -16384]).unwrap();
+    writer.end().unwrap();
+    let bytes = wave.into_inner();
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("heron-ara-{}-{nonce}.hrs", std::process::id()));
+    std::fs::write(&path, [&b"header"[..], &bytes].concat()).unwrap();
+    let clip = LiveMixerClip {
+        id: "region".into(),
+        channel_id: "channel".into(),
+        start_frame: 0,
+        source_offset_frames: 0,
+        length_frames: 2,
+        fade_in_frames: 0,
+        fade_out_frames: 0,
+        path: path.to_string_lossy().into_owned(),
+        media_range: Some(MediaFileRange {
+            asset_id: "take".into(),
+            offset: 6,
+            length: bytes.len() as u64,
+        }),
+    };
+    let spec = inspect_source(&clip, 48_000).unwrap();
+    assert_eq!((spec.sample_rate, spec.sample_count), (32_000, 2));
+    let mut reader = media_reader::FileAudioReader::open(&spec.media, spec.sample_count).unwrap();
+    let mut left = [1.0; 4];
+    let mut right = left;
+    reader.read_f64(-1, &mut [&mut left, &mut right]).unwrap();
+    assert_eq!(left, [0.0, 0.25, -0.5, 0.0]);
+    assert_eq!(left, right);
+    reader.read_f64(1, &mut [&mut left, &mut right]).unwrap();
+    assert_eq!(left, [-0.5, 0.0, 0.0, 0.0]);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn persistent_ids_are_ascii_stable_and_namespaced() {
     let first = persistent_id("source", "C:/音频/take.wav");
     let second = persistent_id("source", "C:/音频/take.wav");

@@ -261,6 +261,7 @@ describe("ProjectService.create", () => {
     await expect(service.candidateMixerSnapshot()).resolves.toEqual({ tracks: [] })
     await expect(service.candidateAssets()).resolves.toEqual([{ id: "asset-1" }])
     const candidateReader = service.candidateAssetReader()
+    if (!("readAssetAudio" in candidateReader)) throw new Error("expected a PGlite asset reader")
     await expect(candidateReader.assetContentHashes(["asset-1"])).resolves.toEqual([
       { id: "asset-1", contentHash: "hash" }
     ])

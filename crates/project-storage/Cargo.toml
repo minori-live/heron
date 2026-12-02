@@ -1,0 +1,15 @@
+[package]
+name = "heron-project-storage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+turso_core = { version = "=0.8.4", default-features = false, features = ["fs", "uuid", "json"] }
+turso_ext = "=0.8.4"
+tempfile = "3"
+thiserror.workspace = true
+
+[lints]
+workspace = true

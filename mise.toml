@@ -125,6 +125,28 @@ description = "Build debug native artifacts and start Electron development watch
 depends = ["native:debug"]
 run = "pnpm dev"
 
+[tasks."dev:native-desktop"]
+description = "Launch the native desktop development host"
+run = ["cargo build -p heron-vst3-host --bin heron-vst3-probe -p heron-clap-host --bin heron-clap-probe", "cargo run -p heron-native-desktop --"]
+
+[tasks."package:native-desktop"]
+description = "Package the standalone native desktop and locked plug-ins"
+depends = ["plugins:prepare"]
+run = [
+  "node scripts/native-build.ts build --desktop --profile release",
+  "cmake -S packaging/native -B target/native-package",
+  "cpack --config target/native-package/CPackConfig.cmake",
+]
+
+[tasks."package:native-desktop:universal"]
+description = "Build both macOS architectures and package the universal native host"
+depends = ["plugins:prepare"]
+run = [
+  "node scripts/native-build.ts universal-macos --desktop --profile release",
+  "cmake -S packaging/native -B target/native-package",
+  "cpack --config target/native-package/CPackConfig.cmake",
+]
+
 [tasks.docs]
 description = "Start the user documentation site"
 depends = ["install"]

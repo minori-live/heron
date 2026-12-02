@@ -17,6 +17,7 @@ import type {
   TransportSnapshot
 } from "@heron/contracts"
 import { stableRuntimeHandle } from "./wire"
+import { clipSourceFields, type AudioMediaLocation } from "./wire/graph"
 import {
   decodeAudioDeviceRecovery,
   type NativeAudioDeviceRecoveryResult,
@@ -389,10 +390,13 @@ export class AudioHostTransportClient {
     }
   }
 
-  async startAssetAudition(path: string, hardwareOutputs: [number, number]): Promise<void> {
+  async startAssetAudition(
+    source: AudioMediaLocation,
+    hardwareOutputs: [number, number]
+  ): Promise<void> {
     const response = await this.request({
       type: "start-asset-audition",
-      path,
+      ...clipSourceFields(source),
       hardware_outputs: hardwareOutputs
     })
     if (response.result.type !== "accepted") {

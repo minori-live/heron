@@ -22,7 +22,7 @@ use ara2_bridge_host::{
     RegionSequenceHandle, RendererRole,
 };
 use ara2_bridge_sys::{ARAAssertCategory, ARAFactory, ARAPlugInExtensionInstance};
-use bwavfile::WaveReader;
+use heron_audio_engine::media::MediaFile;
 use heron_dsp_runtime::protocol::{
     AraAnalysisProgressState, AraArchiveDirection, AraCallbackEvent, AraCallbackFailureCategory,
     AraObjectKind, LiveMixerClip, LiveMixerGraph, TempoEvent, TimeSignatureEvent,
@@ -30,6 +30,7 @@ use heron_dsp_runtime::protocol::{
 use heron_vst3_host::{AraMainFactory, AraPluginEntry, ClassId, HostError, Module};
 use sha2::{Digest, Sha256};
 
+mod media_reader;
 mod providers;
 
 #[cfg(test)]
@@ -52,11 +53,12 @@ struct TrackGraph {
     time_signature_events: Vec<TimeSignatureEvent>,
 }
 
-#[derive(Clone)]
 struct SourceSpec {
-    path: String,
+    media: MediaFile,
     sample_rate: u32,
     sample_count: i64,
+    direct: bool,
+    decoded: Mutex<Option<Arc<Vec<[f32; 2]>>>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -819,14 +821,20 @@ impl AraDocument {
         handles.sequence = Some(sequence);
         let sequence_ref = edit.region_sequence_ref(sequence)?;
 
-        let mut sources = HashMap::<String, (AudioSourceHandle, AudioModificationHandle)>::new();
+        let mut sources =
+            HashMap::<(bool, &str), (AudioSourceHandle, AudioModificationHandle)>::new();
         for clip in &graph.clips {
-            let (source, modification) = match sources.get(&clip.path).copied() {
+            let (embedded, identity) = match &clip.media_range {
+                Some(range) => (true, range.asset_id.as_str()),
+                None => (false, clip.path.as_str()),
+            };
+            let (source, modification) = match sources.get(&(embedded, identity)).copied() {
                 Some(handles) => handles,
                 None => {
-                    let spec = inspect_source(&clip.path, graph.sample_rate)?;
-                    let source_id = persistent_id("source", &clip.path);
-                    let name = Path::new(&clip.path)
+                    let spec = inspect_source(clip, graph.sample_rate)?;
+                    let source_id =
+                        persistent_id(if embedded { "asset" } else { "source" }, identity);
+                    let name = Path::new(identity)
                         .file_name()
                         .and_then(|name| name.to_str());
                     let source = edit.create_audio_source(AudioSourceProperties::new(
@@ -844,8 +852,12 @@ impl AraDocument {
                     self.audio.insert(address, spec)?;
                     edit.set_audio_source_samples_access(source, true)?;
                     let modification_id = persistent_id(
-                        "modification",
-                        &format!("{}:{}", self.instance_id, clip.path),
+                        if embedded {
+                            "asset-modification"
+                        } else {
+                            "modification"
+                        },
+                        &format!("{}:{}", self.instance_id, identity),
                     );
                     let modification = edit.create_audio_modification(
                         source,
@@ -859,7 +871,7 @@ impl AraDocument {
                         modification_address,
                         modification_id,
                     )?;
-                    sources.insert(clip.path.clone(), (source, modification));
+                    sources.insert((embedded, identity), (source, modification));
                     (source, modification)
                 }
             };
@@ -965,28 +977,34 @@ impl Drop for AraDocument {
     }
 }
 
-fn inspect_source(path: &str, target_sample_rate: u32) -> Result<SourceSpec, AraError> {
-    let mut reader =
-        WaveReader::open(path).map_err(|_| AraError::Peer("could not open ARA audio source"))?;
-    let format = reader
-        .format()
+fn inspect_source(clip: &LiveMixerClip, target_sample_rate: u32) -> Result<SourceSpec, AraError> {
+    let media = MediaFile::open(&clip.path, clip.media_range.as_ref())
+        .map_err(|_| AraError::Peer("could not open ARA audio source"))?;
+    let wave = media
+        .open_wave()
         .map_err(|_| AraError::Peer("could not read ARA audio format"))?;
-    let source_frames = reader
-        .frame_length()
-        .map_err(|_| AraError::Peer("could not read ARA audio length"))?
-        as u128;
-    if format.sample_rate == 0 || target_sample_rate == 0 {
+    if target_sample_rate == 0 {
         return Err(AraError::InvalidArgument("ARA audio sample rate is zero"));
     }
-    let target_frames = (source_frames * u128::from(target_sample_rate)
-        + u128::from(format.sample_rate) / 2)
-        / u128::from(format.sample_rate);
+    // Existing file-based ARA documents expose project-rate samples. New
+    // container assets expose their recorded rate and use native random reads.
+    let native_rate = wave.format.sample_rate;
+    let sample_rate = if clip.media_range.is_some() {
+        native_rate
+    } else {
+        target_sample_rate
+    };
+    let target_frames = (u128::from(wave.frames) * u128::from(sample_rate)
+        + u128::from(native_rate) / 2)
+        / u128::from(native_rate);
     let sample_count = i64::try_from(target_frames)
         .map_err(|_| AraError::InvalidArgument("ARA audio source is too long"))?;
     Ok(SourceSpec {
-        path: path.to_owned(),
-        sample_rate: target_sample_rate,
+        media,
+        sample_rate,
         sample_count,
+        direct: sample_rate == native_rate,
+        decoded: Mutex::default(),
     })
 }
 

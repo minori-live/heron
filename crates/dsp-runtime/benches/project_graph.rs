@@ -62,6 +62,7 @@ fn graph(tracks: usize) -> PrepareGraphRequest {
             fade_in_frames: 256,
             fade_out_frames: 1_024,
             path: format!("assets/take-{index}.wav"),
+            media_range: None,
         })
         .collect();
     let plugins = (0..tracks * 2)

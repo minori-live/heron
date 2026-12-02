@@ -1,0 +1,28 @@
+[package]
+name = "heron-project-document"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+bwavfile.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+symphonia.workspace = true
+hex = "0.4"
+heron-project-container.workspace = true
+heron-project-storage.workspace = true
+heron-dsp-runtime.workspace = true
+sha2.workspace = true
+tempfile = "3"
+thiserror.workspace = true
+rmp-serde.workspace = true
+serde.workspace = true
+same-file = "1"
+turso_core = { version = "=0.8.4", default-features = false, features = ["fs"] }
+
+[lints]
+workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_WindowsProgramming"] }

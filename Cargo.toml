@@ -9,6 +9,10 @@ members = [
     "crates/dsp-render",
     "crates/audio-engine",
     "crates/audio-host",
+    "crates/project-container",
+    "crates/project-document",
+    "crates/project-storage",
+    "crates/native-desktop",
     "crates/rubberband-sys",
     "crates/vst3-host-sys",
     "crates/vst3-host",
@@ -80,6 +84,9 @@ heron-dsp-runtime = { path = "crates/dsp-runtime" }
 heron-dsp-render = { path = "crates/dsp-render" }
 heron-audio-engine = { path = "crates/audio-engine" }
 heron-audio-host = { path = "crates/audio-host" }
+heron-project-container = { path = "crates/project-container" }
+heron-project-document = { path = "crates/project-document" }
+heron-project-storage = { path = "crates/project-storage" }
 heron-vst3-host = { path = "crates/vst3-host" }
 heron-vst3-host-sys = { path = "crates/vst3-host-sys" }
 

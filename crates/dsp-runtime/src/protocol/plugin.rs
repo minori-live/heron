@@ -304,6 +304,10 @@ pub struct ParameterCommand {
     pub gesture: ParameterGesture,
 }
 
+/// Normalized channel gain across the full document range (−90 to +12 dB).
+/// Token 0 retains its original −60 to +12 dB scale for existing clients.
+pub const CHANNEL_GAIN_FULL_RANGE_TOKEN: u32 = 2;
+
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginParameter {

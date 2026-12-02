@@ -1,5 +1,17 @@
 # Project Database Development Rules
 
+## Native implementation branch
+
+The Rust document service runs an embedded Turso 0.8.4 working database in MVCC mode. Ordinary edits use separate connections and `BEGIN CONCURRENT`. Schema creation uses an exclusive writer transaction. The host registers SQL large-object functions on the actual transaction connection. Their nested statements share its effects and rollback. Maintenance enumerates OIDs in the local `pg_largeobject_metadata` table. The native implementation exposes a host-authorized export destination and supports range reads, sparse offsets, and copy-on-write over an extent. The [migration plan](native-desktop-storage-refactor-plan.md) describes the target compatibility scope.
+
+Studio publishes alternate checksummed roots in a single `.hrs` or `.heron` file. Media bytes are synchronized before the working document references them. Save appends a sealed metadata snapshot and synchronizes it before the new root. The working copy records its saved snapshot digest for recovery. A reader pins its selected generation. Live uses an independent `.hrl` schema and publishes its sealed snapshot by file replacement. The development host and Electron addon share the Rust document service. The Electron workers described below own the shipping desktop format until cutover.
+
+Save Copy writes a fresh container beside the destination, copies referenced base ranges, updates the isolated catalog, and verifies the audio and MIDI digests before publication. Undo history retains its media. Readers on the original file keep their offsets. Ordinary saves append a catalog and reuse media. The [storage measurements](benchmarks.md) describe the 1 GiB comparison that informed this layout.
+
+Recording takes use a separate recovery directory keyed by project identity and path. The recorder reserves its journal before opening the input file. Finalization commits the asset and then its placement with distinct receipts. The journal survives discarding ordinary edits and retires after a saved revision contains the placement. Header repair operates on a copy of the interrupted take.
+
+## Shipping Electron database
+
 This document defines the implemented architecture and non-negotiable development
 rules for the Heron project database. It applies to all work involving PGlite,
 Drizzle, project persistence, project archives, or database-facing IPC.

@@ -18,6 +18,7 @@ interface NativeBuildOptions {
   target: string
   workspace?: string
   env?: NodeJS.ProcessEnv
+  desktop?: boolean
 }
 
 const PROBES = [
@@ -25,7 +26,11 @@ const PROBES = [
   { package: "heron-clap-host", binary: "heron-clap-probe" }
 ] as const
 
-function nativeArtifactPath(options: NativeBuildOptions, probe: (typeof PROBES)[number]) {
+function programs(desktop?: boolean) {
+  return desktop ? [...PROBES, { package: "heron-native-desktop", binary: "heron-native-desktop" }] : PROBES
+}
+
+function nativeArtifactPath(options: NativeBuildOptions, probe: {package:string;binary:string}) {
   const workspace = options.workspace ?? WORKSPACE_ROOT
   const targetDirectory = resolve(
     workspace,
@@ -41,7 +46,7 @@ function nativeArtifactPath(options: NativeBuildOptions, probe: (typeof PROBES)[
 }
 
 export function nativeArtifactPaths(options: NativeBuildOptions) {
-  return PROBES.map((probe) => nativeArtifactPath(options, probe))
+  return programs(options.desktop).map((probe) => nativeArtifactPath(options, probe))
 }
 
 export async function nativeBuild(
@@ -79,7 +84,7 @@ export async function nativeUniversalMacos(
   const x64 = { ...options, target: "x86_64-apple-darwin" }
   await nativeBuild(arm64, run)
   await nativeBuild(x64, run)
-  for (const probe of PROBES) {
+  for (const probe of programs(options.desktop)) {
     const arm64Artifact = nativeArtifactPath(arm64, probe)
     const x64Artifact = nativeArtifactPath(x64, probe)
     await run(
@@ -98,7 +103,8 @@ async function main(): Promise<void> {
     allowPositionals: true,
     options: {
       profile: { type: "string", default: "debug" },
-      target: { type: "string" }
+      target: { type: "string" },
+      desktop: { type: "boolean", default: false }
     }
   })
   if (values.profile !== "debug" && values.profile !== "release") {
@@ -106,9 +112,9 @@ async function main(): Promise<void> {
   }
   if (positionals.length !== 1) throw new Error("Expected native build or universal-macos command")
   if (positionals[0] === "build") {
-    await nativeBuild({ profile: values.profile, target: values.target ?? (await rustTarget()) })
+    await nativeBuild({ profile: values.profile, target: values.target ?? (await rustTarget()),desktop:values.desktop })
   } else if (positionals[0] === "universal-macos" && values.target === undefined) {
-    await nativeUniversalMacos({ profile: values.profile })
+    await nativeUniversalMacos({ profile: values.profile,desktop:values.desktop })
   } else {
     throw new Error("Expected build [--target <triple>] or universal-macos")
   }

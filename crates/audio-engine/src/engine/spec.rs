@@ -64,6 +64,7 @@ pub struct ResolvedMixerClip {
     pub fade_in_frames: i64,
     pub fade_out_frames: i64,
     pub path: String,
+    pub media_range: Option<heron_dsp_runtime::protocol::MediaFileRange>,
 }
 
 #[derive(Clone)]

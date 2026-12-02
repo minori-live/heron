@@ -573,9 +573,12 @@ fn streaming_src_matches_full_decode_across_windows() {
     .unwrap();
 
     let reference = decode_clip_audio(&path.to_string_lossy(), target_rate).expect("full decode");
-    let (mut stream, frames) =
-        spawn_streaming_clip(path.to_string_lossy().into_owned(), target_rate, 0)
-            .expect("spawn streaming src");
+    let (mut stream, frames) = spawn_streaming_clip(
+        &crate::media::MediaFile::open(&path, None).unwrap(),
+        target_rate,
+        0,
+    )
+    .expect("spawn streaming src");
     assert_eq!(frames, reference.len());
 
     let window = (target_rate as usize) * 2;
@@ -643,9 +646,12 @@ fn streaming_src_seek_matches_full_decode_segment() {
 
     let reference = decode_clip_audio(&path.to_string_lossy(), target_rate).expect("full decode");
     let seek_at = reference.len() / 3;
-    let (mut stream, frames) =
-        spawn_streaming_clip(path.to_string_lossy().into_owned(), target_rate, seek_at)
-            .expect("spawn streaming seek");
+    let (mut stream, frames) = spawn_streaming_clip(
+        &crate::media::MediaFile::open(&path, None).unwrap(),
+        target_rate,
+        seek_at,
+    )
+    .expect("spawn streaming seek");
     assert_eq!(frames, reference.len());
 
     let mut mean_err = 0.0_f64;
@@ -690,8 +696,12 @@ fn streaming_clip_prefetches_and_restarts_after_a_seek_generation() {
         4_800,
     )
     .unwrap();
-    let (mut stream, frames) =
-        spawn_streaming_clip(path.to_string_lossy().into_owned(), 48_000, 0).unwrap();
+    let (mut stream, frames) = spawn_streaming_clip(
+        &crate::media::MediaFile::open(&path, None).unwrap(),
+        48_000,
+        0,
+    )
+    .unwrap();
     assert_eq!(frames, 4_800);
     assert!(stream.sample_at(0).is_some());
 

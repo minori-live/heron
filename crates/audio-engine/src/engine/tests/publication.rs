@@ -72,22 +72,23 @@ fn audition_preparation_validates_outputs_and_decodes_canonical_audio() {
     )
     .expect("write audition fixture");
 
-    assert!(prepare_audition_command(&path.to_string_lossy(), 48_000, [0, 1]).is_err());
+    assert!(prepare_audition_command(&path.to_string_lossy(), None, 48_000, [0, 1]).is_err());
     assert!(
         prepare_audition_command(
             &path.to_string_lossy(),
+            None,
             48_000,
             [1, MAX_OUTPUT_CHANNELS as u32 + 1]
         )
         .is_err()
     );
-    let command = prepare_audition_command(&path.to_string_lossy(), 48_000, [1, 2])
+    let command = prepare_audition_command(&path.to_string_lossy(), None, 48_000, [1, 2])
         .expect("prepare audition");
     let EngineCommand::StartAudition(audition) = command else {
         panic!("expected start audition command");
     };
     assert_eq!(audition.hardware_outputs, [0, 1]);
-    assert_eq!(audition.frames.len(), 32);
+    assert_eq!(audition.length, 32);
 
     fs::remove_file(path).expect("remove audition fixture");
 }

@@ -1,0 +1,435 @@
+use super::{Session, runtime, worker::State};
+use crate::{app::action, audio::AudioSession};
+use heron_dsp_runtime::protocol::{
+    ControlCommand, ControlResult, MidiControlEvent, MidiControlEventKind, MidiSyncPreferences,
+};
+use heron_project_document::live::*;
+use nsh_core::prelude::*;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::{Rc, Weak},
+    time::Duration,
+};
+
+pub(super) async fn configure(audio: &AudioSession, ports: &[String]) -> Result<(), String> {
+    let prefs = MidiSyncPreferences {
+        enabled: false,
+        source_port_id: None,
+        source_port_name: None,
+        input_offsets_ms: BTreeMap::new(),
+        control_port_ids: ports.iter().cloned().collect(),
+        capture_all_controls: false,
+    };
+    match audio
+        .request(ControlCommand::ConfigureMidiInput { preferences: prefs })
+        .await?
+    {
+        ControlResult::MidiInputSnapshot { .. } => Ok(()),
+        _ => Err("Could not configure MIDI input".into()),
+    }
+}
+
+fn address(event: &MidiControlEvent) -> (MidiMessage, u8, u8) {
+    match event.kind {
+        MidiControlEventKind::Note { number, value } => (MidiMessage::Note, number, value),
+        MidiControlEventKind::ControlChange { number, value } => {
+            (MidiMessage::ControlChange, number, value)
+        }
+    }
+}
+
+fn value(
+    binding: &MidiBinding,
+    v: u8,
+    current: f64,
+    plugin_range: Option<(f64, f64)>,
+    down: &mut BTreeSet<String>,
+) -> Option<f64> {
+    if binding
+        .transform_profile
+        .as_ref()
+        .is_some_and(|p| p != "linear")
+    {
+        return None;
+    }
+    let (min, max) = match &binding.target {
+        Field::Channel {
+            field: ChannelField::GainDb,
+            ..
+        } => (-90.0, 12.0),
+        Field::Channel {
+            field: ChannelField::Pan,
+            ..
+        } => (-1., 1.),
+        Field::PluginParameter { .. } => plugin_range?,
+        Field::Channel {
+            field: ChannelField::Mute | ChannelField::Solo,
+            ..
+        } => {
+            let pressed = if binding.message == MidiMessage::Note {
+                v > 0
+            } else {
+                v >= 64
+            };
+            if binding.switch == Some(MidiSwitch::Toggle) {
+                if !pressed {
+                    down.remove(&binding.id);
+                    return None;
+                }
+                return down
+                    .insert(binding.id.clone())
+                    .then_some(if current == 0.0 { 1.0 } else { 0.0 });
+            }
+            return Some(if pressed { 1.0 } else { 0.0 });
+        }
+        _ => return None,
+    };
+    match &binding.input {
+        MidiInput::Absolute => Some(min + f64::from(v) / 127.0 * (max - min)),
+        MidiInput::Note => None,
+        MidiInput::Relative(enc) => {
+            let delta = match enc {
+                RelativeEncoding::One127 => match v {
+                    1 => 1,
+                    127 => -1,
+                    _ => 0,
+                },
+                RelativeEncoding::TwosComplement => {
+                    if v <= 63 {
+                        i16::from(v)
+                    } else {
+                        i16::from(v) - 128
+                    }
+                }
+                RelativeEncoding::BinaryOffset => i16::from(v) - 64,
+            };
+            (delta != 0).then(|| (current + f64::from(delta) / 127.0 * (max - min)).clamp(min, max))
+        }
+    }
+}
+
+pub(super) fn poll(weak: Weak<Session>) {
+    spawn(async move {
+        let metadata = Rc::new(std::cell::RefCell::new(BTreeMap::<
+            String,
+            Vec<heron_dsp_runtime::protocol::PluginParameter>,
+        >::new()));
+        loop {
+            timer(Duration::from_millis(25)).await;
+            let Some(s) = weak.upgrade() else { return };
+            if s.busy.get_untracked() {
+                continue;
+            }
+            let learn = s.midi_learn.get_untracked();
+            if learn.is_none() && !s.owns_device.get() {
+                continue;
+            }
+            let events = s.audio.host.drain_midi_control_events();
+            if events.is_empty() {
+                continue;
+            }
+            let metadata = metadata.clone();
+            s.run(move |s| async move {
+                let state = s.current()?;
+                if let Some(target) = learn {
+                    let Some(event) = events
+                        .iter()
+                        .find(|e| state.rig.config.enabled_midi_devices.contains(&e.port_id))
+                    else {
+                        return Ok(());
+                    };
+                    let (message, number, _) = address(event);
+                    let discrete = matches!(
+                        target,
+                        Field::Channel {
+                            field: ChannelField::Mute | ChannelField::Solo,
+                            ..
+                        }
+                    );
+                    if !discrete && message != MidiMessage::ControlChange {
+                        return Err("Move a MIDI CC control for this parameter".into());
+                    }
+                    let id = format!(
+                        "{}:{}:{}:{}",
+                        event.port_id,
+                        event.channel,
+                        if message == MidiMessage::Note {
+                            "note"
+                        } else {
+                            "cc"
+                        },
+                        number
+                    );
+                    let binding = MidiBinding {
+                        id: id.clone(),
+                        port_id: event.port_id.clone(),
+                        port_name: event.port_name.clone(),
+                        channel: event.channel,
+                        message: message.clone(),
+                        number,
+                        input: if message == MidiMessage::Note {
+                            MidiInput::Note
+                        } else {
+                            MidiInput::Absolute
+                        },
+                        target,
+                        switch: discrete.then_some(MidiSwitch::Toggle),
+                        transform_profile: (!discrete).then(|| "linear".into()),
+                    };
+                    let op = s.operation();
+                    s.worker()?
+                        .with(move |d| {
+                            d.edit(
+                                state.rig.revision,
+                                &op,
+                                &[LiveEdit::Rig(RigEdit::SetBinding {
+                                    id,
+                                    binding: Some(binding),
+                                })],
+                            )
+                        })
+                        .await?;
+                    configure(&s.audio, &[]).await?;
+                    s.midi_learn.set(None);
+                    return Ok(());
+                }
+                let ids = s.active_ids.borrow().clone();
+                metadata
+                    .borrow_mut()
+                    .retain(|handle, _| ids.values().any(|id| id == handle));
+                let mut observed = BTreeMap::new();
+                for event in events {
+                    if !state
+                        .rig
+                        .config
+                        .enabled_midi_devices
+                        .contains(&event.port_id)
+                    {
+                        continue;
+                    }
+                    let (message, num, v) = address(&event);
+                    for b in state.rig.bindings.iter().filter(|b| {
+                        b.port_id == event.port_id
+                            && b.channel == event.channel
+                            && b.message == message
+                            && b.number == num
+                    }) {
+                        let param = if let Field::PluginParameter { id, key } = &b.target {
+                            let Some(handle) = ids.get(id) else { continue };
+                            if !metadata.borrow().contains_key(handle) {
+                                let list = super::parameters::list(&s.audio, handle).await?;
+                                metadata.borrow_mut().insert(handle.clone(), list);
+                            }
+                            let Some(param) = metadata
+                                .borrow()
+                                .get(handle)
+                                .and_then(|p| p.iter().find(|p| p.parameter_key == *key))
+                                .map(|p| (p.min_value, p.max_value, p.value))
+                            else {
+                                continue;
+                            };
+                            Some(param)
+                        } else {
+                            None
+                        };
+                        let current = observed
+                            .get(&b.target)
+                            .copied()
+                            .or_else(|| state.rig.scalar(&b.target).ok())
+                            .unwrap_or_else(|| param.map_or(0., |(_, _, v)| v));
+                        if let Some(n) = value(
+                            b,
+                            v,
+                            current,
+                            param.map(|(min, max, _)| (min, max)),
+                            &mut s.midi_down.borrow_mut(),
+                        ) {
+                            observed.insert(b.target.clone(), n);
+                        }
+                    }
+                }
+                let worker = s.worker()?;
+                for (field, n) in observed {
+                    runtime::preview(&s.audio, &ids, &field, n).await?;
+                    worker
+                        .with(move |d| d.observe(field, FieldValue::Scalar(n)))
+                        .await?;
+                }
+                Ok(())
+            })
+        }
+    });
+}
+
+pub(super) fn panel(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
+    let mut rows = Vec::new();
+    if state.running {
+        return view().into_element();
+    }
+    let refresh = s.clone();
+    rows.push(
+        action("MIDI inputs", move || {
+            refresh.run(|s| async move {
+                let ControlResult::MidiInputSnapshot { midi_input } =
+                    s.audio.request(ControlCommand::MidiInputSnapshot).await?
+                else {
+                    return Err("MIDI ports unavailable".into());
+                };
+                s.midi_ports.set(midi_input.ports);
+                Ok(())
+            })
+        })
+        .into_element(),
+    );
+    let config = state.rig.config.clone();
+    let instruments: Vec<_> = state
+        .rig
+        .channels
+        .iter()
+        .filter(|c| c.kind == ChannelKind::Instrument)
+        .cloned()
+        .collect();
+    let midi = s.clone();
+    rows.push(
+        dynamic(move || {
+            let choices = midi
+                .midi_ports
+                .get()
+                .into_iter()
+                .map(|p| {
+                    let enabled = config.enabled_midi_devices.contains(&p.id);
+                    let mut row = view().flex_row().gap_2().items_center();
+                    let s = midi.clone();
+                    let config = config.clone();
+                    let id = p.id.clone();
+                    row = row.child(action(
+                        if enabled {
+                            format!("✓ {}", p.name)
+                        } else {
+                            p.name.clone()
+                        },
+                        move || {
+                            let mut config = config.clone();
+                            if enabled {
+                                config.enabled_midi_devices.retain(|port| port != &id)
+                            } else {
+                                config.enabled_midi_devices.push(id.clone())
+                            }
+                            s.edit(vec![LiveEdit::Rig(RigEdit::Configure(config))])
+                        },
+                    ));
+                    if enabled {
+                        for instrument in &instruments {
+                            let channel = instrument.id.clone();
+                            let s = midi.clone();
+                            let r = MidiRoute {
+                                port_id: p.id.clone(),
+                                port_name: p.name.clone(),
+                                channel: None,
+                            };
+                            row = row.child(action(
+                                format!("Monitor on {}", instrument.name),
+                                move || {
+                                    s.edit(vec![LiveEdit::Rig(RigEdit::SetMidiRoute {
+                                        channel: channel.clone(),
+                                        route: Some(r.clone()),
+                                    })])
+                                },
+                            ));
+                        }
+                    }
+                    row
+                })
+                .collect::<Vec<_>>();
+            view().gap_2().child(choices)
+        })
+        .into_element(),
+    );
+    for (ch, route) in &state.rig.midi {
+        let id = ch.clone();
+        let s = s.clone();
+        rows.push(
+            action(
+                format!("Disconnect {} → {ch}", route.port_name),
+                move || {
+                    s.edit(vec![LiveEdit::Rig(RigEdit::SetMidiRoute {
+                        channel: id.clone(),
+                        route: None,
+                    })])
+                },
+            )
+            .into_element(),
+        );
+    }
+    if !state.rig.config.enabled_midi_devices.is_empty() {
+        for c in &state.rig.channels {
+            let actions = [
+                ("Learn gain", ChannelField::GainDb),
+                ("Learn pan", ChannelField::Pan),
+                ("Learn mute", ChannelField::Mute),
+                ("Learn solo", ChannelField::Solo),
+            ]
+            .into_iter()
+            .map(|(name, field)| {
+                let s = s.clone();
+                let field = Field::Channel {
+                    id: c.id.clone(),
+                    field,
+                };
+                action(name, move || {
+                    let field = field.clone();
+                    s.run(move |s| async move {
+                        configure(&s.audio, &s.current()?.rig.config.enabled_midi_devices).await?;
+                        let _ = s.audio.host.drain_midi_control_events();
+                        s.midi_learn.set(Some(field));
+                        Ok(())
+                    })
+                })
+            })
+            .collect::<Vec<_>>();
+            rows.push(
+                view()
+                    .flex_row()
+                    .gap_2()
+                    .child(text(c.name.clone()))
+                    .child(actions)
+                    .into_element(),
+            );
+        }
+    }
+    for b in &state.rig.bindings {
+        let id = b.id.clone();
+        let s = s.clone();
+        rows.push(
+            action(
+                format!(
+                    "Remove {} · {:?} {} → {:?}",
+                    b.port_name, b.message, b.number, b.target
+                ),
+                move || {
+                    s.edit(vec![LiveEdit::Rig(RigEdit::SetBinding {
+                        id: id.clone(),
+                        binding: None,
+                    })])
+                },
+            )
+            .into_element(),
+        );
+    }
+    rows.push(
+        dynamic(move || {
+            s.midi_learn.get().map(|_| {
+                let s = s.clone();
+                action("Waiting for MIDI · cancel", move || {
+                    s.run(|s| async move {
+                        configure(&s.audio, &[]).await?;
+                        s.midi_learn.set(None);
+                        Ok(())
+                    })
+                })
+            })
+        })
+        .into_element(),
+    );
+    view().gap_2().child(rows).into_element()
+}

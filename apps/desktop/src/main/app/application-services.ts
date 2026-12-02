@@ -201,7 +201,7 @@ export async function createApplicationServices(
     targets: options.eventTargets,
     markProjectDirty: () => commitExternalProjectDirty(projectService, lifecycle)
   })
-  const waveforms = new WaveformService(settings, projectService)
+  const waveforms = new WaveformService(assetMaterializer, projectService)
 
   return {
     projectGraph,

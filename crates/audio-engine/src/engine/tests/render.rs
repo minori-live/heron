@@ -5,7 +5,8 @@ fn audition_renders_while_stopped_without_moving_the_transport() {
     let mut runtime = transport_test_runtime(48_000, 1_000, 240, TRANSPORT_STOPPED);
     runtime.clips.clear();
     runtime.audition = Some(Box::new(AuditionPlayback {
-        frames: vec![[0.25, -0.5], [0.5, -0.25]],
+        samples: ClipSamples::Memory(vec![[0.25, -0.5], [0.5, -0.25]]),
+        length: 2,
         cursor: 0,
         hardware_outputs: [2, 3],
     }));
@@ -27,14 +28,16 @@ fn replacing_and_stopping_audition_does_not_change_playback_state() {
     let mut runtime = transport_test_runtime(48_000, 1_000, 10, TRANSPORT_PLAYING);
     runtime.clips.clear();
     runtime.audition = Some(Box::new(AuditionPlayback {
-        frames: vec![[0.1, 0.1]],
+        samples: ClipSamples::Memory(vec![[0.1, 0.1]]),
+        length: 1,
         cursor: 0,
         hardware_outputs: [0, 1],
     }));
     assert!(
         runtime
             .handle_command(EngineCommand::StartAudition(Box::new(AuditionPlayback {
-                frames: vec![[0.75, -0.75]],
+                samples: ClipSamples::Memory(vec![[0.75, -0.75]]),
+                length: 1,
                 cursor: 0,
                 hardware_outputs: [0, 1],
             })))
@@ -74,7 +77,8 @@ fn audition_started_before_mixer_load_is_staged_until_a_runtime_is_available() {
 
     let forwarded = stage_command_without_mixer(
         EngineCommand::StartAudition(Box::new(AuditionPlayback {
-            frames: vec![[0.25, -0.25]],
+            samples: ClipSamples::Memory(vec![[0.25, -0.25]]),
+            length: 1,
             cursor: 0,
             hardware_outputs: [0, 1],
         })),

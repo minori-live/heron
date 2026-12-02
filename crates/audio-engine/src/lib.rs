@@ -46,10 +46,12 @@ pub type HostResult<T> = EngineResult<T>;
 
 pub mod application_capture;
 pub mod device;
+pub mod media;
 pub mod midi_input;
 pub mod midi_recording;
 pub mod mock;
 pub mod recording;
 mod runtime;
+pub mod waveform;
 
 pub use runtime::*;

@@ -1,0 +1,328 @@
+//! A slot owns immutable opaque envelope versions. Undo moves a metadata
+//! reference, while the native binary envelope is materialized only on demand.
+use crate::{
+    DocumentError, Result, StudioDocument,
+    catalog::{self, Operation, blob, query, text},
+};
+use heron_dsp_runtime::protocol::{
+    BinaryPayload, PluginLocator, PluginStateChunk, PluginStateEnvelope,
+};
+use heron_project_storage::{StorageTransaction as Tx, Value};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
+
+const BLOCK: usize = 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PluginSlot {
+    pub id: String,
+    pub channel: String,
+    pub name: String,
+    pub slot: u32,
+    pub instrument: bool,
+    pub locator: PluginLocator,
+    pub builtin: Option<String>,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StudioPlugin {
+    pub slot: PluginSlot,
+    pub enabled: bool,
+    pub state_id: i64,
+}
+#[derive(Debug, Clone)]
+pub enum PluginEdit {
+    Add(PluginSlot),
+    Remove(String),
+    Enable {
+        id: String,
+        enabled: bool,
+    },
+    State {
+        id: String,
+        envelope: PluginStateEnvelope,
+    },
+}
+fn string(v: &Value) -> Result<String> {
+    v.to_text()
+        .map(str::to_owned)
+        .ok_or(DocumentError::InvalidDocument)
+}
+fn u32_value(v: &Value) -> Result<u32> {
+    u32::try_from(v.as_int().ok_or(DocumentError::InvalidDocument)?)
+        .map_err(|_| DocumentError::InvalidDocument)
+}
+fn flag(v: &Value) -> Result<bool> {
+    match v.as_int() {
+        Some(0) => Ok(false),
+        Some(1) => Ok(true),
+        _ => Err(DocumentError::InvalidDocument),
+    }
+}
+fn num(n: i64) -> Value {
+    Value::from_i64(n)
+}
+pub fn state_digest(envelope: &PluginStateEnvelope) -> Result<[u8; 32]> {
+    if envelope.version != 1 {
+        return Err(DocumentError::InvalidCommand);
+    }
+    let mut digest = Sha256::new();
+    let mut keys = BTreeSet::new();
+    for chunk in &envelope.chunks {
+        if chunk.key.is_empty() || !keys.insert(&chunk.key) {
+            return Err(DocumentError::InvalidCommand);
+        }
+        let bytes = chunk
+            .bytes
+            .as_inline()
+            .ok_or(DocumentError::InvalidCommand)?;
+        digest.update((chunk.key.len() as u64).to_le_bytes());
+        digest.update(&chunk.key);
+        digest.update((bytes.len() as u64).to_le_bytes());
+        digest.update(bytes);
+    }
+    Ok(digest.finalize().into())
+}
+
+pub(crate) fn collect_retired(
+    c: &std::sync::Arc<heron_project_storage::Connection>,
+    rows: Vec<Vec<Value>>,
+) -> Result<()> {
+    let mut ids = BTreeSet::new();
+    for value in rows.into_iter().flatten() {
+        if let Some(id) = value.as_int()
+            && id > 0
+        {
+            ids.insert(id);
+        }
+    }
+    for id in ids {
+        let live = query(
+            c,
+            "SELECT id FROM studio_plugin WHERE state_id=?1 LIMIT 1",
+            [num(id)],
+        )?;
+        let history = query(
+            c,
+            "SELECT edit_revision FROM edit_history WHERE target_kind='plugin-state' AND (old_value=?1 OR new_value=?1) LIMIT 1",
+            [num(id)],
+        )?;
+        if live.is_empty() && history.is_empty() {
+            for row in query(
+                c,
+                "SELECT oid FROM studio_plugin_chunk WHERE state_id=?1",
+                [num(id)],
+            )? {
+                query(c, "SELECT lo_unlink(?1)", [row[0].clone()])?;
+            }
+            query(
+                c,
+                "DELETE FROM studio_plugin_chunk WHERE state_id=?1",
+                [num(id)],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+impl StudioDocument {
+    pub fn plugins(&self) -> Result<Vec<StudioPlugin>> {
+        let tx = self.working.db().read_transaction()?;
+        query(tx.connection(),"SELECT p.id,p.channel,p.name,p.slot,p.instrument,p.locator,p.builtin,p.state_id,p.enabled FROM studio_plugin p JOIN mixer_channel c ON c.id=p.channel WHERE p.visible=1 AND c.visible=1 ORDER BY c.sort_order,p.instrument DESC,p.slot",[])?.into_iter().map(|r|{
+            let [id,ch,name,slot,inst,loc,builtin,state,enabled]=r.as_slice() else{return Err(DocumentError::InvalidDocument)};
+            let locator=rmp_serde::from_slice(loc.to_blob().ok_or(DocumentError::InvalidDocument)?).map_err(|_|DocumentError::InvalidDocument)?;
+            Ok(StudioPlugin{slot:PluginSlot{id:string(id)?,channel:string(ch)?,name:string(name)?,slot:u32_value(slot)?,instrument:flag(inst)?,locator,builtin:builtin.to_text().map(str::to_owned)},enabled:flag(enabled)?,state_id:state.as_int().ok_or(DocumentError::InvalidDocument)?})
+        }).collect()
+    }
+
+    pub fn plugin_state(&self, id: &str, expected: i64) -> Result<PluginStateEnvelope> {
+        let tx = self.working.db().read_transaction()?;
+        let rows = query(
+            tx.connection(),
+            "SELECT p.state_id,s.revision FROM studio_plugin p JOIN studio s ON s.singleton=1 WHERE p.id=?1 AND p.visible=1",
+            [text(id)],
+        )?;
+        let row = rows.first().ok_or(DocumentError::InvalidCommand)?;
+        if row[1].as_int() != Some(expected) {
+            return Err(DocumentError::Conflict);
+        }
+        let state = row[0].as_int().ok_or(DocumentError::InvalidDocument)?;
+        let mut chunks = Vec::new();
+        for row in query(
+            tx.connection(),
+            "SELECT chunk_key,oid,size FROM studio_plugin_chunk WHERE state_id=?1 ORDER BY ordinal",
+            [num(state)],
+        )? {
+            let len = usize::try_from(row[2].as_int().ok_or(DocumentError::InvalidDocument)?)
+                .map_err(|_| DocumentError::InvalidDocument)?;
+            let oid = row[1].as_int().ok_or(DocumentError::InvalidDocument)?;
+            let mut bytes = Vec::new();
+            for offset in (0..len).step_by(BLOCK) {
+                let size = (len - offset).min(BLOCK);
+                let blocks = query(
+                    tx.connection(),
+                    "SELECT lo_get(?1,?2,?3)",
+                    [num(oid), num(offset as i64), num(size as i64)],
+                )?;
+                let block = blocks
+                    .first()
+                    .and_then(|r| r[0].to_blob())
+                    .filter(|b| b.len() == size)
+                    .ok_or(DocumentError::InvalidDocument)?;
+                bytes.try_reserve(size).map_err(std::io::Error::other)?;
+                bytes.extend_from_slice(block);
+            }
+            chunks.push(PluginStateChunk {
+                key: string(&row[0])?,
+                bytes: BinaryPayload::inline(bytes),
+            });
+        }
+        Ok(PluginStateEnvelope { version: 1, chunks })
+    }
+
+    pub fn edit_plugin(
+        &mut self,
+        edit: &PluginEdit,
+        expected: i64,
+        operation: &str,
+    ) -> Result<i64> {
+        let digest = edit.digest(expected)?;
+        self.working.edit(catalog::revision, |db| {
+            let tx = db.transaction()?;
+            match catalog::operation(&tx, operation, expected, &digest)? {
+                Operation::Replay(rev) => Ok(rev),
+                Operation::Apply(rev) => {
+                    edit.apply(&tx, rev)?;
+                    catalog::commit(tx, operation, &digest, rev)
+                }
+            }
+        })
+    }
+}
+
+impl PluginEdit {
+    fn digest(&self, expected: i64) -> Result<[u8; 32]> {
+        Ok(match self {
+            Self::Add(slot) => catalog::request_digest(
+                b"plugin-add",
+                expected,
+                &[&rmp_serde::to_vec(slot).map_err(|_| DocumentError::InvalidCommand)?],
+            ),
+            Self::Remove(id) => {
+                catalog::request_digest(b"plugin-remove", expected, &[id.as_bytes()])
+            }
+            Self::Enable { id, enabled } => catalog::request_digest(
+                b"plugin-enabled",
+                expected,
+                &[id.as_bytes(), &[u8::from(*enabled)]],
+            ),
+            Self::State { id, envelope } => catalog::request_digest(
+                b"plugin-state",
+                expected,
+                &[id.as_bytes(), &state_digest(envelope)?],
+            ),
+        })
+    }
+    fn apply(&self, tx: &Tx<'_>, rev: i64) -> Result<()> {
+        let c = tx.connection();
+        if let Self::Add(slot) = self {
+            if slot.id.trim().is_empty()
+                || slot.name.trim().is_empty()
+                || slot.locator.artifact_path.trim().is_empty()
+                || slot.locator.native_id.trim().is_empty()
+                || slot.instrument && slot.slot != 0
+            {
+                return Err(DocumentError::InvalidCommand);
+            }
+            let ch = query(
+                c,
+                "SELECT kind FROM mixer_channel WHERE id=?1 AND visible=1",
+                [text(&slot.channel)],
+            )?;
+            let kind = ch
+                .first()
+                .and_then(|r| r[0].to_text())
+                .ok_or(DocumentError::InvalidCommand)?;
+            if slot.instrument&&kind!="instrument"||!query(c,"SELECT id FROM studio_plugin WHERE channel=?1 AND slot=?2 AND instrument=?3 AND visible=1",[text(&slot.channel),num(i64::from(slot.slot)),num(i64::from(slot.instrument))])?.is_empty(){return Err(DocumentError::InvalidCommand)}
+            let loc =
+                rmp_serde::to_vec(&slot.locator).map_err(|_| DocumentError::InvalidCommand)?;
+            query(
+                c,
+                "INSERT INTO studio_plugin(id,channel,name,slot,instrument,locator,builtin) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+                [
+                    text(&slot.id),
+                    text(&slot.channel),
+                    text(&slot.name),
+                    num(i64::from(slot.slot)),
+                    num(i64::from(slot.instrument)),
+                    blob(&loc)?,
+                    slot.builtin.as_deref().map(text).unwrap_or(Value::Null),
+                ],
+            )?;
+            return catalog::record_values(c, rev, "plugin-slot", &slot.id, num(0), num(1));
+        }
+        let id = match self {
+            Self::Remove(id) | Self::Enable { id, .. } | Self::State { id, .. } => id,
+            Self::Add(_) => unreachable!(),
+        };
+        let rows = query(
+            c,
+            "SELECT enabled,state_id FROM studio_plugin WHERE visible=1 AND id=?1",
+            [text(id)],
+        )?;
+        let row = rows.first().ok_or(DocumentError::InvalidCommand)?;
+        let (kind, column, old, new) = match self {
+            Self::Remove(_) => ("plugin-slot", "visible", 1, 0),
+            Self::Enable { enabled, .. } => (
+                "plugin-enabled",
+                "enabled",
+                i64::from(flag(&row[0])?),
+                i64::from(*enabled),
+            ),
+            Self::State { envelope, .. } => {
+                for (ordinal, chunk) in envelope.chunks.iter().enumerate() {
+                    let bytes = chunk
+                        .bytes
+                        .as_inline()
+                        .ok_or(DocumentError::InvalidCommand)?;
+                    let oid = query(c, "SELECT lo_create(0)", [])?
+                        .first()
+                        .and_then(|r| r[0].as_int())
+                        .ok_or(DocumentError::InvalidDocument)?;
+                    for (part, data) in bytes.chunks(BLOCK).enumerate() {
+                        query(
+                            c,
+                            "SELECT lo_put(?1,?2,?3)",
+                            [num(oid), num((part * BLOCK) as i64), blob(data)?],
+                        )?;
+                    }
+                    query(
+                        c,
+                        "INSERT INTO studio_plugin_chunk VALUES(?1,?2,?3,?4,?5)",
+                        [
+                            num(rev),
+                            num(ordinal as i64),
+                            text(&chunk.key),
+                            num(oid),
+                            num(bytes.len() as i64),
+                        ],
+                    )?;
+                }
+                (
+                    "plugin-state",
+                    "state_id",
+                    row[1].as_int().ok_or(DocumentError::InvalidDocument)?,
+                    rev,
+                )
+            }
+            Self::Add(_) => unreachable!(),
+        };
+        catalog::record_values(c, rev, kind, id, num(old), num(new))?;
+        query(
+            c,
+            &format!("UPDATE studio_plugin SET {column}=?1 WHERE id=?2"),
+            [num(new), text(id)],
+        )?;
+        Ok(())
+    }
+}

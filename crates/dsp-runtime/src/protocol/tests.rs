@@ -738,6 +738,7 @@ fn populated_graph() -> LiveMixerGraph {
             fade_in_frames: 512,
             fade_out_frames: 1_024,
             path: "/media/take-1.wav".to_owned(),
+            media_range: None,
         }],
         plugins: vec![LivePluginInstance {
             instance_id: "plugin-1".to_owned(),

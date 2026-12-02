@@ -1,5 +1,11 @@
 # Rust performance benchmarks
 
+## Native project media layout
+
+Run `cargo run --release -p heron-project-document --example media_layout -- <input.bwf> 4096` locally with a canonical audio fixture. Both candidates import the same bytes with full synchronization and publish a self-contained working snapshot. The script measures the stored file size, the extent layout's metadata-only save, and a deterministic trace of 64 KiB reads. It checks the digest of all returned bytes across both layouts. It creates temporary projects on the input volume. Allow room for the extent container, chunk working database, its journal and a sealed copy.
+
+In the initial Windows MVCC run, the 1 GiB synthetic stereo BWF took 1.71 s to import and save as contiguous media and 26.27 s via chunked SQL LO. A gain-only save added 69,632 bytes in 26 ms. The extent reader took 77.9 ms total for 4,096 ranges, with p99 59 µs. The SQL `lo_get` reader took 19.07 s, with p99 8.56 ms. This test measures cached range I/O after import. The real device acceptance run measures callback underruns separately.
+
 Heron uses Criterion for repeatable microbenchmarks of the native mixer, render
 path, media cache, and recorder. These results describe code performance on one
 machine; they are not portable scores and do not run as a pull-request gate.

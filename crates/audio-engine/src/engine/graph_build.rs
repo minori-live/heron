@@ -1,14 +1,13 @@
 use super::{
-    Arc, ChannelKind, ChannelSpec, ClipSamples, ClipStoragePolicy, DecodedMidiClip,
-    DecodedMidiEventKind, InputPeakBank, LiveMidiRoute, LiveMixerSendTap, LiveMixerSystemRole,
-    LivePlugin, LivePluginAuxInput, LoadedClip, LowLatencyChannel, LowLatencyPlan,
-    LowLatencyPlugin, MAX_INPUT_CHANNELS, MAX_PLUGIN_BLOCK_FRAMES, MeterAtomics, MeterBank,
-    MetronomeScheduler, MixerGraph, MixerRuntime, Ordering, RenderMeter, RenderRuntime,
-    ResolvedLatencyPolicy, ResolvedMixerChannel, ResolvedMixerClip, ResolvedMixerGraph,
-    ResolvedMixerSend, ResolvedPluginInstance, Result, RouteTarget, ScheduledMidiEvent,
-    ScheduledMidiEventKind, SendSpec, SendTap, SignalWidth, StereoDelayLine, TempoMap,
-    TransportShared, audio_error, clip_storage_policy, decode_clip_audio, fs, invalid_config,
-    parse_channel_kind, plan_low_latency, spawn_streaming_clip,
+    Arc, ChannelKind, ChannelSpec, DecodedMidiClip, DecodedMidiEventKind, InputPeakBank,
+    LiveMidiRoute, LiveMixerSendTap, LiveMixerSystemRole, LivePlugin, LivePluginAuxInput,
+    LoadedClip, LowLatencyChannel, LowLatencyPlan, LowLatencyPlugin, MAX_INPUT_CHANNELS,
+    MAX_PLUGIN_BLOCK_FRAMES, MeterAtomics, MeterBank, MetronomeScheduler, MixerGraph, MixerRuntime,
+    Ordering, RenderMeter, RenderRuntime, ResolvedLatencyPolicy, ResolvedMixerChannel,
+    ResolvedMixerClip, ResolvedMixerGraph, ResolvedMixerSend, ResolvedPluginInstance, Result,
+    RouteTarget, ScheduledMidiEvent, ScheduledMidiEventKind, SendSpec, SendTap, SignalWidth,
+    StereoDelayLine, TempoMap, TransportShared, invalid_config, parse_channel_kind,
+    plan_low_latency, prepare_clip_samples,
 };
 use crate::application_capture::ApplicationCaptureLogicalTarget;
 

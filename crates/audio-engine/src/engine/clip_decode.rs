@@ -6,10 +6,12 @@ use heron_dsp_resample::{
 };
 
 use super::{
-    Arc, ChannelKind, Duration, Ordering, Result, STREAM_WINDOW_SECONDS, StereoFrame,
-    StreamControl, StreamTask, StreamWorkerPool, StreamingClip, WaveReader, audio_error,
-    invalid_config, mpsc, thread,
+    Arc, ChannelKind, ClipSamples, ClipStoragePolicy, Duration, Ordering, Result,
+    STREAM_WINDOW_SECONDS, StereoFrame, StreamControl, StreamTask, StreamWorkerPool, StreamingClip,
+    audio_error, clip_storage_policy, invalid_config, mpsc, thread,
 };
+use crate::media::MediaFile;
+use heron_dsp_runtime::protocol::MediaFileRange;
 
 struct SeekPrimeContext<'a, R: Read + Seek> {
     src: &'a mut StreamingSrc,
@@ -73,21 +75,22 @@ fn resample_clip_samples(
 }
 
 pub fn decode_clip_audio(path: &str, target_sample_rate: u32) -> Result<Vec<StereoFrame>> {
-    let mut reader =
-        WaveReader::open(path).map_err(|error| audio_error("failed to open mixer clip", error))?;
-    let format = reader
-        .format()
-        .map_err(|error| audio_error("failed to read mixer clip format", error))?;
-    let frames = reader
-        .frame_length()
-        .map_err(|error| audio_error("failed to read mixer clip length", error))?
-        as usize;
+    let source = MediaFile::open(path, None)
+        .map_err(|error| audio_error("failed to open mixer clip", error))?;
+    decode_media_audio(&source, target_sample_rate)
+}
+
+pub fn decode_media_audio(source: &MediaFile, target_sample_rate: u32) -> Result<Vec<StereoFrame>> {
+    let wave = source
+        .open_wave()
+        .map_err(|error| audio_error("failed to read mixer clip", error))?;
+    let format = wave.format;
+    let frames =
+        usize::try_from(wave.frames).map_err(|_| invalid_config("mixer clip is too long"))?;
     let channels = usize::from(format.channel_count);
-    if channels == 0 {
-        return Err(invalid_config("mixer clip has no audio channels"));
-    }
     let mut samples = vec![0.0_f32; frames.saturating_mul(channels)];
-    let mut frame_reader = reader
+    let mut frame_reader = wave
+        .reader
         .audio_frame_reader()
         .map_err(|error| audio_error("failed to open mixer clip audio", error))?;
     let read_frames = frame_reader
@@ -103,6 +106,27 @@ pub fn decode_clip_audio(path: &str, target_sample_rate: u32) -> Result<Vec<Ster
     Ok(interleaved_to_stereo(&resampled, channels))
 }
 
+pub(super) fn prepare_clip_samples(
+    path: &str,
+    range: Option<&MediaFileRange>,
+    sample_rate: u32,
+    initial_frame: usize,
+) -> Result<(ClipSamples, usize)> {
+    let source = MediaFile::open(path, range)
+        .map_err(|error| audio_error("failed to open mixer clip", error))?;
+    match clip_storage_policy(source.byte_len()) {
+        ClipStoragePolicy::Memory => {
+            let samples = decode_media_audio(&source, sample_rate)?;
+            let length = samples.len();
+            Ok((ClipSamples::Memory(samples), length))
+        }
+        ClipStoragePolicy::Streaming => {
+            let (stream, length) = spawn_streaming_clip(&source, sample_rate, initial_frame)?;
+            Ok((ClipSamples::Streaming(stream), length))
+        }
+    }
+}
+
 /// Prefetch a mixer clip through the streaming window worker.
 ///
 /// When the asset rate matches `target_sample_rate`, windows copy PCM directly.
@@ -110,23 +134,17 @@ pub fn decode_clip_audio(path: &str, target_sample_rate: u32) -> Result<Vec<Ster
 /// contiguous source across windows (seek resets and re-primes with start pad /
 /// delay). Work stays on the background I/O worker, not the audio callback.
 pub(super) fn spawn_streaming_clip(
-    path: String,
+    source: &MediaFile,
     target_sample_rate: u32,
     initial_frame: usize,
 ) -> Result<(StreamingClip, usize)> {
-    let mut metadata_reader = WaveReader::open(&path)
+    let wave = source
+        .open_wave()
         .map_err(|error| audio_error("failed to inspect streaming mixer clip", error))?;
-    let format = metadata_reader
-        .format()
-        .map_err(|error| audio_error("failed to read streaming clip format", error))?;
-    let source_frames = metadata_reader
-        .frame_length()
-        .map_err(|error| audio_error("failed to read streaming clip length", error))?
-        as usize;
+    let format = wave.format;
+    let source_frames =
+        usize::try_from(wave.frames).map_err(|_| invalid_config("streaming clip is too long"))?;
     let source_channels = usize::from(format.channel_count);
-    if source_channels == 0 || format.sample_rate == 0 {
-        return Err(invalid_config("streaming mixer clip has an invalid format"));
-    }
     let target_frames = if format.sample_rate == target_sample_rate {
         source_frames
     } else {
@@ -138,9 +156,8 @@ pub(super) fn spawn_streaming_clip(
     let control = Arc::new(StreamControl::new(capacity, initial_frame));
     let worker_control = Arc::clone(&control);
     let (ready_sender, ready_receiver) = mpsc::sync_channel(1);
-    let reader =
-        WaveReader::open(&path).map_err(|error| audio_error("clip prefetch failed", error))?;
-    let mut frame_reader = reader
+    let mut frame_reader = wave
+        .reader
         .audio_frame_reader()
         .map_err(|error| audio_error("clip prefetch failed", error))?;
     let prefetch_threshold = (target_sample_rate as usize / 2).max(1);
@@ -367,3 +384,7 @@ pub(super) fn parse_channel_kind(value: &str) -> Result<ChannelKind> {
         _ => Err(invalid_config("unknown mixer channel kind")),
     }
 }
+
+#[cfg(test)]
+#[path = "clip_decode/media_range_tests.rs"]
+mod media_range_tests;

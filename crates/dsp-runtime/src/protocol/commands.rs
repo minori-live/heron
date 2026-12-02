@@ -120,6 +120,8 @@ pub enum ControlCommand {
     },
     StartAssetAudition {
         path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        media_range: Option<super::MediaFileRange>,
         hardware_outputs: [u32; 2],
     },
     StopAssetAudition,

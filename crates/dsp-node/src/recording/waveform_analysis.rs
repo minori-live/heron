@@ -1,42 +1,72 @@
 use super::*;
-use super::{finalize::finalize, waveform::build_waveform_levels, writer_format::recording_error};
+use super::{finalize::finalize, writer_format::recording_error};
+use heron_audio_host::engine::{media::MediaFile, waveform::analyze};
+use heron_dsp_runtime::protocol::MediaFileRange;
+
+/// The Electron bridge represents offsets as exact JS integers. Native callers
+/// can use the full u64 range through MediaFile.
+#[napi(object)]
+pub struct NativeWaveformMediaRange {
+    pub asset_id: String,
+    pub offset: i64,
+    pub length: i64,
+}
+
+impl NativeWaveformMediaRange {
+    fn decode(&self) -> Result<MediaFileRange> {
+        let positive = |n| {
+            u64::try_from(n).map_err(|_| Error::new(Status::InvalidArg, "negative media range"))
+        };
+        Ok(MediaFileRange {
+            asset_id: self.asset_id.clone(),
+            offset: positive(self.offset)?,
+            length: positive(self.length)?,
+        })
+    }
+}
 
 pub(crate) fn analyze_waveform_path(path: &str) -> Result<NativeAnalyzedWaveform> {
-    let mut reader = WaveReader::open(path)
-        .map_err(|error| recording_error("failed to open waveform source", error))?;
-    let format = reader
-        .format()
-        .map_err(|error| recording_error("failed to read waveform format", error))?;
-    let frame_count = reader
-        .frame_length()
-        .map_err(|error| recording_error("failed to read waveform length", error))?
-        as usize;
-    let channels = format.channel_count as usize;
-    if channels == 0 {
-        return Err(Error::new(
-            Status::InvalidArg,
-            "waveform source has no channels",
-        ));
-    }
-    let mut samples = vec![0.0_f32; frame_count * channels];
-    let mut frame_reader = reader
-        .audio_frame_reader()
-        .map_err(|error| recording_error("failed to open waveform audio", error))?;
-    let read_frames = frame_reader
-        .read_frames(&mut samples)
-        .map_err(|error| recording_error("failed to read waveform audio", error))?
-        as usize;
-    samples.truncate(read_frames * channels);
+    analyze_source(path, None)
+}
+
+fn analyze_source(path: &str, range: Option<&MediaFileRange>) -> Result<NativeAnalyzedWaveform> {
+    let media = MediaFile::open(path, range)
+        .map_err(|error| recording_error("could not open waveform source", error))?;
+    let waveform =
+        analyze(&media).map_err(|error| recording_error("could not analyze waveform", error))?;
+    let channels = waveform.channels;
+    let levels = waveform
+        .levels
+        .into_iter()
+        .map(|level| {
+            let count = level.peaks.len() / (usize::from(channels) * 2);
+            let bucket_count = u32::try_from(count)
+                .map_err(|_| Error::new(Status::InvalidArg, "waveform has too many buckets"))?;
+            let peaks = level
+                .peaks
+                .into_iter()
+                .flat_map(f32::to_le_bytes)
+                .collect::<Vec<_>>()
+                .into();
+            Ok(NativeWaveformLevel {
+                frames_per_bucket: level.frames_per_bucket,
+                bucket_count,
+                peaks,
+            })
+        })
+        .collect::<Result<_>>()?;
     Ok(NativeAnalyzedWaveform {
-        sample_rate: format.sample_rate,
-        channels: channels as u32,
-        frame_count: read_frames.min(i64::MAX as usize) as i64,
-        waveform_levels: build_waveform_levels(&samples, channels),
+        sample_rate: waveform.sample_rate,
+        channels: u32::from(channels),
+        frame_count: i64::try_from(waveform.frames)
+            .map_err(|_| Error::new(Status::InvalidArg, "waveform has too many frames"))?,
+        waveform_levels: levels,
     })
 }
 
 pub struct AnalyzeWaveformTask {
     path: String,
+    range: Option<NativeWaveformMediaRange>,
 }
 
 #[napi]
@@ -45,7 +75,12 @@ impl Task for AnalyzeWaveformTask {
     type JsValue = NativeAnalyzedWaveform;
 
     fn compute(&mut self) -> Result<Self::Output> {
-        analyze_waveform_path(&self.path)
+        let range = self
+            .range
+            .as_ref()
+            .map(NativeWaveformMediaRange::decode)
+            .transpose()?;
+        analyze_source(&self.path, range.as_ref())
     }
 
     fn resolve(&mut self, _env: napi::Env, output: Self::Output) -> Result<Self::JsValue> {
@@ -54,8 +89,11 @@ impl Task for AnalyzeWaveformTask {
 }
 
 #[napi]
-pub fn analyze_waveform(path: String) -> napi::bindgen_prelude::AsyncTask<AnalyzeWaveformTask> {
-    napi::bindgen_prelude::AsyncTask::new(AnalyzeWaveformTask { path })
+pub fn analyze_waveform(
+    path: String,
+    range: Option<NativeWaveformMediaRange>,
+) -> napi::bindgen_prelude::AsyncTask<AnalyzeWaveformTask> {
+    napi::bindgen_prelude::AsyncTask::new(AnalyzeWaveformTask { path, range })
 }
 
 pub struct FinalizeRecordingTask {

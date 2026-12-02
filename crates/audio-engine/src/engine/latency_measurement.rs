@@ -57,14 +57,15 @@ pub(super) struct MixerRuntime {
 }
 
 pub(super) struct AuditionPlayback {
-    pub(super) frames: Vec<StereoFrame>,
+    pub(super) samples: super::ClipSamples,
+    pub(super) length: usize,
     pub(super) cursor: usize,
     pub(super) hardware_outputs: [usize; 2],
 }
 
 impl AuditionPlayback {
     pub(super) fn is_active(&self) -> bool {
-        self.cursor < self.frames.len()
+        self.cursor < self.length
     }
 }
 

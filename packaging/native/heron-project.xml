@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-heron-studio">
+    <comment>Heron Studio project</comment>
+    <glob pattern="*.hrs"/><glob pattern="*.heron"/>
+  </mime-type>
+  <mime-type type="application/x-heron-live">
+    <comment>Heron Live document</comment>
+    <glob pattern="*.hrl"/>
+  </mime-type>
+</mime-info>

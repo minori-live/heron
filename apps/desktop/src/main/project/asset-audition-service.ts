@@ -19,8 +19,8 @@ export class AssetAuditionService {
       (channel) => channel.kind === "output" && channel.hardwareOutputChannels.length === 2
     )
     if (!output) throw new Error("Project has no monitored stereo Output")
-    const path = await this.materializer.materializeAsset(assetId)
-    await this.audioHost.startAssetAudition(path, [
+    const source = await this.materializer.materializeAsset(assetId)
+    await this.audioHost.startAssetAudition(source, [
       output.hardwareOutputChannels[0]!,
       output.hardwareOutputChannels[1]!
     ])

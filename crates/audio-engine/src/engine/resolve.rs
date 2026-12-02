@@ -122,6 +122,7 @@ pub fn resolve_graph(
                 fade_in_frames: clip.fade_in_frames,
                 fade_out_frames: clip.fade_out_frames,
                 path: clip.path.clone(),
+                media_range: clip.media_range.clone(),
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
@@ -419,6 +420,7 @@ mod tests {
                 fade_in_frames: 4,
                 fade_out_frames: 5,
                 path: "audio.wav".to_owned(),
+                media_range: None,
             }],
             plugins: vec![LivePluginInstance {
                 instance_id: "effect".to_owned(),

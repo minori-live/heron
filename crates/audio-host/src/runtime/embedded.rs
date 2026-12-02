@@ -125,7 +125,7 @@ impl fmt::Display for EmbeddedRuntimeError {
 
 impl std::error::Error for EmbeddedRuntimeError {}
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct EmbeddedMeter {
     pub runtime_handle: u32,
     pub pre_left: f32,
@@ -477,6 +477,10 @@ impl EmbeddedAudioHost {
         })
     }
 
+    pub fn mixer_channel_handle(id: &str) -> u32 {
+        stable_runtime_handle(1, id)
+    }
+
     pub fn next_parameter_sequence(&self) -> u64 {
         self.state
             .parameter_sequence
@@ -516,7 +520,7 @@ impl EmbeddedAudioHost {
 
     /// # Safety
     ///
-    /// `registration.parent_window` must be a live Electron native window
+    /// `registration.parent_window` must be a live native window
     /// handle owned by this main thread. It must remain live until the matching
     /// editor host is unregistered.
     pub unsafe fn register_editor_host(

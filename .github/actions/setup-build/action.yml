@@ -31,6 +31,7 @@ runs:
               libfontconfig1-dev \
               libfreetype-dev \
               libglib2.0-dev \
+              libgtk-4-dev \
               libpango1.0-dev \
               libx11-dev \
               libx11-xcb-dev \

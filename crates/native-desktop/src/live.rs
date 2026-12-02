@@ -1,0 +1,442 @@
+//! An NSH Live window owns its document worker, candidate generations and audio leases.
+mod controls;
+mod hardware;
+mod midi;
+mod parameters;
+mod runtime;
+mod slots;
+#[cfg(test)]
+mod tests;
+mod worker;
+
+use crate::{app::action, audio::AudioSession, document::OpenError};
+use heron_project_document::{
+    OpenMode,
+    live::{CaptureSelection, Field, FieldValue, LiveEdit},
+};
+use nsh_core::{
+    file_dialog::{FileFilter, OpenDialog, SaveDialog},
+    prelude::*,
+};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    future::Future,
+    path::PathBuf,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+use worker::{State, Worker};
+
+struct Session {
+    audio: Arc<AudioSession>,
+    worker: RefCell<Option<Worker>>,
+    path: Signal<Option<PathBuf>>,
+    state: Signal<Option<State>>,
+    recovery: Signal<Option<PathBuf>>,
+    can_leave: Signal<bool>,
+    busy: Signal<bool>,
+    status: Signal<String>,
+    active_ids: RefCell<BTreeMap<String, String>>,
+    retired: RefCell<BTreeMap<String, String>>,
+    owns_device: Cell<bool>,
+    midi_learn: Signal<Option<Field>>,
+    midi_ports: Signal<Vec<heron_dsp_runtime::protocol::MidiInputPort>>,
+    midi_down: RefCell<std::collections::BTreeSet<String>>,
+    parameters: Signal<Option<(String, Vec<heron_dsp_runtime::protocol::PluginParameter>)>>,
+}
+
+impl Session {
+    fn next(&self) -> u64 {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    }
+    fn operation(&self) -> String {
+        format!("live-{}-{}", self.audio.host.session_epoch(), self.next())
+    }
+    fn worker(&self) -> Result<Worker, String> {
+        self.worker
+            .borrow()
+            .as_ref()
+            .cloned()
+            .ok_or_else(|| "Open a Live document".into())
+    }
+    fn graph_id(&self) -> Result<String, String> {
+        Ok(self
+            .path
+            .get_untracked()
+            .ok_or("Missing Live document path")?
+            .to_string_lossy()
+            .into_owned())
+    }
+    fn current(&self) -> Result<State, String> {
+        self.state
+            .get_untracked()
+            .ok_or_else(|| "Open a Live document".into())
+    }
+    fn guard(&self) {
+        self.can_leave.set(
+            !self.busy.get_untracked()
+                && self.midi_learn.get_untracked().is_none()
+                && !self.owns_device.get()
+                && self
+                    .state
+                    .get_untracked()
+                    .is_none_or(|s| !s.dirty && !s.running),
+        );
+    }
+    fn run<F: Future<Output = Result<(), String>> + 'static>(
+        self: &Rc<Self>,
+        task: impl FnOnce(Rc<Self>) -> F + 'static,
+    ) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.busy.set(true);
+        self.guard();
+        let s = self.clone();
+        spawn(async move {
+            let result = task(s.clone()).await;
+            if s.worker.borrow().is_some()
+                && let Ok(worker) = s.worker()
+            {
+                match worker.with(|d| d.state()).await {
+                    Ok(snap) => {
+                        if s.state.get_untracked().as_ref() != Some(&snap) {
+                            s.state.set(Some(snap));
+                        }
+                    }
+                    Err(err) => {
+                        s.status.set(err);
+                        s.busy.set(false);
+                        s.guard();
+                        return;
+                    }
+                }
+            }
+            s.status.set(result.err().unwrap_or_default());
+            s.busy.set(false);
+            s.guard();
+        });
+    }
+    async fn open(&self, path: PathBuf, mode: Option<OpenMode>) -> Result<(), String> {
+        if self.midi_learn.get_untracked().is_some() {
+            return Err("Finish or cancel MIDI Learn before opening another show".into());
+        }
+        if self.owns_device.get()
+            || self
+                .state
+                .get_untracked()
+                .is_some_and(|s| s.dirty || s.running)
+        {
+            return Err(
+                "Save or discard edits and exit Perform before opening another show".into(),
+            );
+        }
+        let dir = data_dir()
+            .ok_or("No application data directory")?
+            .join("live-recovery");
+        match Worker::open(path.clone(), dir, mode).await {
+            Ok((worker, state)) => {
+                self.parameters.set(None);
+                self.worker.replace(Some(worker));
+                self.path.set(Some(path));
+                self.recovery.set(None);
+                self.state.set(Some(state));
+                Ok(())
+            }
+            Err(OpenError::Recovery) => {
+                self.recovery.set(Some(path));
+                Ok(())
+            }
+            Err(OpenError::Failed(err)) => Err(err),
+        }
+    }
+    fn pick(self: &Rc<Self>, create: bool) {
+        self.run(move |s| async move {
+            let filter = FileFilter::new("Heron Live", ["hrl"]);
+            let path = if create {
+                pick_save_path(
+                    SaveDialog::new()
+                        .filter(filter)
+                        .file_name("Untitled.hrl")
+                        .title("New Live document"),
+                )
+                .await?
+            } else {
+                pick_paths(
+                    OpenDialog::files()
+                        .filter(filter)
+                        .title("Open Live document"),
+                )
+                .await?
+                .and_then(|v| v.into_iter().next())
+            };
+            if let Some(p) = path {
+                s.open(p, if create { None } else { Some(OpenMode::Ask) })
+                    .await?;
+            }
+            Ok(())
+        });
+    }
+    fn edit(self: &Rc<Self>, edits: Vec<LiveEdit>) {
+        self.run(move |s| async move {
+            let rev = s.current()?.rig.revision;
+            let op = s.operation();
+            s.worker()?.with(move |d| d.edit(rev, &op, &edits)).await
+        })
+    }
+    fn select(self: &Rc<Self>, layer: String) {
+        self.run(move |s| async move {
+            if s.current()?.running {
+                s.activate(layer).await
+            } else {
+                s.worker()?
+                    .with(move |d| {
+                        d.doc()?.activation(&layer)?;
+                        d.layer = layer;
+                        Ok(())
+                    })
+                    .await
+            }
+        });
+    }
+    fn set(self: &Rc<Self>, field: Field, value: Option<FieldValue>) {
+        self.run(move |s| async move {
+            let current = s.current()?;
+            let worker = s.worker()?;
+            if current.running {
+                let Some(FieldValue::Scalar(n)) = value else {
+                    return Err("An override can be removed in Edit".into());
+                };
+                let ids = s.active_ids.borrow().clone();
+                runtime::preview(&s.audio, &ids, &field, n).await?;
+                worker
+                    .with(move |d| d.observe(field, FieldValue::Scalar(n)))
+                    .await
+            } else {
+                let op = s.operation();
+                worker
+                    .with(move |d| {
+                        d.edit(
+                            current.rig.revision,
+                            &op,
+                            &[LiveEdit::SetField {
+                                layer: current.layer,
+                                field,
+                                value,
+                            }],
+                        )
+                    })
+                    .await
+            }
+        });
+    }
+    fn save(self: &Rc<Self>) {
+        self.run(|s| async move { s.worker()?.with(|d| d.save()).await })
+    }
+    fn history(self: &Rc<Self>, redo: bool) {
+        self.run(move |s| async move {
+            let rev = s.current()?.rig.revision;
+            let op = s.operation();
+            s.worker()?.with(move |d| d.history(rev, &op, redo)).await
+        })
+    }
+    fn close(self: &Rc<Self>) {
+        self.run(|s| async move {
+            if s.midi_learn.get_untracked().is_some() {
+                return Err("Finish or cancel MIDI Learn before closing the show".into());
+            }
+            if s.owns_device.get() {
+                return Err("Stop Perform before closing the show".into());
+            }
+            s.worker()?.with(|d| d.discard()).await?;
+            s.worker.take();
+            s.state.set(None);
+            s.path.set(None);
+            Ok(())
+        })
+    }
+    async fn cleanup(&self) -> Result<(), String> {
+        let mut ids = self.retired.take();
+        let answer = runtime::release(&self.audio, &mut ids).await;
+        self.retired.replace(ids);
+        answer
+    }
+    fn retire(&self, ids: BTreeMap<String, String>) {
+        self.retired
+            .borrow_mut()
+            .extend(ids.into_values().map(|id| (id.clone(), id)));
+    }
+    async fn activate(&self, layer: String) -> Result<(), String> {
+        let state = self.current()?;
+        if state.pending {
+            return Err("Capture or discard volatile changes before switching patches".into());
+        }
+        if !state
+            .layers
+            .iter()
+            .any(|l| l.id == layer && l.kind != "set")
+        {
+            return Err("Choose Project or a Patch to perform".into());
+        }
+        let worker = self.worker()?;
+        let target = layer.clone();
+        let rig = worker.with(move |d| d.doc()?.activation(&target)).await?;
+        // A failed shutdown retains ownership until the user explicitly retries Stop.
+        if !state.running && self.owns_device.get() {
+            return Err("Stop the previous audio session first".into());
+        }
+        self.cleanup().await?;
+        if self.midi_learn.get_untracked().is_some() {
+            return Err("Finish or cancel MIDI Learn before performing".into());
+        }
+        let rate = if state.running {
+            self.audio.host.telemetry().sample_rate
+        } else {
+            let config = rig
+                .config
+                .audio
+                .clone()
+                .ok_or("Select and apply this show's audio devices first")?;
+            runtime::check_devices(&self.audio, &rig, &config).await?;
+            runtime::stop(&self.audio).await?;
+            runtime::silence(&self.audio, &rig, self.graph_id()?, self.operation()).await?;
+            let rate = runtime::start(&self.audio, config).await?;
+            self.owns_device.set(true);
+            rate
+        };
+        if rate != rig.config.sample_rate {
+            if !state.running {
+                self.stop(false).await?;
+            }
+            return Err("The selected device cannot run at this show's sample rate".into());
+        }
+        let operation = self.operation();
+        let mut ids = BTreeMap::new();
+        let project = self.graph_id()?;
+        if let Err(err) =
+            runtime::deploy(&self.audio, &rig, rate, project, operation, &mut ids).await
+        {
+            self.retire(ids);
+            if !state.running {
+                self.stop(false).await?;
+            } else {
+                self.cleanup().await?;
+            }
+            return Err(err);
+        }
+        let generation = self.next();
+        let rev = rig.revision;
+        self.retire(self.active_ids.replace(ids));
+        self.parameters.set(None);
+        worker
+            .with(move |d| d.activated(layer, generation, rev))
+            .await?;
+        self.midi_down.borrow_mut().clear();
+        let _ = self.audio.host.drain_midi_control_events();
+        midi::configure(&self.audio, &rig.config.enabled_midi_devices).await?;
+        self.cleanup().await
+    }
+    async fn stop(&self, discard: bool) -> Result<(), String> {
+        let current = self.current()?;
+        if current.pending && !discard {
+            return Err("Capture changes first, or choose Stop and discard changes".into());
+        }
+        if self.owns_device.get() {
+            runtime::stop(&self.audio).await?;
+            runtime::silence(
+                &self.audio,
+                &current.rig,
+                self.graph_id()?,
+                self.operation(),
+            )
+            .await?;
+            midi::configure(&self.audio, &[]).await?;
+            self.midi_down.borrow_mut().clear();
+            self.retire(self.active_ids.take());
+            self.worker()?.with(move |d| d.stop(discard)).await?;
+            self.cleanup().await?;
+            self.owns_device.set(false);
+        }
+        Ok(())
+    }
+    fn capture(self: &Rc<Self>, selection: Vec<CaptureSelection>) {
+        self.run(move |s| async move {
+            let op = s.operation();
+            s.worker()?.with(move |d| d.capture(selection, op)).await
+        })
+    }
+}
+
+pub fn panel(
+    audio: Arc<AudioSession>,
+    status: Signal<String>,
+    initial_path: Option<PathBuf>,
+    can_leave: Signal<bool>,
+) -> impl IntoElement {
+    let s = Rc::new(Session {
+        audio,
+        worker: RefCell::default(),
+        path: signal(None),
+        state: signal(None),
+        recovery: signal(None),
+        can_leave,
+        busy: signal(false),
+        status,
+        active_ids: RefCell::default(),
+        retired: RefCell::default(),
+        owns_device: Cell::new(false),
+        midi_ports: signal(vec![]),
+        midi_learn: signal(None),
+        midi_down: RefCell::default(),
+        parameters: signal(None),
+    });
+    if let Some(p) = initial_path {
+        s.run(move |s| async move { s.open(p, Some(OpenMode::Ask)).await });
+    }
+    midi::poll(Rc::downgrade(&s));
+    let new = s.clone();
+    let open = s.clone();
+    let choice = s.clone();
+    let hardware = hardware::choices(s.clone());
+    view()
+        .gap_2()
+        .child(
+            view()
+                .flex_row()
+                .gap_2()
+                .child(action("New Live document", move || new.pick(true)))
+                .child(action("Open Live document", move || open.pick(false))),
+        )
+        .child(dynamic(move || {
+            choice.recovery.get().map(|path| {
+                let a = choice.clone();
+                let b = choice.clone();
+                let c = choice.clone();
+                let saved = path.clone();
+                view()
+                    .flex_row()
+                    .gap_2()
+                    .child(text("Recover unsaved Live edits?"))
+                    .child(action("Recover edits", move || {
+                        let p = path.clone();
+                        a.run(move |s| async move { s.open(p, Some(OpenMode::Recover)).await })
+                    }))
+                    .child(action("Open saved", move || {
+                        let p = saved.clone();
+                        b.run(move |s| async move { s.open(p, Some(OpenMode::Saved)).await })
+                    }))
+                    .child(action("Cancel", move || c.recovery.set(None)))
+            })
+        }))
+        .child(hardware)
+        .child(dynamic(move || {
+            s.state
+                .get()
+                .map(|state| controls::document(s.clone(), state))
+        }))
+}

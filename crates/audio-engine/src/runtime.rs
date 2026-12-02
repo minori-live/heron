@@ -1,6 +1,5 @@
 use std::{
     collections::{BTreeMap, HashMap},
-    fs,
     sync::{
         Arc, Mutex, OnceLock, TryLockError,
         atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering},
@@ -10,7 +9,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bwavfile::WaveReader;
 use cpal::{
     BufferSize, Device, FromSample, Host, Sample, SampleFormat, SizedSample, Stream, StreamConfig,
     SupportedBufferSize, SupportedStreamConfig,
@@ -221,7 +219,9 @@ mod track_freeze;
 #[path = "engine/transport_midi.rs"]
 mod transport_midi;
 
-use clip_decode::{parse_channel_kind, spawn_streaming_clip};
+#[cfg(any(test, feature = "bench-internals"))]
+use clip_decode::spawn_streaming_clip;
+use clip_decode::{parse_channel_kind, prepare_clip_samples};
 use clip_streaming::{ClipSamples, LoadedClip, StreamTask, StreamWorkerPool, StreamingClip};
 use compiled_graph::compiled_graph_snapshot;
 use device_recovery::{DeviceFaultSignal, DeviceRecoveryState, StreamFaultReporter};
@@ -252,7 +252,7 @@ pub use bounce::{
     BounceChannelMode, BounceDither, BounceFormat, BounceNormalization, BounceProgress,
     BounceRequest, BounceResult, render_bounce_output,
 };
-pub use clip_decode::decode_clip_audio;
+pub use clip_decode::{decode_clip_audio, decode_media_audio};
 pub use device_recovery::{
     AudioDeviceFaultKind, AudioDeviceRecoveryPhase, AudioDeviceRecoverySnapshot,
     AudioStreamDirection, DeviceRecoveryAttempt,

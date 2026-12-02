@@ -513,8 +513,13 @@ pub struct StreamingHarness {
 
 impl StreamingHarness {
     pub fn open(path: impl Into<String>, target_sample_rate: u32, block_frames: usize) -> Self {
-        let (clip, _) =
-            spawn_streaming_clip(path.into(), target_sample_rate, 0).expect("stream fixture");
+        let path: String = path.into();
+        let (clip, _) = spawn_streaming_clip(
+            &crate::media::MediaFile::open(path, None).expect("open fixture"),
+            target_sample_rate,
+            0,
+        )
+        .expect("stream fixture");
         Self { clip, block_frames }
     }
 

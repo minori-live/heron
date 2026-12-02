@@ -1,8 +1,7 @@
 use super::{
-    ChannelKind, ChannelSpec, ClipSamples, ClipStoragePolicy, DecodedMidiClip,
-    DecodedMidiEventKind, LoadedClip, ResolvedMixerClip, Result, ScheduledMidiEvent,
-    ScheduledMidiEventKind, TempoMap, audio_error, clip_storage_policy, decode_clip_audio, fs,
-    invalid_config, spawn_streaming_clip,
+    ChannelKind, ChannelSpec, DecodedMidiClip, DecodedMidiEventKind, LoadedClip, ResolvedMixerClip,
+    Result, ScheduledMidiEvent, ScheduledMidiEventKind, TempoMap, invalid_config,
+    prepare_clip_samples,
 };
 
 pub(super) struct MidiBuild {
@@ -35,21 +34,12 @@ pub(super) fn load_audio_clips(
         }
         let start_frame = clip.start_frame as u64;
         let source_offset_frames = clip.source_offset_frames as usize;
-        let file_size = fs::metadata(&clip.path)
-            .map_err(|error| audio_error("failed to inspect mixer clip cache", error))?
-            .len();
-        let (samples, sample_frames) = match clip_storage_policy(file_size) {
-            ClipStoragePolicy::Memory => {
-                let decoded = decode_clip_audio(&clip.path, sample_rate)?;
-                let sample_frames = decoded.len();
-                (ClipSamples::Memory(decoded), sample_frames)
-            }
-            ClipStoragePolicy::Streaming => {
-                let (streaming, sample_frames) =
-                    spawn_streaming_clip(clip.path, sample_rate, source_offset_frames)?;
-                (ClipSamples::Streaming(streaming), sample_frames)
-            }
-        };
+        let (samples, sample_frames) = prepare_clip_samples(
+            &clip.path,
+            clip.media_range.as_ref(),
+            sample_rate,
+            source_offset_frames,
+        )?;
         let available = sample_frames.saturating_sub(source_offset_frames);
         let length_frames = (clip.length_frames as usize).min(available);
         let fade_in_frames = (clip.fade_in_frames as usize).min(length_frames);

@@ -67,6 +67,7 @@ import { AudioHostEventDispatcher } from "./audio-host-event-dispatcher"
 import type { AudioHostEditorWindows } from "./audio-host-editor-windows"
 import type {
   AudioHostGraph,
+  AudioMediaLocation,
   AudioHostBounceRequest,
   AudioHostBounceStatus,
   AudioHostTrackFreezeRequest,
@@ -554,8 +555,8 @@ export class AudioHostService {
     await this.request({ type: "preview-mixer-parameter", preview })
   }
 
-  startAssetAudition(path: string, hardwareOutputs: [number, number]): Promise<void> {
-    return this.audioTransport.startAssetAudition(path, hardwareOutputs)
+  startAssetAudition(source: AudioMediaLocation, hardwareOutputs: [number, number]): Promise<void> {
+    return this.audioTransport.startAssetAudition(source, hardwareOutputs)
   }
 
   stopAssetAudition(): Promise<void> {

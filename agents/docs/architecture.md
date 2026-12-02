@@ -1,7 +1,13 @@
 # Architecture and real-time constraints
 
-Heron is an Electron application with one native audio runtime embedded in the
-Electron main process.
+The shipping Electron desktop embeds its native audio runtime in the main process.
+The native desktop on this branch links the same audio host directly to an
+NSH window. A document worker owns the private Turso connection and the open
+project writer. The platform UI thread services plug-in windows and native
+editor wakeups. Background jobs prepare media, run analysis and encode offline
+output. The audio callback consumes prepared buffers and control queues.
+Run the native host with `mise run dev:native-desktop`. Its executable accepts a
+Studio or Live document path. [Native document storage](project-database.md)
 
 ```text
 Vue renderer
@@ -378,14 +384,23 @@ Rubber Band stretcher per rate-mismatched clip, feeding contiguous source across
 windows so phase stays continuous (final input is sent once). Seeks reset and
 re-prime with `getPreferredStartPad` / `getStartDelay` plus source pre-roll so
 the first audible frames are settled. Small clips still fully decode into memory
-when under the existing size threshold. Real-time device clock adaptation in the
+when the individual asset is under the existing size threshold. A graph clip
+may identify a complete BWF/RF64 byte range within a project, including its
+stable asset ID. Prefetch pins the backing file at graph preparation and seeks
+relative to that range. ARA identifies embedded sources by asset ID within its
+document and reads them at their native sample rate on non-realtime threads.
+Waveform analysis reads the same bounded source in 4,096-frame blocks and
+retains the peak pyramid. It can rebuild the display without a complete PCM
+buffer or an additional temporary copy of the project asset.
+Real-time device clock adaptation in the
 audio engine continues to use `rubato` and is out of scope for this path.
 
 ## Media audition
 
-One control-plane audition can coexist with playback. Main validates/materializes
-the project BWF and routes it to the graph's first stereo Output. Decode and
-allocate off the callback; swap owned buffers through the command ring, mix into
+One control-plane audition can coexist with playback. Main resolves the project
+BWF and routes it to the graph's first stereo Output. Audition shares the clip
+size policy for resident audio and background prefetch. Prepare audio off the
+callback, swap it through the command ring, mix into
 prepared hardware outputs, and retire through a bounded ring for control-thread
 destruction. Replacement, explicit/bounded-duration stop and engine destruction
 release ownership. Audition does not move the playhead, change playback/recording,

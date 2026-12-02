@@ -306,14 +306,29 @@ impl MixerRuntime {
             stream_underrun = true;
         }
         if let Some(audition) = self.audition.as_mut() {
-            let available = audition.frames.len().saturating_sub(audition.cursor);
+            let available = audition.length.saturating_sub(audition.cursor);
             let count = available.min(outputs.len());
-            for (output, sample) in outputs
-                .iter_mut()
-                .zip(&audition.frames[audition.cursor..audition.cursor + count])
-            {
-                output[audition.hardware_outputs[0]] += sample[0];
-                output[audition.hardware_outputs[1]] += sample[1];
+            let [left, right] = audition.hardware_outputs;
+            match &mut audition.samples {
+                super::ClipSamples::Memory(frames) => {
+                    for (output, sample) in outputs
+                        .iter_mut()
+                        .zip(&frames[audition.cursor..audition.cursor + count])
+                    {
+                        output[left] += sample[0];
+                        output[right] += sample[1];
+                    }
+                }
+                super::ClipSamples::Streaming(stream) => {
+                    for (offset, output) in outputs[..count].iter_mut().enumerate() {
+                        if let Some(sample) = stream.sample_at(audition.cursor + offset) {
+                            output[left] += sample[0];
+                            output[right] += sample[1];
+                        } else {
+                            stream_underrun = true;
+                        }
+                    }
+                }
             }
             audition.cursor = audition.cursor.saturating_add(count);
         }

@@ -5,9 +5,9 @@ use super::{
     Ordering, Producer, RealtimeParameterCommand, ResolvedMixerGraph, Result, RunningAudioEngine,
     TRANSPORT_RECORDING, TRANSPORT_STOPPED, TransportAction, TransportClockHandle, TransportShared,
     TransportSnapshot, TryLockError, audio_error, build_mixer_runtime, compiled_graph_snapshot,
-    decode_clip_audio, invalid_config, resolve,
+    invalid_config, prepare_clip_samples, resolve,
 };
-use heron_dsp_runtime::protocol::LiveMixerGraph;
+use heron_dsp_runtime::protocol::{LiveMixerGraph, MediaFileRange};
 
 /// Immutable input for a supervised graph-worker compile.
 pub struct GraphBuildInput {
@@ -454,6 +454,15 @@ impl AudioEngine {
     }
 
     pub fn start_asset_audition(&self, path: &str, hardware_outputs: [u32; 2]) -> Result<()> {
+        self.start_media_audition(path, None, hardware_outputs)
+    }
+
+    pub fn start_media_audition(
+        &self,
+        path: &str,
+        range: Option<&MediaFileRange>,
+        hardware_outputs: [u32; 2],
+    ) -> Result<()> {
         let sample_rate = {
             let guard = self
                 .running
@@ -465,7 +474,7 @@ impl AudioEngine {
                 .metrics
                 .sample_rate
         };
-        let command = prepare_audition_command(path, sample_rate, hardware_outputs)?;
+        let command = prepare_audition_command(path, range, sample_rate, hardware_outputs)?;
         let mut guard = self
             .running
             .lock()
@@ -724,6 +733,7 @@ impl AudioEngine {
 
 pub(super) fn prepare_audition_command(
     path: &str,
+    range: Option<&MediaFileRange>,
     sample_rate: u32,
     hardware_outputs: [u32; 2],
 ) -> Result<EngineCommand> {
@@ -737,9 +747,10 @@ pub(super) fn prepare_audition_command(
     let [left, right] = outputs;
     let left = left?;
     let right = right?;
-    let frames = decode_clip_audio(path, sample_rate)?;
+    let (samples, length) = prepare_clip_samples(path, range, sample_rate, 0)?;
     Ok(EngineCommand::StartAudition(Box::new(AuditionPlayback {
-        frames,
+        samples,
+        length,
         cursor: 0,
         hardware_outputs: [left, right],
     })))

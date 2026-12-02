@@ -120,6 +120,9 @@ pub(super) fn mixer_parameter_command(
             let (parameter, value) = match command.parameter_token {
                 0 => ("gainDb", -60.0 + command.value * 72.0),
                 1 => ("pan", command.value * 2.0 - 1.0),
+                heron_dsp_runtime::protocol::CHANNEL_GAIN_FULL_RANGE_TOKEN => {
+                    ("gainDb", -90.0 + command.value * 102.0)
+                }
                 _ => {
                     return control_error! {
                         message: "unknown mixer channel parameter".into(),

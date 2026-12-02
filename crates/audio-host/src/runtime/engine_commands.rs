@@ -152,8 +152,13 @@ pub(super) fn engine_command(
         }
         ControlCommand::StartAssetAudition {
             path,
+            media_range,
             hardware_outputs,
-        } => audition_control_result(audio_engine.start_asset_audition(&path, hardware_outputs)),
+        } => audition_control_result(audio_engine.start_media_audition(
+            &path,
+            media_range.as_ref(),
+            hardware_outputs,
+        )),
         ControlCommand::StopAssetAudition => {
             audition_control_result(audio_engine.stop_asset_audition())
         }

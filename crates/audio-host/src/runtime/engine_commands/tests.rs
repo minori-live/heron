@@ -272,6 +272,7 @@ fn audition_commands_map_acceptance_and_engine_errors_to_wire_results() {
             &engine,
             ControlCommand::StartAssetAudition {
                 path: "missing.bwf".to_owned(),
+                media_range: None,
                 hardware_outputs: [1, 2]
             },
         ),

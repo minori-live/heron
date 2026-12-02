@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Heron Native
+Comment=Digital audio workstation
+Exec=heron-native-desktop %f
+Icon=heron-native
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Midi;
+MimeType=application/x-heron-studio;application/x-heron-live;

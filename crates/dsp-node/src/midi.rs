@@ -1,7 +1,7 @@
 use std::fs;
 
 use heron_dsp_runtime::{
-    midi::{MidiFileFormat, NormalizedMidiEventKind, NormalizedSmf, normalize_smf},
+    midi::{MidiFileFormat, NormalizedSmf, normalize_smf},
     tempo::{TempoEvent, TempoMap, TimeSignatureEvent},
 };
 use napi::{
@@ -166,15 +166,7 @@ fn into_native(value: NormalizedSmf) -> Result<NativeNormalizedSmf> {
                             Ok(NativeMidiEvent {
                                 tick: convert_tick(event.tick)?,
                                 channel: event.channel.map(u32::from),
-                                kind: match event.kind {
-                                    NormalizedMidiEventKind::ControlChange => "control-change",
-                                    NormalizedMidiEventKind::PitchBend => "pitch-bend",
-                                    NormalizedMidiEventKind::ProgramChange => "program-change",
-                                    NormalizedMidiEventKind::ChannelPressure => "channel-pressure",
-                                    NormalizedMidiEventKind::PolyPressure => "poly-pressure",
-                                    NormalizedMidiEventKind::SysEx => "sysex",
-                                }
-                                .to_owned(),
+                                kind: event.kind.as_str().to_owned(),
                                 data: event.data.into(),
                             })
                         })
@@ -264,6 +256,7 @@ pub fn parse_midi_data(
 
 #[cfg(test)]
 mod tests {
+    use heron_dsp_runtime::midi::NormalizedMidiEventKind;
     use std::time::SystemTime;
 
     use super::*;

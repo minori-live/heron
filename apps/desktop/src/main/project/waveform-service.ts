@@ -1,9 +1,6 @@
-import { randomUUID } from "node:crypto"
-import { mkdir, rm, writeFile } from "node:fs/promises"
-import { join } from "node:path"
 import type { WaveformPeakWindow, WaveformWindowRequest } from "@heron/contracts"
 import { analyzeWaveform } from "@heron/dsp-node"
-import type { ApplicationSettingsStore } from "../settings"
+import type { AssetMaterializer } from "./asset-materializer"
 import type { ProjectService } from "./project-service"
 
 function validateRequest(request: WaveformWindowRequest): void {
@@ -40,7 +37,7 @@ export class WaveformService {
   private readonly rebuilding = new Map<string, Promise<void>>()
 
   constructor(
-    private readonly settings: ApplicationSettingsStore,
+    private readonly assets: Pick<AssetMaterializer, "materializeAsset">,
     private readonly projects: ProjectService
   ) {}
 
@@ -51,26 +48,29 @@ export class WaveformService {
     const existing = this.rebuilding.get(rebuildKey)
     if (existing) return existing
     const task = (async () => {
-      const settings = await this.settings.get()
-      const path = join(settings.swapDirectory, `.waveform-${randomUUID()}.bwf`)
-      try {
-        await mkdir(settings.swapDirectory, { recursive: true })
-        await writeFile(path, await this.projects.readAssetAudio(assetId))
-        const analyzed = await analyzeWaveform(path)
-        if (this.projects.current?.id !== projectId) return
-        await this.projects.storeAssetWaveform(assetId, {
-          sampleRate: analyzed.sampleRate,
-          channels: analyzed.channels,
-          frameCount: BigInt(analyzed.frameCount),
-          levels: analyzed.waveformLevels.map((level) => ({
-            framesPerBucket: level.framesPerBucket,
-            bucketCount: level.bucketCount,
-            peaks: new Uint8Array(level.peaks)
-          }))
-        })
-      } finally {
-        await rm(path, { force: true })
-      }
+      const location = await this.assets.materializeAsset(
+        assetId,
+        this.projects.activeAssetReader()
+      )
+      const analyzed =
+        typeof location === "string"
+          ? await analyzeWaveform(location)
+          : await analyzeWaveform(location.path, {
+              assetId: location.media_range.asset_id,
+              offset: location.media_range.offset,
+              length: location.media_range.length
+            })
+      if (this.projects.current?.id !== projectId) return
+      await this.projects.storeAssetWaveform(assetId, {
+        sampleRate: analyzed.sampleRate,
+        channels: analyzed.channels,
+        frameCount: BigInt(analyzed.frameCount),
+        levels: analyzed.waveformLevels.map((level) => ({
+          framesPerBucket: level.framesPerBucket,
+          bucketCount: level.bucketCount,
+          peaks: new Uint8Array(level.peaks)
+        }))
+      })
     })().finally(() => this.rebuilding.delete(rebuildKey))
     this.rebuilding.set(rebuildKey, task)
     return task
@@ -96,20 +96,25 @@ export class WaveformService {
 
   async readAsset(request: WaveformWindowRequest): Promise<WaveformPeakWindow> {
     validateRequest(request)
-    let window = await this.projects.readAssetWaveform(
-      request.id,
-      request.startFrame,
-      request.endFrame,
-      request.maxBuckets
-    )
-    if (!isValidWindow(window)) {
-      await this.rebuild(request.id)
-      window = await this.projects.readAssetWaveform(
+    const projectId = this.projects.current?.id
+    if (!projectId) throw new Error("No project is open")
+    const readWindow = async () => {
+      const value = await this.projects.readAssetWaveform(
         request.id,
         request.startFrame,
         request.endFrame,
         request.maxBuckets
       )
+      if (this.projects.current?.id !== projectId)
+        throw new Error("Project changed during waveform read")
+      return value
+    }
+    let window = await readWindow()
+    if (!isValidWindow(window)) {
+      await this.rebuild(request.id)
+      if (this.projects.current?.id !== projectId)
+        throw new Error("Project changed during waveform read")
+      window = await readWindow()
     }
     if (!isValidWindow(window)) throw new Error("Waveform cache could not be generated")
     return { id: request.id, ...window }

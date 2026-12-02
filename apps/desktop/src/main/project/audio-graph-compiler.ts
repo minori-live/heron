@@ -7,6 +7,7 @@ import {
 } from "@heron/contracts"
 import { trackFreezePlayback } from "@heron/project-model"
 import type { AudioHostGraph } from "../audio-host"
+import { clipSourceFields, type AudioMediaLocation } from "../audio-host/wire/graph"
 
 export type RuntimeLatencyPolicy =
   | { type: "normal" }
@@ -26,7 +27,7 @@ export interface RuntimeGraphOptions {
 export class AudioGraphCompiler {
   compile(
     graph: MixerGraphSnapshot,
-    assetPaths: ReadonlyMap<string, string>,
+    assetPaths: ReadonlyMap<string, AudioMediaLocation>,
     options: RuntimeGraphOptions | boolean
   ): AudioHostGraph {
     const studio: ProjectGraphSnapshot | null =
@@ -39,6 +40,11 @@ export class AudioGraphCompiler {
       const track = studio?.tracks.find((candidate) => candidate.id === trackId)
       if (!track) throw new Error(`Project track '${trackId}' was not found`)
       return track.channelId
+    }
+    const sourceFor = (id: string) => {
+      const location = assetPaths.get(id)
+      if (!location) throw new Error(`Project media asset '${id}' was not resolved`)
+      return clipSourceFields(location)
     }
     const freezePlayback = new Map(
       (studio?.tracks ?? []).flatMap((track) => {
@@ -123,7 +129,7 @@ export class AudioGraphCompiler {
             length_frames: clip.lengthFrames,
             fade_in_frames: clip.fadeInFrames,
             fade_out_frames: clip.fadeOutFrames,
-            path: assetPaths.get(clip.assetId)!
+            ...sourceFor(clip.assetId)
           })),
         ...[...freezePlayback.entries()].map(([trackId, playback]) => ({
           id: `freeze:${trackId}`,
@@ -133,7 +139,7 @@ export class AudioGraphCompiler {
           length_frames: playback.lengthFrames,
           fade_in_frames: 0,
           fade_out_frames: 0,
-          path: assetPaths.get(playback.assetId)!
+          ...sourceFor(playback.assetId)
         }))
       ],
       plugins: graph.plugins

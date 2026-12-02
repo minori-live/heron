@@ -1,3 +1,4 @@
+import assert from "node:assert/strict"
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -95,6 +96,7 @@ describe("AudioImportService", () => {
     )
     const assetId = result.importedAssetIds[0]!
     const first = await materializer.materializeAsset(assetId)
+    assert(typeof first === "string")
     expect(await materializer.materializeAsset(assetId)).toBe(first)
     await expect(readFile(first)).resolves.toEqual(convertedBytes)
     expect(projects.readAssetAudio).not.toHaveBeenCalled()
@@ -170,6 +172,7 @@ describe("AudioImportService", () => {
     await expect(readdir(join(directory, "media-import"))).resolves.toEqual([])
     await rm(cacheDirectory)
     const path = await materializer.materializeAsset(result.importedAssetIds[0]!)
+    assert(typeof path === "string")
     await expect(readFile(path)).resolves.toEqual(convertedBytes)
     expect(projects.readAssetAudio).toHaveBeenCalledExactlyOnceWith(result.importedAssetIds[0])
   })

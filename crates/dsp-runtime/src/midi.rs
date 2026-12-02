@@ -12,12 +12,14 @@ use crate::{
 #[derive(Debug)]
 pub enum MidiImportError {
     InvalidFile(midly::Error),
+    InvalidTiming,
 }
 
 impl fmt::Display for MidiImportError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidFile(error) => write!(formatter, "invalid Standard MIDI File: {error}"),
+            Self::InvalidTiming => formatter.write_str("invalid MIDI time division or tick range"),
         }
     }
 }
@@ -70,6 +72,19 @@ pub enum NormalizedMidiEventKind {
     ChannelPressure,
     PolyPressure,
     SysEx,
+}
+
+impl NormalizedMidiEventKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ControlChange => "control-change",
+            Self::PitchBend => "pitch-bend",
+            Self::ProgramChange => "program-change",
+            Self::ChannelPressure => "channel-pressure",
+            Self::PolyPressure => "poly-pressure",
+            Self::SysEx => "sysex",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -248,14 +263,26 @@ pub fn normalize_smf(
             format!("{} fps / {subframes} subframes", frames.as_f32())
         }
     };
-    let to_tick = |source_tick: u64| match smf.header.timing {
-        Timing::Metrical(ppq) => {
-            (source_tick * u64::from(MUSICAL_TICKS_PER_QUARTER) + u64::from(ppq.as_int()) / 2)
-                / u64::from(ppq.as_int())
-        }
-        Timing::Timecode(fps, subframes) => {
-            let seconds = source_tick as f64 / f64::from(fps.as_f32()) / f64::from(subframes);
-            project_tempo_map.seconds_to_tick(seconds)
+    if matches!(smf.header.timing, Timing::Metrical(ppq) if ppq.as_int() == 0)
+        || matches!(smf.header.timing, Timing::Timecode(_, 0))
+    {
+        return Err(MidiImportError::InvalidTiming);
+    }
+    let to_tick = |source_tick: u64| -> Result<u64, MidiImportError> {
+        match smf.header.timing {
+            Timing::Metrical(ppq) => {
+                let division = u128::from(ppq.as_int());
+                u64::try_from(
+                    (u128::from(source_tick) * u128::from(MUSICAL_TICKS_PER_QUARTER)
+                        + division / 2)
+                        / division,
+                )
+                .map_err(|_| MidiImportError::InvalidTiming)
+            }
+            Timing::Timecode(fps, subframes) => {
+                let seconds = source_tick as f64 / f64::from(fps.as_f32()) / f64::from(subframes);
+                Ok(project_tempo_map.seconds_to_tick(seconds))
+            }
         }
     };
 
@@ -278,7 +305,7 @@ pub fn normalize_smf(
         let mut open_notes: BTreeMap<(u8, u8), VecDeque<(u64, u8)>> = BTreeMap::new();
         for event in track {
             source_tick += u64::from(event.delta.as_int());
-            let tick = to_tick(source_tick);
+            let tick = to_tick(source_tick)?;
             match event.kind {
                 TrackEventKind::Midi { channel, message } => {
                     let channel = channel.as_int();
@@ -372,7 +399,7 @@ pub fn normalize_smf(
                     MetaMessage::TimeSignature(numerator, denominator_power, _, _) => {
                         let denominator =
                             1_u16.checked_shl(u32::from(denominator_power)).unwrap_or(0);
-                        if denominator <= 32 {
+                        if denominator > 0 && denominator <= 32 {
                             track_time_signature_events
                                 .insert(tick, (numerator, denominator as u8));
                             if format != MidiFileFormat::Format2 || source_track == 0 {
@@ -388,7 +415,7 @@ pub fn normalize_smf(
                 },
             }
         }
-        let length_ticks = to_tick(source_tick).max(1);
+        let length_ticks = to_tick(source_tick)?.max(1);
         for ((channel, key), pending) in open_notes {
             for (start_tick, velocity) in pending {
                 notes.push(NormalizedMidiNote {

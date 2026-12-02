@@ -12,7 +12,6 @@ use crate::recording::{
     FinalizeRecordingTask, NativeFinalizeRecordingConfig,
     finalize::TpdfDither,
     repair_recording_header,
-    waveform::base_peak_level,
     waveform_analysis::analyze_waveform_path,
     writer_format::{broadcast_metadata, float_stereo_format},
 };
@@ -23,20 +22,6 @@ fn temporary_file(label: &str) -> PathBuf {
         .expect("time moves forward")
         .as_nanos();
     std::env::temp_dir().join(format!("heron-{label}-{}-{nonce}.bwf", std::process::id()))
-}
-
-#[test]
-fn base_waveform_uses_exact_multichannel_extrema_and_sanitizes_samples() {
-    let mut samples = vec![0.0_f32; 65 * 3];
-    samples[0..3].copy_from_slice(&[-1.0, 0.25, f32::NAN]);
-    samples[63 * 3..63 * 3 + 3].copy_from_slice(&[0.5, f32::INFINITY, -0.75]);
-    samples[64 * 3..64 * 3 + 3].copy_from_slice(&[0.125, -0.5, 1.5]);
-    assert_eq!(
-        base_peak_level(&samples, 3),
-        vec![
-            -1.0, 0.5, 0.0, 0.25, -0.75, 0.0, 0.125, 0.125, -0.5, -0.5, 1.0, 1.0
-        ]
-    );
 }
 
 #[test]

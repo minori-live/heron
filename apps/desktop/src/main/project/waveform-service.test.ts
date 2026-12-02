@@ -1,16 +1,10 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest"
-import type { ApplicationSettingsStore } from "../settings"
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest"
 import type { ProjectService } from "./project-service"
 import { WaveformService } from "./waveform-service"
 
 const analyzeWaveform = vi.hoisted(() => vi.fn())
 
 vi.mock("@heron/dsp-node", () => ({ analyzeWaveform }))
-
-let swapDirectory: string
 
 function window(overrides: Record<string, unknown> = {}) {
   return {
@@ -35,7 +29,7 @@ interface Stubs {
   projects: {
     current: { id: string } | null
     readAssetWaveform: Mock<() => Promise<Window | null>>
-    readAssetAudio: Mock<() => Promise<Uint8Array>>
+    activeAssetReader: Mock<() => unknown>
     storeAssetWaveform: Mock<() => Promise<void>>
     assetsMissingWaveform: Mock<() => Promise<string[]>>
   }
@@ -45,22 +39,24 @@ function createService(): Stubs {
   const projects: Stubs["projects"] = {
     current: { id: "project-1" },
     readAssetWaveform: vi.fn(async () => window()),
-    readAssetAudio: vi.fn(async () => new Uint8Array([1, 2, 3])),
+    activeAssetReader: vi.fn(() => ({})),
     storeAssetWaveform: vi.fn(async () => undefined),
     assetsMissingWaveform: vi.fn(async () => [])
   }
-  const settings = {
-    get: async () => ({ swapDirectory })
-  } as unknown as ApplicationSettingsStore
+  const assets = {
+    materializeAsset: async (assetId: string) => ({
+      path: "/music/session.hrs",
+      media_range: { asset_id: assetId, offset: 2 ** 33, length: 4000 }
+    })
+  }
 
   return {
     projects,
-    service: new WaveformService(settings, projects as unknown as ProjectService)
+    service: new WaveformService(assets, projects as unknown as ProjectService)
   }
 }
 
-beforeEach(async () => {
-  swapDirectory = join(await mkdtemp(join(tmpdir(), "heron-waveform-")), "swap")
+beforeEach(() => {
   analyzeWaveform.mockReset()
   analyzeWaveform.mockResolvedValue({
     sampleRate: 48_000,
@@ -68,10 +64,6 @@ beforeEach(async () => {
     frameCount: 4_800,
     waveformLevels: [{ framesPerBucket: 64, bucketCount: 2, peaks: new Uint8Array(32) }]
   })
-})
-
-afterEach(async () => {
-  await rm(swapDirectory, { recursive: true, force: true })
 })
 
 describe("readAsset validation", () => {
@@ -186,17 +178,19 @@ describe("readAsset", () => {
     await expect(service.readAsset(request)).rejects.toThrow("No project is open")
   })
 
-  it("removes the temporary analysis file even when analysis fails", async () => {
+  it("scans the resolved asset range and leaves the cache untouched on read failure", async () => {
     const { service, projects } = createService()
     projects.readAssetWaveform.mockResolvedValue(null)
     analyzeWaveform.mockRejectedValue(new Error("not a wave file"))
 
     await expect(service.readAsset(request)).rejects.toThrow("not a wave file")
 
-    expect(analyzeWaveform).toHaveBeenCalledWith(
-      expect.stringContaining(join(swapDirectory, ".waveform-"))
-    )
-    await expect(readdir(swapDirectory)).resolves.toEqual([])
+    expect(analyzeWaveform).toHaveBeenCalledWith("/music/session.hrs", {
+      assetId: "asset-1",
+      offset: 2 ** 33,
+      length: 4000
+    })
+    expect(projects.storeAssetWaveform).not.toHaveBeenCalled()
   })
 
   it("discards the analysis when the project changed while it ran", async () => {
@@ -212,9 +206,7 @@ describe("readAsset", () => {
       }
     })
 
-    await expect(service.readAsset(request)).rejects.toThrow(
-      "Waveform cache could not be generated"
-    )
+    await expect(service.readAsset(request)).rejects.toThrow("Project changed")
 
     expect(projects.storeAssetWaveform).not.toHaveBeenCalled()
   })

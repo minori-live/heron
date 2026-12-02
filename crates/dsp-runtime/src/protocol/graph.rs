@@ -73,6 +73,14 @@ pub struct LiveMixerSend {
 
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaFileRange {
+    pub asset_id: String,
+    pub offset: u64,
+    pub length: u64,
+}
+
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiveMixerClip {
     pub id: String,
     pub channel_id: String,
@@ -82,6 +90,8 @@ pub struct LiveMixerClip {
     pub fade_in_frames: i64,
     pub fade_out_frames: i64,
     pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_range: Option<MediaFileRange>,
 }
 
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
