@@ -225,7 +225,7 @@ enum Reply {
         inputs: std::collections::BTreeMap<String, TrackInput>,
         midi_inputs: std::collections::BTreeMap<String, heron_project_document::MidiTrackInput>,
         plugins: Vec<StudioPlugin>,
-        musical: MusicalArrangement,
+        musical: Box<MusicalArrangement>,
         freezes: Vec<(FreezeSource, Asset)>,
     },
     PluginState {
@@ -385,7 +385,7 @@ fn apply(doc: &mut StudioDocument, cmd: Command) -> Result<Reply, DocumentError>
             inputs: doc.track_inputs()?,
             midi_inputs: doc.midi_track_inputs()?,
             plugins: doc.plugins()?,
-            musical: doc.musical_arrangement()?,
+            musical: Box::new(doc.musical_arrangement()?),
             freezes: doc
                 .frozen_tracks()?
                 .into_iter()

@@ -419,6 +419,13 @@ pub(super) fn panel(c: Rc<Controller>) -> impl IntoElement {
         profile: signal(String::new()),
     };
     let section = signal(0);
+    // Saving a profile replaces the preferences and rebuilds their controls.
+    // The open draft must outlive that rebuild until the save handler closes it.
+    let profile_draft = signal(None);
+    effect(move || {
+        let _ = (show.get(), choices.mode.get(), choices.profile.get());
+        profile_draft.set(None);
+    });
     let open = c.clone();
     let save = c.clone();
     let controls = c.clone();
@@ -454,6 +461,7 @@ pub(super) fn panel(c: Rc<Controller>) -> impl IntoElement {
                     c.clone(),
                     choices.profile,
                     choices.mode,
+                    profile_draft,
                 ));
             for b in c.prefs.get().bindings.iter().cloned() {
                 let again = c.clone();

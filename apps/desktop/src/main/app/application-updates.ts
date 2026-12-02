@@ -11,9 +11,12 @@ import {
   validationFailure,
   revisionConflictFailure
 } from "../ipc"
-import { UpdateService, electronUpdateDriver } from "../updates"
-import { nativeMigrationDriver } from "../updates/native-migration-driver"
-import type { UpdateDriver } from "../updates/update-service"
+import {
+  UpdateService,
+  electronUpdateDriver,
+  nativeMigrationDriver,
+  type UpdateDriver
+} from "../updates"
 
 declare const __HERON_RELEASE__: ReleaseBuild | null
 

@@ -299,8 +299,8 @@ pub(super) fn panel(
     c: Rc<Controller>,
     selected: Signal<String>,
     mode: Signal<Input>,
+    open: Signal<Option<Profile>>,
 ) -> impl IntoElement {
-    let open = signal(None::<Profile>);
     let prefs = c.prefs.get();
     let choice = selected.get();
     let id = if choice.is_empty() {
