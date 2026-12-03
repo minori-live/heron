@@ -319,3 +319,66 @@ fn armed_midi_routes_survive_reopen_and_commit_all_takes_in_one_revision() {
             .all(|t| !std::path::Path::new(&t.recording.path).exists())
     );
 }
+
+#[test]
+fn recovered_takes_keep_reserved_pcm_precision_and_capture_journals() {
+    use heron_project_document::takes::RecordingPrecision::{Pcm16, Pcm24};
+    use std::io::{Cursor, Read, Seek, SeekFrom};
+    for (depth, bits) in [(Pcm16, 16), (Pcm24, 24)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audio.hrs");
+        let recovery = dir.path().join("recovery");
+        let doc = StudioDocument::create(&path, &recovery).unwrap();
+        let journal = doc
+            .reserve_audio_group_with_precision(&[("audio-1".into(), 1)], 0, 48000, depth, "take")
+            .unwrap()
+            .pop()
+            .unwrap();
+        let mut writer =
+            bwavfile::WaveWriter::create(&journal.path, audio_import::float_format(48000, 1))
+                .unwrap();
+        writer
+            .write_broadcast_metadata(&audio_import::broadcast_metadata(
+                &journal.take.id[..32],
+                "Heron",
+                "2026-01-01",
+                "00:00:00",
+                480,
+                "A=PCM\r\n".into(),
+            ))
+            .unwrap();
+        let mut sink = writer.audio_frame_writer().unwrap();
+        sink.write_frames(&[0.25f32, -0.5]).unwrap();
+        sink.end().unwrap();
+        let capture = fs::read(&journal.path).unwrap();
+        drop(doc);
+        let mut doc = StudioDocument::open(&path, &recovery, OpenMode::Recover).unwrap();
+        doc.finish_take(&journal.take.id, true).unwrap();
+        assert_eq!(fs::read(&journal.path).unwrap(), capture);
+        let extent = doc.assets().unwrap()[0].extent;
+        let mut archive = fs::File::open(&path).unwrap();
+        archive.seek(SeekFrom::Start(extent.offset)).unwrap();
+        let mut bytes = Vec::new();
+        archive.take(extent.length).read_to_end(&mut bytes).unwrap();
+        let mut reader = bwavfile::WaveReader::new(Cursor::new(bytes)).unwrap();
+        assert_eq!(reader.format().unwrap().bits_per_sample, bits);
+        assert_eq!(
+            reader
+                .broadcast_extension()
+                .unwrap()
+                .unwrap()
+                .time_reference,
+            480
+        );
+        let mut samples = [0f32; 2];
+        assert_eq!(
+            reader
+                .audio_frame_reader()
+                .unwrap()
+                .read_frames(&mut samples)
+                .unwrap(),
+            2
+        );
+        assert!((samples[0] - 0.25).abs() < 0.0001 && (samples[1] + 0.5).abs() < 0.0001);
+    }
+}

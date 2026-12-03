@@ -4,13 +4,19 @@ use nsh_core::{
     desktop::{MenuRole, WindowMode},
     element::desktop::{self, MenuItem},
     file_dialog::{FileFilter, OpenDialog, SaveDialog},
-    keymap::When,
     prelude::*,
     storage::Storage,
 };
 use std::{path::PathBuf, rc::Rc};
 
 const RECENT: &str = "recent-native-projects";
+pub(super) fn recent_files() -> Signal<Vec<PathBuf>> {
+    signal(
+        Storage::get_item(RECENT)
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default(),
+    )
+}
 impl Shell {
     pub(super) fn current_path(&self) -> Option<PathBuf> {
         if self.live.get() {
@@ -22,6 +28,7 @@ impl Shell {
     pub(super) fn load(&self, path: PathBuf, create: bool) {
         let live = is_live_path(&path);
         self.live.set(live);
+        self.tab.set(Tab::Arrange);
         if live {
             self.live_session.open_initial(path, create);
         } else {
@@ -41,11 +48,15 @@ impl Shell {
         }
     }
     pub(super) fn pick(self: &Rc<Self>, create: bool) {
+        self.pick_kind(create, self.live.get_untracked());
+    }
+    pub(super) fn pick_kind(self: &Rc<Self>, create: bool, live: bool) {
         if self.switching.get_untracked() || self.pending.get_untracked().is_some() {
             return;
         }
-        let live = self.live.get_untracked();
-        let filter = if live {
+        let filter = if !create {
+            FileFilter::new("Heron", ["hrs", "heron", "hrl"])
+        } else if live {
             FileFilter::new("Heron Live", ["hrl"])
         } else {
             FileFilter::new("Heron Studio", ["hrs", "heron"])
@@ -66,11 +77,11 @@ impl Shell {
                 )
                 .await
             } else {
-                pick_paths(OpenDialog::files().filter(filter).title(message(if live {
-                    "Open Live document"
-                } else {
-                    "Open Studio project"
-                })))
+                pick_paths(
+                    OpenDialog::files()
+                        .filter(filter)
+                        .title(message("Open a project")),
+                )
                 .await
                 .map(|v| v.and_then(|paths| paths.into_iter().next()))
             };
@@ -104,19 +115,37 @@ impl Shell {
         }
         let live = self.live.get_untracked();
         match id {
+            "help.studio-basics" if self.studio.has_document() && !live => self.tour.open(),
+            "help.audio-benchmark" => self.help.set(Some(super::help::Page::Benchmark)),
+            "help.effect-chain-graph" => self.help.set(Some(super::help::Page::Graph)),
+            "help.plugin-analysis" => self.analysis_open.set(true),
+            "application.about" => self.help.set(Some(super::help::Page::About)),
             "project.new" => self.pick(true),
+            "project.new-studio" => self.pick_kind(true, false),
+            "project.new-live" => self.pick_kind(true, true),
             "project.open" => self.pick(false),
             "project.save" if live => self.live_session.save(),
+            "project.save-copy" if live => self.live_session.save_copy(),
+            "project.save-copy" if self.studio.has_document() => self.studio.file_edit(true),
+            "project.import-audio" if self.studio.has_document() => self.studio.file_edit(false),
+            "project.bounce" if self.studio.has_document() => {
+                self.tab.set(Tab::Arrange);
+                self.studio.panels.export.set(true);
+            }
             "project.save" => self.studio.edit(Edit::Save),
             "project.close" => self.request(Destination::Close),
             "application.quit" | "window.close" => self.request(Destination::Quit),
-            "project.settings" | "application.preferences" => self.tab.set(Tab::Settings),
+            "project.settings" if !live && self.studio.has_document() => {
+                self.tab.set(Tab::ProjectSettings)
+            }
+            "application.preferences" => self.tab.set(Tab::Settings),
+            "view.toggle-mixer-dock" if live => self.live_session.toggle_mixer(),
             "view.toggle-mixer-dock" if !live => {
-                self.tab.set(if self.tab.get_untracked() == Tab::Mixer {
-                    Tab::Arrange
-                } else {
-                    Tab::Mixer
-                })
+                let dock = self.studio.panels.dock;
+                dock.set(
+                    (dock.get_untracked() != Some(crate::studio::Dock::Mixer))
+                        .then_some(crate::studio::Dock::Mixer),
+                );
             }
             "view.toggle-full-screen" => {
                 let window = desktop::current_window();
@@ -137,11 +166,7 @@ impl Shell {
         }
     }
     pub(super) fn install_menu(self: &Rc<Self>) {
-        let recent = signal(
-            Storage::get_item(RECENT)
-                .and_then(|s| serde_json::from_str::<Vec<PathBuf>>(&s).ok())
-                .unwrap_or_default(),
-        );
+        let recent = self.recent;
         let shell = self.clone();
         effect(move || {
             let Some(path) = shell.current_path() else {
@@ -165,28 +190,44 @@ impl Shell {
             let mut edit = Vec::new();
             let mut view = Vec::new();
             let mut transport = Vec::new();
+            let mut help = Vec::new();
             let live = shell.live.get();
+            let editing_studio =
+                !live && shell.tab.get() == Tab::Arrange && shell.studio.current_path().is_some();
             for &(id, label, default) in COMMANDS {
+                let clip_command = matches!(
+                    id,
+                    "edit.cut"
+                        | "edit.copy"
+                        | "edit.paste"
+                        | "edit.select-all"
+                        | "edit.delete"
+                        | "edit.duplicate"
+                );
+                if clip_command && !editing_studio {
+                    continue;
+                }
                 let studio_only = id.starts_with("transport.")
                     || matches!(
                         id,
-                        "recording.toggle" | "edit.split-at-playhead" | "view.toggle-mixer-dock"
+                        "recording.toggle"
+                            | "edit.split-at-playhead"
+                            | "project.import-audio"
+                            | "project.bounce"
+                            | "project.settings"
                     );
-                if live && studio_only {
+                if (live || shell.studio.current_path().is_none()) && studio_only {
                     continue;
                 }
-                let key = shell.shortcuts.get(id, default);
                 let route = shell.clone();
-                let mut item = MenuItem::new(message(label)).on_select(move || route.command(id));
-                if !key.is_empty() {
-                    item = item.shortcut(&key);
-                    if studio_only {
-                        item = item.shortcut_when(When::NotEditing);
-                    }
-                }
-                if id.starts_with("edit.") {
+                let item = shell
+                    .shortcuts
+                    .item(id, label, default, move || route.command(id));
+                if id.starts_with("help.") || id == "application.about" {
+                    help.push(item.disabled(id == "help.studio-basics" && !editing_studio));
+                } else if id.starts_with("edit.") || id == "application.preferences" {
                     edit.push(item);
-                } else if id.starts_with("view.") || id == "application.preferences" {
+                } else if id.starts_with("view.") {
                     view.push(item);
                 } else if id.starts_with("transport.") || id == "recording.toggle" {
                     transport.push(item);
@@ -206,25 +247,32 @@ impl Shell {
                     file.push(MenuItem::submenu(message("Open recent"), choices));
                 }
             }
+            let text_actions = [
+                MenuRole::Undo,
+                MenuRole::Redo,
+                MenuRole::Cut,
+                MenuRole::Copy,
+                MenuRole::Paste,
+                MenuRole::SelectAll,
+            ]
+            .into_iter()
+            .map(MenuItem::role)
+            .collect::<Vec<_>>();
             edit.push(MenuItem::separator());
-            edit.extend(
-                [
-                    MenuRole::Cut,
-                    MenuRole::Copy,
-                    MenuRole::Paste,
-                    MenuRole::SelectAll,
-                ]
-                .into_iter()
-                .map(MenuItem::role),
-            );
-            let mut menus = vec![
+            if editing_studio {
+                edit.push(MenuItem::submenu(message("Text"), text_actions));
+            } else {
+                edit.extend(text_actions);
+            }
+            if !transport.is_empty() {
+                view.push(MenuItem::submenu(message("Transport"), transport));
+            }
+            let menus = vec![
                 MenuItem::submenu(message("File"), file),
                 MenuItem::submenu(message("Edit"), edit),
                 MenuItem::submenu(message("View"), view),
+                MenuItem::submenu(message("Help"), help),
             ];
-            if !transport.is_empty() {
-                menus.push(MenuItem::submenu(message("Transport"), transport));
-            }
             desktop::set_application_menu(menus);
         });
     }

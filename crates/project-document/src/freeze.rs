@@ -89,15 +89,44 @@ pub fn sidechain_sources(
     sends: &[crate::sends::StudioSend],
     slots: &[StudioPlugin],
 ) -> std::collections::BTreeSet<String> {
+    sidechain_sources_with_routes(
+        channel,
+        mode,
+        channels,
+        sends,
+        slots,
+        &crate::RouteFormats::default(),
+    )
+}
+pub fn sidechain_sources_with_routes(
+    channel: &str,
+    mode: TrackFreezeMode,
+    channels: &[crate::Channel],
+    sends: &[crate::StudioSend],
+    slots: &[StudioPlugin],
+    formats: &crate::RouteFormats,
+) -> std::collections::BTreeSet<String> {
     let mut graph = crate::plugin_audio::Connections::default();
     for ch in channels {
         if let Some(target) = &ch.output_id {
-            graph.add(&ch.id, target);
+            for dest in crate::route_consumers(
+                target,
+                formats.outputs.get(&ch.id).copied().unwrap_or(false),
+                channels,
+            ) {
+                graph.add(&ch.id, &dest.id);
+            }
         }
     }
     for send in sends {
         if send.settings.enabled {
-            graph.add(&send.source, &send.target);
+            for dest in crate::route_consumers(
+                &send.target,
+                formats.sends.get(&send.id).copied().unwrap_or(false),
+                channels,
+            ) {
+                graph.add(&send.source, &dest.id);
+            }
         }
     }
     let mut tapped = Vec::new();
@@ -183,7 +212,7 @@ impl StudioDocument {
         let tx = self.working.db().read_transaction()?;
         let rows = query(
             tx.connection(),
-            "SELECT channel_id,settings FROM track_freeze ORDER BY channel_id",
+            "SELECT f.channel_id,f.settings FROM track_freeze f JOIN mixer_channel c ON c.id=f.channel_id WHERE c.visible=1 ORDER BY f.channel_id",
             [],
         )?;
         let mut tracks = Vec::new();

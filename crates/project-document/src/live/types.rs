@@ -73,6 +73,34 @@ pub enum LiveEdit {
         field: Field,
         value: Option<FieldValue>,
     },
+    RenameLayer {
+        id: String,
+        name: String,
+    },
+    CopyLayer {
+        source: String,
+        id: String,
+        name: String,
+        parent: String,
+        /// Stable destination IDs for the child patches of a copied Set.
+        patches: std::collections::BTreeMap<String, String>,
+    },
+    DeleteLayer {
+        id: String,
+    },
+    RemoveChannel {
+        id: String,
+    },
+    RemoveSend {
+        id: String,
+    },
+    RemovePlugin {
+        id: String,
+    },
+    MovePlugin {
+        id: String,
+        other: String,
+    },
 }
 
 impl Field {

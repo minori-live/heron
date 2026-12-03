@@ -1,12 +1,20 @@
 //! Studio document commands shared by native desktop front ends.
 pub mod audio_import;
 mod catalog;
+mod configuration;
+pub use configuration::{PROJECT_SAMPLE_RATES, StudioConfiguration};
 pub mod freeze;
 mod inputs;
 pub use inputs::{MidiTrackInput, TrackInput};
 pub mod live;
 pub mod midi;
 mod mixer;
+mod mixer_lanes;
+mod mixer_routes;
+pub use mixer_lanes::{bus_lane, route_consumers};
+mod mixer_settings;
+pub use mixer_routes::{RouteFormats, RouteOwner};
+pub use mixer_settings::{MixerSettings, StripSetting};
 pub mod plugin_audio;
 pub mod recording_header;
 mod regions;
@@ -14,6 +22,7 @@ mod sends;
 pub mod studio_plugins;
 pub mod takes;
 mod working;
+mod workspace;
 
 use std::fs::File;
 use std::io::{self, Read, Seek};
@@ -58,6 +67,8 @@ pub enum DocumentError {
     OperationMismatch,
     #[error("invalid document command")]
     InvalidCommand,
+    #[error("Clear dependent Live overrides in {0} before removing this item")]
+    LiveOverrides(String),
     #[error("Import cancelled")]
     ImportCancelled,
     #[error("{0}")]
@@ -74,6 +85,7 @@ impl DocumentError {
             Self::Conflict => "revision-conflict",
             Self::OperationMismatch => "operation-mismatch",
             Self::InvalidCommand => "invalid-command",
+            Self::LiveOverrides(_) => "live-dependent-overrides",
             Self::ImportCancelled => "cancelled",
             Self::InvalidAudio(_) => "invalid-audio",
             Self::RecoveryAvailable => "recovery-available",
@@ -109,6 +121,7 @@ pub struct StudioDocument {
     writer: ProjectWriter,
     path: PathBuf,
     takes_path: PathBuf,
+    legacy_midi_names: midi::LegacyNames,
 }
 
 impl StudioDocument {
@@ -154,6 +167,7 @@ impl StudioDocument {
             writer,
             path,
             takes_path,
+            legacy_midi_names: Default::default(),
         };
         catalog::validate(doc.working.db())?;
         if !doc.is_dirty() {
@@ -172,6 +186,17 @@ impl StudioDocument {
 
     pub fn revision(&self) -> Result<i64> {
         catalog::revision(self.working.db())
+    }
+
+    pub fn history_availability(&self) -> Result<(bool, bool)> {
+        let tx = self.working.db().read_transaction()?;
+        let rows = catalog::query(
+            tx.connection(),
+            "SELECT EXISTS(SELECT 1 FROM edit_history WHERE undone=0), EXISTS(SELECT 1 FROM edit_history WHERE undone=1)",
+            [],
+        )?;
+        let row = rows.first().ok_or(DocumentError::InvalidDocument)?;
+        Ok((row[0].as_int() == Some(1), row[1].as_int() == Some(1)))
     }
 
     pub fn operation_revision(&self, id: &str) -> Result<Option<i64>> {

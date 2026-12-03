@@ -56,6 +56,11 @@ foreach(program heron-native-desktop heron-vst3-probe heron-clap-probe)
 endforeach()
 install(DIRECTORY "${HERON_PLUGIN_DIR}/" DESTINATION "${resources}/plugins")
 install(FILES "${ROOT}/THIRD_PARTY_NOTICES.txt" "${ROOT}/LICENSE" DESTINATION "${resources}")
+install(FILES
+  "${ROOT}/crates/native-ui/fonts/LICENSE-Inter"
+  "${ROOT}/crates/native-ui/fonts/LICENSE-Cascadia"
+  "${ROOT}/crates/native-ui/LICENSE-Lucide"
+  DESTINATION "${resources}/licenses")
 
 set(CPACK_PACKAGE_NAME "Heron Native")
 set(CPACK_VERBATIM_VARIABLES YES)

@@ -52,7 +52,12 @@ fn opaque_envelopes_and_slot_history_survive_portable_studio_copy() {
     assert_eq!(doc.edit_plugin(&edit, 1, "state").unwrap(), 2);
     doc.edit_plugin(&PluginEdit::Remove(slot.id.clone()), 2, "remove")
         .unwrap();
-    assert!(doc.plugins().unwrap().is_empty());
+    assert!(
+        doc.plugins()
+            .unwrap()
+            .iter()
+            .all(|p| p.slot.channel == "metronome")
+    );
     doc.undo(3, "restore").unwrap();
     doc.save_copy(&copy).unwrap();
     let mut reopened = StudioDocument::open(&copy, &recover, OpenMode::Ask).unwrap();

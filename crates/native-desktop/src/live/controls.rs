@@ -1,403 +1,446 @@
-use super::{Session, worker::State};
-use crate::app::action;
-use crate::i18n::message;
-use heron_project_document::live::*;
-use nsh_base::{SliderValue, slider};
+use super::{Session, capture, hierarchy, mixer, worker::State};
+use crate::{
+    app::action,
+    i18n::{caption, message},
+};
+use heron_native_ui::{
+    icons::{Icon, glyph},
+    palette,
+};
+use nsh_base::{button, dialog};
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
-pub(super) fn document(s: Rc<Session>, state: State) -> impl IntoElement {
-    let slots = super::slots::rack(s.clone(), &state);
-    let parameters = super::parameters::panel(s.clone(), &state);
-    let midi = super::midi::panel(s.clone(), &state);
-    let title = s
-        .path
-        .get()
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_default();
-    let dirty = if state.dirty {
-        format!(" · {}", message("unsaved"))
-    } else {
-        String::new()
-    };
-    let mode = message(if state.running { "Perform" } else { "Edit" });
-    let mut file = Vec::new();
-    for (label, redo) in [("Undo", false), ("Redo", true)] {
-        if !state.running {
-            let s = s.clone();
-            file.push(action(label, move || s.history(redo)).into_element());
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sheet {
+    Devices,
+    Midi,
+    Insert,
+    Parameters,
+    Fields,
+    RemoveChannel,
+    Routing,
+    Capture,
+    Leave,
+    Switch,
+    Layer(hierarchy::Action),
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Workspace {
+    pub left: Signal<bool>,
+    pub right: Signal<bool>,
+    pub channel: Signal<String>,
+    pub sheet: Signal<Option<Sheet>>,
+    pub selected: Signal<String>,
+    pub switch_to: Signal<String>,
+    pub mixer_width: Signal<f32>,
+    pub viewport: Signal<f32>,
+}
+
+impl Workspace {
+    pub fn new(right: Signal<bool>) -> Self {
+        Self {
+            switch_to: signal(String::new()),
+            left: signal(true),
+            right,
+            sheet: signal(None),
+            channel: signal("audio-1".into()),
+            selected: signal("project".into()),
+            mixer_width: signal(520.),
+            viewport: signal(1120.),
         }
     }
-    let save = s.clone();
-    file.push(action("Save", move || save.save()).into_element());
-    let copy = s.clone();
-    file.push(action("Save copy", move || copy.save_copy()).into_element());
-    if !state.running {
-        let close = s.clone();
-        file.push(
-            action(
-                if state.dirty {
-                    "Discard edits and close"
-                } else {
-                    "Close"
-                },
-                move || close.close(),
-            )
-            .into_element(),
-        );
-    }
-    let mut layers = Vec::new();
-    for layer in state
-        .layers
-        .iter()
-        .filter(|l| !state.running || l.kind != "set")
-    {
-        let s = s.clone();
-        let id = layer.id.clone();
-        let label = super::labels::layer(layer);
-        let name = if id == state.layer {
-            format!("✓ {label}")
-        } else {
-            label
-        };
-        layers.push(action(name, move || s.select(id.clone())).into_element());
-    }
-    if !state.running {
-        let set = s.clone();
-        let numbering = state.layers.iter().filter(|l| l.kind == "set").count() + 1;
-        layers.push(
-            action("Add set", move || {
-                set.edit(vec![LiveEdit::AddSet {
-                    id: set.operation(),
-                    name: message("Set {number}").replace("{number}", &numbering.to_string()),
-                }])
-            })
-            .into_element(),
-        );
-        if let Some(parent) =
-            state
-                .layers
-                .iter()
-                .find(|l| l.id == state.layer)
-                .and_then(|l| match l.kind.as_str() {
-                    "set" => Some(l.id.clone()),
-                    "patch" => l.parent.clone(),
-                    _ => None,
-                })
-        {
-            let patch = s.clone();
-            let count = state
-                .layers
-                .iter()
-                .filter(|l| l.parent.as_ref() == Some(&parent))
-                .count()
-                + 1;
-            layers.push(
-                action("Add patch", move || {
-                    patch.edit(vec![LiveEdit::AddPatch {
-                        id: patch.operation(),
-                        set: parent.clone(),
-                        name: message("Patch {number}").replace("{number}", &count.to_string()),
-                    }])
-                })
-                .into_element(),
-            );
-        }
-    }
-    let mut performance = Vec::new();
-    if state.running || s.owns_device.get() {
-        let stop = s.clone();
-        performance.push(
-            action(
-                if state.pending {
-                    "Stop and discard volatile changes"
-                } else {
-                    "Stop Perform"
-                },
-                move || stop.run(move |s| async move { s.stop(state.pending).await }),
-            )
-            .into_element(),
-        );
-        if state.pending {
-            let preview = s.clone();
-            performance.push(
-                action("Preview capture", move || {
-                    preview.run(|s| async move { s.worker()?.with(|d| d.preview()).await })
-                })
-                .into_element(),
-            );
-        }
-    } else if state
-        .layers
-        .iter()
-        .any(|l| l.id == state.layer && l.kind != "set")
-    {
-        let play = s.clone();
-        let layer = state.layer.clone();
-        performance.push(
-            action("Perform", move || {
-                let l = layer.clone();
-                play.run(move |s| async move { s.activate(l).await })
-            })
-            .into_element(),
-        );
-    }
-    let mut strips = Vec::new();
-    for c in &state.rig.channels {
-        let mut row = view()
-            .flex_row()
-            .gap_2()
-            .items_center()
-            .child(text(c.name.clone()).w(px(90.)));
-        for field in [
-            ChannelField::GainDb,
-            ChannelField::Pan,
-            ChannelField::Mute,
-            ChannelField::Solo,
-        ] {
-            let (name, range) = match field {
-                ChannelField::GainDb => ("Gain", Some((-90., 12., 0.5))),
-                ChannelField::Pan => ("Pan", Some((-1., 1., 0.05))),
-                ChannelField::Mute => ("Mute", None),
-                ChannelField::Solo => ("Solo", None),
-            };
-            row = row.child(control(
-                s.clone(),
-                &state,
-                Field::Channel {
-                    id: c.id.clone(),
-                    field,
-                },
-                name,
-                range,
-            ));
-        }
-        if !state.running && c.kind == ChannelKind::Audio {
-            let mut input = view()
-                .flex_row()
-                .gap_2()
-                .child(crate::i18n::caption("Monitor"));
-            for (label, inputs) in [
-                ("Off", vec![]),
-                ("In 1", vec![1]),
-                ("In 2", vec![2]),
-                ("In 1–2", vec![1, 2]),
-            ] {
-                let selected = state.rig.inputs.get(&c.id) == Some(&inputs);
-                let s = s.clone();
-                let channel = c.id.clone();
-                let label = message(label);
-                let label = if selected {
-                    format!("✓ {label}")
-                } else {
-                    label
-                };
-                input = input.child(action(label, move || {
-                    s.edit(vec![LiveEdit::Rig(RigEdit::SetHardwareInput {
-                        channel: channel.clone(),
-                        inputs: inputs.clone(),
-                    })])
-                }));
-            }
-            strips.push(view().gap_2().child(row).child(input).into_element());
-        } else {
-            strips.push(row.into_element());
-        }
-    }
-    for send in &state.rig.sends {
-        strips.push(
-            view()
-                .flex_row()
-                .gap_2()
-                .items_center()
-                .child(text(format!(
-                    "{} → {}",
-                    super::labels::channel(&state.rig, &send.source),
-                    super::labels::channel(&state.rig, &send.destination)
-                )))
-                .child(control(
-                    s.clone(),
-                    &state,
-                    Field::SendLevelDb {
-                        id: send.id.clone(),
-                    },
-                    "Send dB",
-                    Some((-90., 12., 0.5)),
-                ))
-                .child(control(
-                    s.clone(),
-                    &state,
-                    Field::SendEnabled {
-                        id: send.id.clone(),
-                    },
-                    "Enabled",
-                    None,
-                ))
-                .into_element(),
-        );
-    }
-    for plugin in &state.rig.plugins {
-        strips.push(
-            view()
-                .flex_row()
-                .gap_2()
-                .child(text(plugin.locator.native_id.clone()))
-                .child(control(
-                    s.clone(),
-                    &state,
-                    Field::PluginEnabled {
-                        id: plugin.id.clone(),
-                    },
-                    "Enabled",
-                    None,
-                ))
-                .into_element(),
-        );
-    }
-    let selected = signal(
-        state
-            .preview
-            .iter()
-            .map(|(f, _, owner)| CaptureSelection {
-                field: f.clone(),
-                destination: owner.clone(),
-            })
-            .collect::<Vec<_>>(),
-    );
-    let mut choices = Vec::new();
-    for (field, value, owner) in state.preview {
-        let target = super::labels::field(&state.rig, &field);
-        let layer = state
-            .layers
-            .iter()
-            .find(|l| l.id == owner)
-            .map_or_else(|| owner.clone(), super::labels::layer);
-        let name = format!(
-            "{target} → {layer}   {}",
-            match value {
-                FieldValue::Scalar(n) => format!("{n:.2}"),
-                FieldValue::State(e) =>
-                    message("{count} state chunks").replace("{count}", &e.chunks.len().to_string()),
-            }
-        );
-        choices.push(
-            dynamic(move || {
-                let field = field.clone();
-                let owner = owner.clone();
-                let checked = selected.get().iter().any(|s| s.field == field);
-                action(
-                    if checked {
-                        format!("✓ {name}")
-                    } else {
-                        name.clone()
-                    },
-                    move || {
-                        let mut fields = selected.get_untracked();
-                        if checked {
-                            fields.retain(|s| s.field != field)
-                        } else {
-                            fields.push(CaptureSelection {
-                                field: field.clone(),
-                                destination: owner.clone(),
-                            })
-                        }
-                        selected.set(fields)
-                    },
-                )
-            })
-            .into_element(),
-        );
-    }
-    if !choices.is_empty() {
-        let s = s.clone();
-        choices.push(
-            action("Capture selected", move || {
-                let fields = selected.get_untracked();
-                if !fields.is_empty() {
-                    s.capture(fields)
-                }
-            })
-            .into_element(),
-        );
-    }
+}
+
+fn control_group() -> nsh_core::element::View {
     view()
-        .gap_2()
+        .p(px(2.))
+        .gap(px(1.))
+        .flex_row()
+        .rounded(px(7.))
+        .bg(rgba(if dark() { 0xffffff0f } else { 0x1b1d230d }))
+}
+pub(super) fn pill(
+    name: String,
+    disabled: bool,
+    primary: bool,
+    press: impl Fn() + 'static,
+) -> impl IntoElement {
+    let p = palette();
+    button()
+        .h(px(25.))
+        .px(px(12.))
+        .rounded(px(14.))
+        .items_center()
+        .justify_center()
+        .bg(if primary {
+            rgb(p.text)
+        } else {
+            rgba(if dark() { 0xffffff0f } else { 0x1b1d230d })
+        })
+        .disabled(disabled)
+        .style_with(move |v| if disabled { v.opacity(0.45) } else { v })
+        .accessibility_label(name.clone())
+        .on_press(press)
+        .child(
+            text(name)
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(if primary { p.inverse } else { p.text })),
+        )
+}
+pub(super) fn tool(
+    label: &'static str,
+    icon: Icon,
+    active: bool,
+    cb: impl Fn() + 'static,
+) -> impl IntoElement {
+    let p = palette();
+    button()
+        .w(px(26.))
+        .h(px(28.))
+        .items_center()
+        .justify_center()
+        .rounded(px(5.))
+        .bg(rgba(if active { (p.action << 8) | 0x33 } else { 0 }))
+        .accessibility_label(message(label))
+        .tooltip(text(message(label)).into_element())
+        .on_press(cb)
+        .child(glyph(icon, 16., if active { p.action } else { p.subtle }))
+}
+
+pub(super) fn document(s: Rc<Session>, state: State, w: Workspace) -> impl IntoElement {
+    let p = palette();
+    let current_layer = state
+        .layers
+        .iter()
+        .find(|l| l.id == state.layer)
+        .map(super::labels::layer)
+        .unwrap_or_default();
+    let name = &state.rig.config.name;
+    let title = if name == "Untitled" {
+        message("Untitled Live")
+    } else {
+        name.clone()
+    };
+    let toggle = s.clone();
+    let running = state.running;
+    let mut bar = view()
+        .h(px(56.))
+        .w_full()
+        .flex_row()
+        .items_center()
+        .style_with(move |v| v.px(px(if w.viewport.get() < 1279. { 8. } else { 12. })))
+        .gap(px(8.))
+        .border_b_1()
+        .border_color(rgb(p.border))
+        .bg(rgb(p.surface))
+        .child(dynamic(move || {
+            control_group().child(tool(
+                "Live document",
+                Icon::PanelLeft,
+                w.left.get(),
+                move || w.left.update(|v| *v = !*v),
+            ))
+        }))
         .child(
             view()
+                .flex_1()
                 .flex_row()
-                .gap_2()
                 .items_center()
-                .child(text(format!("{title}{dirty} · {mode}")).text_lg())
-                .child(file),
-        )
-        .child(view().flex_row().gap_2().child(layers))
-        .child(view().flex_row().gap_2().child(performance))
-        .child(choices)
-        .child(slots)
-        .child(parameters)
-        .child(midi)
-        .child(strips)
-}
-fn control(
-    s: Rc<Session>,
-    state: &State,
-    field: Field,
-    name: &'static str,
-    range: Option<(f64, f64, f64)>,
-) -> impl IntoElement {
-    let Some(resolved) = state.rig.fields.get(&field) else {
-        return view().into_element();
-    };
-    let FieldValue::Scalar(value) = resolved.value else {
-        return view().into_element();
-    };
-    let mut row = view().flex_row().gap_2().items_center();
-    if let Some((min, max, step)) = range {
-        let n = signal(value);
-        let set = s.clone();
-        let f = field.clone();
-        row = row
-            .child(text(message(name)))
-            .child(
-                slider()
-                    .w(px(85.))
-                    .min(min)
-                    .max(max)
-                    .step(step)
-                    .value(move || Some(SliderValue::Single(n.get())))
-                    .track_class("h-2 rounded bg-slate-700")
-                    .thumb_class("size-4 rounded bg-white")
-                    .on_change(move |v: &SliderValue| {
-                        if let SliderValue::Single(value) = v {
-                            n.set(*value);
-                        }
-                    })
-                    .on_change_end(move |v: &SliderValue| {
-                        if let SliderValue::Single(value) = v {
-                            set.set(f.clone(), Some(FieldValue::Scalar(*value)));
-                        }
-                    }),
-            )
-            .child(text(move || format!("{:.1}", n.get())));
-    } else {
-        let set = s.clone();
-        let f = field.clone();
-        row = row.child(action(
-            if value != 0.0 {
-                format!("✓ {}", message(name))
-            } else {
-                message(name)
-            },
-            move || {
-                set.set(
-                    f.clone(),
-                    Some(FieldValue::Scalar(if value == 0.0 { 1.0 } else { 0.0 })),
+                .justify_center()
+                .gap_2()
+                .child(
+                    text(format!("{title}{}", if state.dirty { " •" } else { "" }))
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::SEMIBOLD),
                 )
+                .child(
+                    text(format!(
+                        "{} · {current_layer}",
+                        message(if running { "Perform" } else { "Edit" })
+                    ))
+                    .text_xs()
+                    .text_color(rgb(p.muted))
+                    .truncate(),
+                ),
+        );
+    if !running && s.owns_device.get() {
+        let recover = s.clone();
+        bar = bar.child(action("Stop audio", move || {
+            recover.run(|s| async move { s.stop(true).await })
+        }));
+    } else if running {
+        let preview = s.clone();
+        bar = bar
+            .child(action(
+                if state.pending == 0 {
+                    message("Capture")
+                } else {
+                    format!("{} · {}", message("Capture"), state.pending)
+                },
+                move || {
+                    preview.run(move |s| async move {
+                        s.worker()?.with(|d| d.preview()).await?;
+                        w.sheet.set(Some(Sheet::Capture));
+                        Ok(())
+                    })
+                },
+            ))
+            .child(action("Leave Perform", move || {
+                if toggle.current().is_ok_and(|st| st.pending > 0) {
+                    w.sheet.set(Some(Sheet::Leave))
+                } else {
+                    toggle.run(|s| async move { s.stop(false).await });
+                }
+            }));
+    } else {
+        bar = bar.child(pill(
+            message("Start Perform"),
+            s.busy.get(),
+            true,
+            move || {
+                let layer = String::from("project");
+                w.selected.set(layer.clone());
+                toggle.run(move |s| async move { s.activate(layer).await })
             },
         ));
     }
-    if !state.running && state.layer != "project" && resolved.owner == state.layer {
-        row = row.child(action("Inherit", move || s.set(field.clone(), None)));
-    }
-    row.into_element()
+    bar = bar
+        .child(
+            control_group()
+                .child(
+                    view()
+                        .disabled(running || s.busy.get())
+                        .style_with(move |v| if running { v.opacity(0.32) } else { v })
+                        .child(tool(
+                            "Audio & MIDI devices",
+                            Icon::Settings2,
+                            false,
+                            move || w.sheet.set(Some(Sheet::Devices)),
+                        )),
+                )
+                .child(dynamic(move || {
+                    tool("Mixer", Icon::SlidersHorizontal, w.right.get(), move || {
+                        w.right.update(|v| *v = !*v)
+                    })
+                })),
+        )
+        .child(mixer::master(s.clone(), &state, w.viewport));
+    let tree = hierarchy::panel(s.clone(), &state, w);
+    let mixer_session = s.clone();
+    let mixer_state = state.clone();
+    let body = view()
+        .flex_row()
+        .h_full()
+        .w_full()
+        .child(
+            view()
+                .style_with(move |v| {
+                    if w.left.get() {
+                        v.w(px(if w.viewport.get() <= 1100. {
+                            184.
+                        } else {
+                            214.
+                        }))
+                        .flex_shrink_0()
+                    } else {
+                        v.hidden()
+                    }
+                })
+                .child(tree),
+        )
+        .child(view().flex_1().min_w(px(0.)).bg(rgb(p.workspace)))
+        .child(when(
+            move || w.right.get(),
+            move || {
+                view()
+                    .w(move || px(visible_width(w.mixer_width.get(), w.viewport.get())))
+                    .h_full()
+                    .flex_shrink_0()
+                    .border_l_1()
+                    .border_color(rgb(p.border))
+                    .child(mixer::panel(mixer_session.clone(), &mixer_state, w))
+                    .child(mixer_separator(w.mixer_width, w.viewport))
+            },
+        ));
+    let popup = s.clone();
+    view()
+        .on_layout(move |b: &Bounds<Points>| {
+            if w.viewport.get_untracked() != b.size.width.0 {
+                w.viewport.set(b.size.width.0);
+            }
+        })
+        .w_full()
+        .h_full()
+        .bg(rgb(p.canvas))
+        .text_color(rgb(p.text))
+        .child(bar)
+        .child(view().flex_1().overflow_hidden().child(body))
+        .child(super::health::panel(s.clone()))
+        .child(dynamic(move || {
+            let sheet = w.sheet.get()?;
+            let heading = match sheet {
+                Sheet::Devices => "Audio & MIDI devices",
+                Sheet::Midi => "MIDI control mappings",
+                Sheet::Insert => "Plug-in rack",
+                Sheet::Parameters => "Plug-in parameters",
+                Sheet::Fields => "Field overrides",
+                Sheet::RemoveChannel => "Delete channel",
+                Sheet::Routing => "Routing",
+                Sheet::Capture => "Capture changes",
+                Sheet::Leave => "Leave Perform",
+                Sheet::Switch => "Activate patch",
+                Sheet::Layer(a) => a.title(),
+            };
+            let inner = match sheet {
+                Sheet::Devices => view()
+                    .gap_2()
+                    .child(super::hardware::choices(popup.clone(), w))
+                    .child(action("MIDI inputs and mappings", move || {
+                        w.sheet.set(Some(Sheet::Midi))
+                    }))
+                    .into_element(),
+                Sheet::Midi => super::midi::panel(popup.clone(), &state).into_element(),
+                Sheet::Insert => {
+                    super::slots::rack(popup.clone(), &state, w.channel.get_untracked())
+                        .into_element()
+                }
+                Sheet::Parameters => super::parameters::panel(popup.clone(), &state).into_element(),
+                Sheet::Fields => hierarchy::fields(popup.clone(), &state, w, true).into_element(),
+                Sheet::RemoveChannel => mixer::remove(popup.clone(), &state, w).into_element(),
+                Sheet::Routing => mixer::routes(popup.clone(), &state, w).into_element(),
+                Sheet::Capture => capture::sheet(popup.clone(), &state, w).into_element(),
+                Sheet::Leave | Sheet::Switch => {
+                    capture::leave(popup.clone(), w, sheet == Sheet::Switch).into_element()
+                }
+                Sheet::Layer(kind) => {
+                    hierarchy::edit_form(popup.clone(), &state, w, kind).into_element()
+                }
+            };
+            let close = popup.clone();
+            let dismiss = Rc::new(move || {
+                w.sheet.set(None);
+                if close.midi_learn.get_untracked().is_some() {
+                    close.run(|s| async move {
+                        super::midi::configure(&s.audio, &[]).await?;
+                        s.midi_learn.set(None);
+                        Ok(())
+                    });
+                }
+            });
+            let cancel = dismiss.clone();
+            Some(
+                dialog()
+                    .label(message(heading))
+                    .on_cancel(move || cancel())
+                    .child(
+                        view()
+                            .w_full()
+                            .h_full()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                view()
+                                    .w(px(window().width.0.min(590.)))
+                                    .max_h(px((window().height.0 - 40.).max(160.)))
+                                    .bg(rgb(p.surface))
+                                    .border_1()
+                                    .border_color(rgb(p.strong))
+                                    .rounded(px(6.))
+                                    .child(
+                                        view()
+                                            .h(px(42.))
+                                            .px(px(12.))
+                                            .flex_row()
+                                            .items_center()
+                                            .border_b_1()
+                                            .border_color(rgb(p.border))
+                                            .child(caption(heading).flex_1())
+                                            .child(tool(
+                                                "Close",
+                                                Icon::ArrowLeft,
+                                                false,
+                                                move || dismiss(),
+                                            )),
+                                    )
+                                    .child(scroll().child(view().p(px(14.)).gap_2().child(inner))),
+                            ),
+                    ),
+            )
+        }))
+}
+
+fn maximum_width(viewport: f32) -> f32 {
+    (viewport - 414.).max(360.)
+}
+fn visible_width(preferred: f32, viewport: f32) -> f32 {
+    preferred.clamp(360., maximum_width(viewport))
+}
+fn mixer_separator(width: Signal<f32>, viewport: Signal<f32>) -> impl IntoElement {
+    let start = signal(None::<(f32, f32)>);
+    let change = move |value: f32| width.set(visible_width(value, viewport.get_untracked()));
+    let click = signal((f64::NEG_INFINITY, 0f32));
+    let cancel = move || {
+        if let Some((n, _)) = start.get_untracked() {
+            width.set(n);
+            start.set(None);
+        }
+    };
+    view()
+        .absolute()
+        .left(px(-3.))
+        .top(px(0.))
+        .w(px(6.))
+        .h_full()
+        .items_center()
+        .bg(rgba(0))
+        .accessible(true)
+        .role(AccessibilityRole::Adjustable)
+        .label(message("Resize Mixer"))
+        .accessibility_value(move || {
+            Some(nsh_core::AccessibilityValue {
+                min: Some(360.),
+                max: Some(maximum_width(viewport.get())),
+                now: Some(visible_width(width.get(), viewport.get())),
+                text: None,
+            })
+        })
+        .focusable(true)
+        .on_press(|| {})
+        .claim_touches(TouchClaim::on_start().ask(|r: &ClaimRequest| r.claim()))
+        .keep_touches(true)
+        .on_responder_grant(move |e: &ResponderEvent| {
+            start.set(Some((width.get_untracked(), e.page.x.0)))
+        })
+        .on_responder_move(move |e: &ResponderEvent| {
+            if let Some((n, x)) = start.get_untracked() {
+                change(visible_width(n, viewport.get_untracked()) + x - e.page.x.0);
+            }
+        })
+        .on_responder_release(move |e: &ResponderEvent| {
+            if e.gesture.delta.x.0.abs() < 3. {
+                let (previous, x) = click.get_untracked();
+                if (0. ..=400.).contains(&(e.timestamp - previous)) && (e.page.x.0 - x).abs() < 4. {
+                    change(520.);
+                    click.set((f64::NEG_INFINITY, 0.));
+                } else {
+                    click.set((e.timestamp, e.page.x.0));
+                }
+            }
+            start.set(None)
+        })
+        .on_responder_terminate(move |_: &ResponderEvent| cancel())
+        .on_key_down(move |e: &KeyEvent| match e.key.as_ref() {
+            "ArrowLeft" => {
+                change(visible_width(width.get_untracked(), viewport.get_untracked()) + 10.)
+            }
+            "ArrowRight" => {
+                change(visible_width(width.get_untracked(), viewport.get_untracked()) - 10.)
+            }
+            "Home" => change(520.),
+            "Escape" => cancel(),
+            _ => (),
+        })
 }

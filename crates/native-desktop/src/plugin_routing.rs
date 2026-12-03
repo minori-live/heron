@@ -44,11 +44,22 @@ impl Sources {
         let mut graph = Connections::default();
         for c in &s.channels {
             if let Some(out) = &c.output_id {
-                graph.add(&c.id, out)
+                let width = s.route_formats.outputs.get(&c.id).copied().unwrap_or(false);
+                for dest in heron_project_document::route_consumers(out, width, &s.channels) {
+                    graph.add(&c.id, &dest.id)
+                }
             }
         }
         for send in &s.sends {
-            graph.add(&send.source, &send.target);
+            let width = s
+                .route_formats
+                .sends
+                .get(&send.id)
+                .copied()
+                .unwrap_or(false);
+            for dest in heron_project_document::route_consumers(&send.target, width, &s.channels) {
+                graph.add(&send.source, &dest.id)
+            }
         }
         for slot in &s.plugins {
             add_buses(&mut graph, &slot.slot.channel, &slot.slot.audio);
@@ -90,6 +101,9 @@ impl Sources {
                 .map(|c| (c.id.clone(), c.name.clone()))
                 .collect(),
         }
+    }
+    pub fn can_connect(&self, source: &str, target: &str) -> bool {
+        self.graph.can_connect(source, target)
     }
     pub fn for_channel(&self, id: &str) -> Vec<(String, String)> {
         self.inputs

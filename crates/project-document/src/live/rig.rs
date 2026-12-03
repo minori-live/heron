@@ -145,6 +145,30 @@ pub enum RigEdit {
         channel: String,
         route: Option<MidiRoute>,
     },
+    SetMonitoring {
+        channel: String,
+        enabled: bool,
+    },
+    RenameChannel {
+        channel: String,
+        name: String,
+    },
+    RouteOutput {
+        channel: String,
+        output: Option<String>,
+    },
+    SetSendTap {
+        id: String,
+        tap: SendTap,
+    },
+    AssignOutput {
+        channel: String,
+        ports: Vec<u32>,
+    },
+    SetChannelColor {
+        channel: String,
+        rgb: Option<u32>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,6 +192,8 @@ pub(super) enum RigChange {
     Apply(RigEdit),
     RemoveChannel(String),
     RemoveSend(String),
+    ClearMonitoring(String),
+    RestoreChannel { channel: LiveChannel, position: i64 },
 }
 
 fn decode<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T> {
@@ -367,25 +393,166 @@ fn check_route(tx: &Tx<'_>, send: &LiveSend) -> Result<()> {
     }
 }
 
+pub(super) fn monitor_override(tx: &Tx<'_>, id: &str) -> Result<Option<bool>> {
+    let row = query(
+        tx.connection(),
+        "SELECT enabled FROM live_monitor WHERE channel=?1",
+        [text(id)],
+    )?;
+    Ok(row.first().map(|r| r[0].as_int() == Some(1)))
+}
+pub(super) fn monitoring(tx: &Tx<'_>, id: &str) -> Result<bool> {
+    if let Some(n) = monitor_override(tx, id)? {
+        return Ok(n);
+    }
+    Ok(!inputs(tx, id)?.is_empty() || midi_route(tx, id)?.is_some())
+}
+pub(super) fn output_ports(tx: &Tx<'_>, id: &str) -> Result<Vec<u32>> {
+    query(
+        tx.connection(),
+        "SELECT ports FROM live_output WHERE channel=?1",
+        [text(id)],
+    )?
+    .first()
+    .map(|r| decode(&r[0]))
+    .transpose()
+    .map(Option::unwrap_or_default)
+}
+
+pub(super) fn colors(tx: &Tx<'_>) -> Result<std::collections::BTreeMap<String, u32>> {
+    query(
+        tx.connection(),
+        "SELECT channel,rgb FROM live_channel_color",
+        [],
+    )?
+    .into_iter()
+    .map(|r| {
+        let id = r[0].to_text().ok_or(DocumentError::InvalidDocument)?;
+        let n = r[1]
+            .as_int()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| *n <= 0xffffff)
+            .ok_or(DocumentError::InvalidDocument)?;
+        Ok((id.to_owned(), n))
+    })
+    .collect()
+}
+
 pub(super) fn compile(tx: &Tx<'_>, edit: &RigEdit) -> Result<(RigChange, RigChange)> {
     let inverse = match edit {
+        RigEdit::SetChannelColor { channel, rgb } => {
+            if rgb.is_some_and(|v| v > 0xffffff) || !channels(tx)?.iter().any(|c| c.id == *channel)
+            {
+                return Err(DocumentError::InvalidCommand);
+            }
+            RigChange::Apply(RigEdit::SetChannelColor {
+                channel: channel.clone(),
+                rgb: colors(tx)?.get(channel).copied(),
+            })
+        }
+        RigEdit::SetMonitoring {
+            channel,
+            enabled: _,
+        } => {
+            if !channels(tx)?.iter().any(|c| {
+                &c.id == channel && matches!(c.kind, ChannelKind::Audio | ChannelKind::Instrument)
+            }) {
+                return Err(DocumentError::InvalidCommand);
+            }
+            if let Some(enabled) = monitor_override(tx, channel)? {
+                RigChange::Apply(RigEdit::SetMonitoring {
+                    channel: channel.clone(),
+                    enabled,
+                })
+            } else {
+                RigChange::ClearMonitoring(channel.clone())
+            }
+        }
+        RigEdit::RenameChannel { channel, name } => {
+            let c = channels(tx)?
+                .into_iter()
+                .find(|c| &c.id == channel)
+                .ok_or(DocumentError::InvalidCommand)?;
+            if name.trim().is_empty() {
+                return Err(DocumentError::InvalidCommand);
+            }
+            RigChange::Apply(RigEdit::RenameChannel {
+                channel: channel.clone(),
+                name: c.name,
+            })
+        }
+        RigEdit::RouteOutput { channel, output } => {
+            let all = channels(tx)?;
+            let c = all
+                .iter()
+                .find(|c| {
+                    &c.id == channel && !matches!(c.kind, ChannelKind::Master | ChannelKind::Output)
+                })
+                .ok_or(DocumentError::InvalidCommand)?;
+            if let Some(id) = output
+                && (!all.iter().any(|c| {
+                    &c.id == id && matches!(c.kind, ChannelKind::Output | ChannelKind::Aux)
+                }) || !crate::plugin_audio::connections(tx, true, None)?
+                    .can_connect(channel, id))
+            {
+                return Err(DocumentError::InvalidCommand);
+            }
+            RigChange::Apply(RigEdit::RouteOutput {
+                channel: channel.clone(),
+                output: c.output.clone(),
+            })
+        }
+        RigEdit::SetSendTap { id, tap: _ } => {
+            let se = sends(tx)?
+                .into_iter()
+                .find(|se| &se.id == id)
+                .ok_or(DocumentError::InvalidCommand)?;
+            RigChange::Apply(RigEdit::SetSendTap {
+                id: id.clone(),
+                tap: se.tap,
+            })
+        }
+        RigEdit::AssignOutput { channel, ports } => {
+            let all = channels(tx)?;
+            if !all
+                .iter()
+                .any(|c| &c.id == channel && c.kind == ChannelKind::Output)
+                || ports.len() > 2
+                || ports.iter().any(|n| !(1..=32).contains(n))
+                || ports.len() == 2 && ports[0] == ports[1]
+            {
+                return Err(DocumentError::InvalidCommand);
+            }
+            for c in all
+                .iter()
+                .filter(|c| c.kind == ChannelKind::Output && &c.id != channel)
+            {
+                if output_ports(tx, &c.id)?.iter().any(|n| ports.contains(n)) {
+                    return Err(DocumentError::InvalidCommand);
+                }
+            }
+            RigChange::Apply(RigEdit::AssignOutput {
+                channel: channel.clone(),
+                ports: output_ports(tx, channel)?,
+            })
+        }
         RigEdit::Configure(config) => {
             validate_config(config)?;
             RigChange::Apply(RigEdit::Configure(configuration(tx)?))
         }
         RigEdit::AddChannel(c) => {
-            if c.id.trim().is_empty()
-                || c.name.trim().is_empty()
-                || matches!(c.kind, ChannelKind::Master | ChannelKind::Output)
-            {
+            if c.id.trim().is_empty() || c.name.trim().is_empty() || c.kind == ChannelKind::Master {
                 return Err(DocumentError::InvalidCommand);
             }
             let rig = channels(tx)?;
-            if !rig.iter().any(|target| {
-                Some(target.id.as_str()) == c.output.as_deref()
-                    && matches!(target.kind, ChannelKind::Aux | ChannelKind::Output)
-            }) || c.kind == ChannelKind::Aux
-                && rig.iter().filter(|c| c.kind == ChannelKind::Aux).count() >= 128
+            if c.kind == ChannelKind::Output && c.output.is_some()
+                || c.kind != ChannelKind::Output
+                    && !rig.iter().any(|target| {
+                        Some(target.id.as_str()) == c.output.as_deref()
+                            && matches!(target.kind, ChannelKind::Aux | ChannelKind::Output)
+                    })
+                || c.kind == ChannelKind::Aux
+                    && rig.iter().filter(|c| c.kind == ChannelKind::Aux).count() >= 128
             {
                 return Err(DocumentError::InvalidCommand);
             }
@@ -456,6 +623,76 @@ pub(super) fn compile(tx: &Tx<'_>, edit: &RigEdit) -> Result<(RigChange, RigChan
 pub(super) fn apply(tx: &Tx<'_>, change: &RigChange) -> Result<()> {
     let c = tx.connection();
     match change {
+        RigChange::Apply(RigEdit::SetChannelColor { channel, rgb }) => {
+            query(
+                c,
+                "DELETE FROM live_channel_color WHERE channel=?1",
+                [text(channel)],
+            )?;
+            if let Some(rgb) = rgb {
+                query(
+                    c,
+                    "INSERT INTO live_channel_color VALUES(?1,?2)",
+                    [text(channel), Value::from_i64(i64::from(*rgb))],
+                )?;
+            }
+        }
+        RigChange::Apply(RigEdit::SetMonitoring { channel, enabled }) => {
+            query(
+                c,
+                "INSERT OR REPLACE INTO live_monitor VALUES(?1,?2)",
+                [text(channel), Value::from_i64(i64::from(*enabled))],
+            )?;
+        }
+        RigChange::ClearMonitoring(id) => {
+            query(c, "DELETE FROM live_monitor WHERE channel=?1", [text(id)])?;
+        }
+        RigChange::RestoreChannel { channel, position } => {
+            apply(tx, &RigChange::Apply(RigEdit::AddChannel(channel.clone())))?;
+            query(
+                c,
+                "UPDATE live_channel SET rowid=?2 WHERE id=?1",
+                [text(&channel.id), Value::from_i64(*position)],
+            )?;
+        }
+        RigChange::Apply(RigEdit::RenameChannel { channel, name }) => {
+            query(
+                c,
+                "UPDATE live_channel SET name=?2 WHERE id=?1",
+                [text(channel), text(name.trim())],
+            )?;
+        }
+        RigChange::Apply(RigEdit::RouteOutput { channel, output }) => {
+            query(
+                c,
+                "UPDATE live_channel SET output=?2 WHERE id=?1",
+                [
+                    text(channel),
+                    output.as_deref().map(text).unwrap_or(Value::Null),
+                ],
+            )?;
+        }
+        RigChange::Apply(RigEdit::SetSendTap { id, tap }) => {
+            query(
+                c,
+                "UPDATE live_send SET tap=?2 WHERE id=?1",
+                [text(id), text(tap.name())],
+            )?;
+        }
+        RigChange::Apply(RigEdit::AssignOutput { channel, ports }) => {
+            query(
+                c,
+                "DELETE FROM live_output WHERE channel=?1",
+                [text(channel)],
+            )?;
+            if !ports.is_empty() {
+                query(
+                    c,
+                    "INSERT INTO live_output VALUES(?1,?2)",
+                    [text(channel), blob(&encode(ports)?)?],
+                )?;
+            }
+        }
         RigChange::Apply(RigEdit::Configure(config)) => {
             query(c, "DELETE FROM live_configuration WHERE singleton=1", [])?;
             query(
@@ -527,6 +764,12 @@ pub(super) fn apply(tx: &Tx<'_>, change: &RigChange) -> Result<()> {
             }
         }
         RigChange::RemoveChannel(id) => {
+            query(
+                c,
+                "DELETE FROM live_channel_color WHERE channel=?1",
+                [text(id)],
+            )?;
+            query(c, "DELETE FROM live_monitor WHERE channel=?1", [text(id)])?;
             query(c, "DELETE FROM live_channel WHERE id=?1", [text(id)])?;
         }
         RigChange::RemoveSend(id) => {

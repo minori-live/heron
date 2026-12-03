@@ -1,9 +1,12 @@
 //! An NSH Live window owns its document worker, candidate generations and audio leases.
+mod capture;
 mod controls;
 mod hardware;
 mod health;
+mod hierarchy;
 mod labels;
 mod midi;
+mod mixer;
 mod parameters;
 mod runtime;
 mod slots;
@@ -14,7 +17,7 @@ mod worker;
 use crate::{app::action, audio::AudioSession, document::OpenError};
 use heron_project_document::{
     OpenMode,
-    live::{CaptureSelection, Field, FieldValue, LiveEdit},
+    live::{Field, FieldValue, LiveEdit},
 };
 use nsh_core::{
     file_dialog::{FileFilter, SaveDialog},
@@ -47,13 +50,19 @@ pub(crate) struct Session {
     active_ids: RefCell<BTreeMap<String, String>>,
     retired: RefCell<BTreeMap<String, String>>,
     owns_device: Cell<bool>,
+    mixer_visible: Signal<bool>,
+    mixer_scroll: heron_native_ui::strip::ScrollPosition,
     midi_learn: Signal<Option<Field>>,
     midi_ports: Signal<Vec<heron_dsp_runtime::protocol::MidiInputPort>>,
     midi_down: RefCell<std::collections::BTreeSet<String>>,
     parameters: Signal<Option<(String, Vec<heron_dsp_runtime::protocol::PluginParameter>)>>,
+    meters: Signal<Vec<heron_audio_host::runtime::embedded::EmbeddedMeter>>,
 }
 
 impl Session {
+    pub(crate) fn toggle_mixer(&self) {
+        self.mixer_visible.update(|v| *v = !*v);
+    }
     fn next(&self) -> u64 {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         NEXT.fetch_add(1, Ordering::Relaxed)
@@ -147,9 +156,10 @@ impl Session {
                 "Save or discard edits and exit Perform before opening another show".into(),
             );
         }
-        let dir = crate::preferences::get()
-            .recovery_root(data_dir().ok_or("No application data directory")?)
-            .join("live-recovery");
+        let dir = crate::preferences::options::recovery_root(
+            data_dir().ok_or("No application data directory")?,
+        )
+        .join("live-recovery");
         match Worker::open(path.clone(), dir, mode).await {
             Ok((worker, state)) => {
                 self.parameters.set(None);
@@ -202,6 +212,16 @@ impl Session {
                     .with(move |d| d.observe(field, FieldValue::Scalar(n)))
                     .await
             } else {
+                let layer = if value.is_some() {
+                    current
+                        .rig
+                        .fields
+                        .get(&field)
+                        .map_or("project", |r| r.owner.as_str())
+                        .to_owned()
+                } else {
+                    current.layer
+                };
                 let op = s.operation();
                 worker
                     .with(move |d| {
@@ -209,7 +229,7 @@ impl Session {
                             current.rig.revision,
                             &op,
                             &[LiveEdit::SetField {
-                                layer: current.layer,
+                                layer,
                                 field,
                                 value,
                             }],
@@ -262,7 +282,7 @@ impl Session {
         self.guard();
         Ok(())
     }
-    fn save_copy(self: &Rc<Self>) {
+    pub(crate) fn save_copy(self: &Rc<Self>) {
         self.run(|s| async move {
             let dialog = SaveDialog::new()
                 .filter(FileFilter::new("Heron Live", ["hrl"]))
@@ -281,21 +301,6 @@ impl Session {
             s.worker()?.with(move |d| d.history(rev, &op, redo)).await
         })
     }
-    fn close(self: &Rc<Self>) {
-        self.run(|s| async move {
-            if s.midi_learn.get_untracked().is_some() {
-                return Err("Finish or cancel MIDI Learn before closing the show".into());
-            }
-            if s.owns_device.get() {
-                return Err("Stop Perform before closing the show".into());
-            }
-            s.worker()?.with(|d| d.discard()).await?;
-            s.worker.take();
-            s.state.set(None);
-            s.path.set(None);
-            Ok(())
-        })
-    }
     async fn cleanup(&self) -> Result<(), String> {
         let mut ids = self.retired.take();
         let answer = runtime::release(&self.audio, &mut ids).await;
@@ -308,8 +313,11 @@ impl Session {
             .extend(ids.into_values().map(|id| (id.clone(), id)));
     }
     async fn activate(&self, layer: String) -> Result<(), String> {
+        self.activate_after(layer, false).await
+    }
+    async fn activate_after(&self, layer: String, discard: bool) -> Result<(), String> {
         let state = self.current()?;
-        if state.pending {
+        if state.pending > 0 && !discard {
             return Err("Capture or discard volatile changes before switching patches".into());
         }
         if !state
@@ -370,7 +378,12 @@ impl Session {
         self.retire(self.active_ids.replace(ids));
         self.parameters.set(None);
         worker
-            .with(move |d| d.activated(layer, generation, rev))
+            .with(move |d| {
+                if discard {
+                    d.stop(true)?;
+                }
+                d.activated(layer, generation, rev)
+            })
             .await?;
         self.midi_down.borrow_mut().clear();
         let _ = self.audio.host.drain_midi_control_events();
@@ -379,7 +392,7 @@ impl Session {
     }
     async fn stop(&self, discard: bool) -> Result<(), String> {
         let current = self.current()?;
-        if current.pending && !discard {
+        if current.pending > 0 && !discard {
             return Err("Capture changes first, or choose Stop and discard changes".into());
         }
         if self.owns_device.get() {
@@ -400,11 +413,8 @@ impl Session {
         }
         Ok(())
     }
-    fn capture(self: &Rc<Self>, selection: Vec<CaptureSelection>) {
-        self.run(move |s| async move {
-            let op = s.operation();
-            s.worker()?.with(move |d| d.capture(selection, op)).await
-        })
+    pub(crate) fn recovering(&self) -> bool {
+        self.recovery.with(|path| path.is_some())
     }
 }
 
@@ -413,6 +423,7 @@ pub(crate) fn session(
     status: Signal<String>,
     can_leave: Signal<bool>,
     document_open: Signal<bool>,
+    meters: Signal<Vec<heron_audio_host::runtime::embedded::EmbeddedMeter>>,
 ) -> Rc<Session> {
     Rc::new(Session {
         tasks: crate::tasks::WindowTasks::here(),
@@ -428,9 +439,12 @@ pub(crate) fn session(
         active_ids: RefCell::default(),
         retired: RefCell::default(),
         owns_device: Cell::new(false),
+        mixer_visible: signal(true),
+        mixer_scroll: Default::default(),
         midi_ports: signal(vec![]),
         midi_learn: signal(None),
         midi_down: RefCell::default(),
+        meters,
         parameters: signal(None),
     })
 }
@@ -440,17 +454,24 @@ pub fn panel(s: Rc<Session>, choose: Rc<dyn Fn(bool)>) -> impl IntoElement {
     let new = choose.clone();
     let open = choose;
     let choice = s.clone();
-    let hardware = hardware::choices(s.clone());
+    let docs = s.clone();
+    let layout = controls::Workspace::new(s.mixer_visible);
     view()
-        .gap_2()
-        .child(health::panel(s.clone()))
-        .child(
-            view()
-                .flex_row()
-                .gap_2()
-                .child(action("New Live document", move || new(true)))
-                .child(action("Open Live document", move || open(false))),
-        )
+        .flex_1()
+        .w_full()
+        .h_full()
+        .child(when(
+            move || docs.state.with(|st| st.is_none()),
+            move || {
+                let new = new.clone();
+                let open = open.clone();
+                view()
+                    .flex_row()
+                    .gap_2()
+                    .child(action("New Live document", move || new(true)))
+                    .child(action("Open Live document", move || open(false)))
+            },
+        ))
         .child(dynamic(move || {
             choice.recovery.get().map(|path| {
                 let a = choice.clone();
@@ -472,10 +493,9 @@ pub fn panel(s: Rc<Session>, choose: Rc<dyn Fn(bool)>) -> impl IntoElement {
                     .child(action("Cancel", move || c.recovery.set(None)))
             })
         }))
-        .child(hardware)
         .child(dynamic(move || {
             s.state
                 .get()
-                .map(|state| controls::document(s.clone(), state))
+                .map(|state| controls::document(s.clone(), state, layout))
         }))
 }

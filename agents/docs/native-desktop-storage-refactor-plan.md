@@ -10,9 +10,11 @@
 
 Windows 的 NSIS 解包宿主已用 WASAPI 实际播放，并能打开、关闭及重开内置 VST3 的原生编辑器。Windows 创建的 Studio 文件已在本机 Ubuntu 的 AppImage 打开，能看到音频片段、MIDI 音符和 Mixer。Linux 在独立 1 MiB 内存盘上实际触发媒体追加和保存快照的 ENOSPC，随后读回原音频并重试保存成功。Windows ASIO、macOS CoreAudio、Linux ALSA 的两小时真机验收以及旧安装版升级路径仍是默认发行切换条件。当前正式发行入口继续构建 Electron。
 
-开发入口 `mise run dev` 已切到 NSH。编曲、混音器、素材库和设置可从固定导航切换。一次 1 GiB PCM 导入实测用时 37.447 秒，包含解码和写入约 2 GiB 的标准化 BWF。16 条轨道从不同文件区段并行读取时，Windows WASAPI 优化构建以 48 kHz、480 帧缓冲连续运行 60 秒，6,000 次回调新增 0 XRUN。[测试条件和复现入口](benchmarks.md#native-project-media-layout)
+开发入口 `mise run dev` 已切到 NSH。Studio 顶栏保留传输和音乐时间读数，编排与可折叠的底部 Mixer 或 Piano Roll 同屏。Inspector 位于左侧，Media 和 Notes 共用右侧栏。系统偏好和工程设置从菜单分别打开。Live 的 Edit 和 Perform 共用工程树、舞台和 Mixer。两个工作区都采用 `heron-native-ui` 的声道条、控件、字体、图标和主题。一次 1 GiB PCM 导入实测用时 37.447 秒，包含解码和写入约 2 GiB 的标准化 BWF。16 条轨道从不同文件区段并行读取时，Windows WASAPI 优化构建以 48 kHz、480 帧缓冲连续运行 60 秒，6,000 次回调新增 0 XRUN。[测试条件和复现入口](benchmarks.md#native-project-media-layout)
 
 Studio 已验证音频和多路 MIDI 同时录制、片段分割与撤销、含侧链的冻结和离线导出。Live 工程可恢复 Set/Patch 与插件状态。过渡 Electron 发行版可通过现有更新入口迁到同一标签的原生版，安装前保留保存和取消选择；Linux 会分别保留上一个 Electron 与原生 AppImage。正式切换前仍须在已安装版本上走完升级流程。[发行开关和验证步骤](application-updates.md)
+
+界面验收以 Electron 的实际窗口为基线。1280×800 下，Studio 的钢琴卷帘保留 168 像素检查器、72 像素键盘和 28 像素标尺；Live 舞台左右边界与原版各相差 1 像素。已通过界面验证新建 MIDI 音符并调节键高、拖动底部编辑区、修改通道输入并撤销、修改并重开工程设置，以及进入 Live Perform。布局尺寸和交互结果分别核对，平台字体、窗口按钮和滚动条仍需用目标系统评估。
 
 | 部分             | 责任                                                                                                                                                                                                         |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

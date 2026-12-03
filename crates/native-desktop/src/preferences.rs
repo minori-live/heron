@@ -1,3 +1,4 @@
+pub(crate) mod options;
 use heron_audio_host::runtime::embedded::EmbeddedRuntimeConfig;
 use heron_dsp_runtime::protocol::AudioEngineConfig;
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,8 @@ pub(crate) struct Preferences {
     pub midi_control: Option<Value>,
     pub locale: Option<String>,
     pub audio: Option<AudioEngineConfig>,
+    #[serde(default)]
+    recording_precision: Option<heron_project_document::takes::RecordingPrecision>,
     swap_directory: Option<PathBuf>,
     worker_threads: Option<usize>,
     blocking_threads: Option<usize>,
@@ -35,6 +38,7 @@ impl Preferences {
         };
         Self {
             audio: None,
+            recording_precision: serde_json::from_value(source["recordingBitDepth"].clone()).ok(),
             keyboard: source
                 .get("shortcuts")
                 .and_then(|s| s.get("keyboard"))

@@ -55,10 +55,10 @@ impl Export {
 }
 
 impl Settings {
-    pub fn new() -> Self {
+    pub fn new(sample_rate: u32, output: String) -> Self {
         Self {
             format: signal(Format::Wav),
-            rate: signal(48_000),
+            rate: signal(sample_rate),
             depth: signal(24),
             dither: signal(BounceDither::Tpdf),
             compression: signal("5".into()),
@@ -71,7 +71,7 @@ impl Settings {
             tail: signal(true),
             first: signal("1".into()),
             last: signal(String::new()),
-            output: signal(String::new()),
+            output: signal(output),
         }
     }
     pub fn read(self) -> Result<Export, String> {

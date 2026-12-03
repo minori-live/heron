@@ -1,3 +1,4 @@
+mod latency;
 use std::{io, path::PathBuf, sync::Arc};
 
 use heron_dsp_runtime::protocol::{
@@ -119,6 +120,8 @@ pub(crate) async fn save_replacement(config: AudioEngineConfig) -> Result<(), St
 }
 
 pub fn panel(
+    apply: Signal<u64>,
+    can_apply: Signal<bool>,
     session: Arc<AudioSession>,
     studio: std::rc::Rc<crate::studio::Session>,
     status: Signal<String>,
@@ -174,63 +177,39 @@ pub fn panel(
             _ => status.set(crate::i18n::message("Could not read the audio backends")),
         }
     });
-    let choose = Arc::clone(&session);
-    let stop = Arc::clone(&session);
-    let inspect = Arc::clone(&session);
-    view()
-        .gap_2()
-        .child(crate::i18n::caption("Audio device").text_lg())
-        .child(dynamic(move || {
-            let selected = selection.backend.get();
-            view().flex_row().gap_2().child(
-                selection
-                    .backends
-                    .get()
-                    .into_iter()
-                    .map(|b| {
-                        let label = if b.id == selected {
-                            format!("✓ {}", b.label)
-                        } else {
-                            b.label
-                        };
-                        let choose = Arc::clone(&choose);
-                        action(label, move || {
-                            selection.query(Arc::clone(&choose), b.id.clone(), status)
-                        })
-                    })
-                    .collect::<Vec<_>>(),
-            )
-        }))
-        .child(device_list(selection, true))
-        .child(device_list(selection, false))
-        .child(dynamic(move ||{
-            let current=selection.buffer.get();
-            view().flex_row().items_center().gap_2().child(crate::i18n::caption("Buffer (frames)"))
-                .child([64,128,256,512,1024].map(|size|{
-                    action(if size==current {format!("✓ {size}")}else{size.to_string()},move ||selection.buffer.set(size))
-                }).into_iter().collect::<Vec<_>>())
-        }))
-        .child(
-            view()
-                .flex_row()
-                .gap_2()
-                .child(action("Start audio", move || {
-                    if selection.changing.get_untracked(){return;}
-                    let session = Arc::clone(&session);
-                    let config = AudioEngineConfig {
-                        backend: selection.backend.get_untracked(),
-                        input_device_id: selection.input.get_untracked(),
-                        output_device_id: selection.output.get_untracked(),
-                        buffer_size: selection.buffer.get_untracked(),
-                        session_sample_rate: None,
-                    };
-                    if config.input_device_id.is_empty() || config.output_device_id.is_empty() {
-                        status.set(crate::i18n::message("Choose an input and an output device"));
-                        return;
-                    }
-                    selection.changing.set(true);
-                    let path=preference_file();
-                    selection.tasks.spawn(async move {
+    let current = apply.get_untracked();
+    let applying = session.clone();
+    effect(move || {
+        can_apply.set(
+            !selection.changing.get()
+                && !selection.input.get().is_empty()
+                && !selection.output.get().is_empty(),
+        )
+    });
+    effect(move || {
+        if apply.get() == current {
+            return;
+        }
+        let session = applying.clone();
+
+        if selection.changing.get_untracked() {
+            return;
+        }
+        let session = Arc::clone(&session);
+        let config = AudioEngineConfig {
+            backend: selection.backend.get_untracked(),
+            input_device_id: selection.input.get_untracked(),
+            output_device_id: selection.output.get_untracked(),
+            buffer_size: selection.buffer.get_untracked(),
+            session_sample_rate: None,
+        };
+        if config.input_device_id.is_empty() || config.output_device_id.is_empty() {
+            status.set(crate::i18n::message("Choose an input and an output device"));
+            return;
+        }
+        selection.changing.set(true);
+        let path = preference_file();
+        selection.tasks.spawn(async move {
                         let reply=session.request(ControlCommand::StartAudioEngine {config:config.clone()}).await;
                         let started=matches!(&reply, Ok(ControlResult::AudioRuntime{runtime}) if runtime.state=="running");
                         audio_status(reply,status);
@@ -246,7 +225,33 @@ pub fn panel(
                         }
                         selection.changing.set(false);
                     });
-                }))
+    });
+    let choose = Arc::clone(&session);
+    let stop = Arc::clone(&session);
+    let inspect = Arc::clone(&session);
+    let measure = session.clone();
+    let refresh = session.clone();
+    view().gap(px(1.))
+        .child(crate::i18n::caption("Choose the host API, audio devices, and real-time I/O buffer.").text_size(px(13.)))
+        .child(row("Backend","Select the host API used by the native audio engine.",dynamic(move||{
+            let selected=selection.backend.get();let choose=choose.clone();
+            view().gap(px(6.)).child(crate::i18n::caption("Audio backend").text_size(px(12.)).font_weight(FontWeight::SEMIBOLD)).child(selection.backends.get().into_iter().map(|b|{
+                let choose=choose.clone();let current=b.id==selected;
+                nsh_base::button().min_h(px(28.)).on_press(move||selection.query(choose.clone(),b.id.clone(),status))
+                    .child(view().flex_row().gap(px(9.)).items_center().child(view().w(px(13.)).h(px(13.)).rounded(px(7.)).border_1().border_color(||rgb(heron_native_ui::palette().strong)).items_center().justify_center().child(current.then(||view().w(px(7.)).h(px(7.)).rounded(px(4.)).bg(||rgb(heron_native_ui::palette().action))))).child(view().gap(px(2.)).child(text(b.label.clone()).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD)).child(text(crate::i18n::message(if b.label.contains("ASIO"){"Low-latency Windows audio drivers"}else if b.label.contains("Mock"){"Use the mock engine for routing and tests."}else{"System devices and hardware audio"})).text_size(px(10.)).text_color(||rgb(heron_native_ui::palette().subtle)))))
+            }).collect::<Vec<_>>()).child(asio_notice())
+        })))
+        .child(row("Output device","Select the CPAL device used for monitoring and playback.",view().gap(px(10.)).child(action("Refresh devices",move||selection.query(refresh.clone(),selection.backend.get_untracked(),status))).child(device_list(selection,false))))
+        .child(row("Input device","Select the CPAL device used for recording.",device_list(selection,true)))
+
+        .child(row("I/O buffer size","Samples",dynamic(move||heron_native_ui::choice(crate::i18n::message("I/O buffer size"),
+            [32,64,128,256,512,1024,2048].map(|size|(format!("{size}"),format!("{size}"))).to_vec(),selection.buffer.get().to_string(),move|n|if let Ok(v)=n.parse(){selection.buffer.set(v)}))))
+        .child(latency::panel(measure,selection,status))
+
+        .child(
+            view()
+                .flex_row()
+                .gap_2()
                 .child(action("Stop audio", move || {
                     if selection.changing.get_untracked(){return;}
                     selection.changing.set(true);
@@ -290,52 +295,80 @@ pub fn panel(
         )
 }
 
+fn row(title: &'static str, hint: &'static str, content: impl IntoElement) -> impl IntoElement {
+    view()
+        .py(px(25.))
+        .gap(px(48.))
+        .style_with(|s| {
+            if window().width.0 < 920. {
+                s
+            } else {
+                s.flex_row()
+            }
+        })
+        .border_t_1()
+        .border_color(|| rgb(heron_native_ui::palette().border))
+        .child(
+            view()
+                .style_with(|s| {
+                    if window().width.0 < 920. {
+                        s
+                    } else {
+                        s.w(px(230.))
+                    }
+                })
+                .gap_1()
+                .child(
+                    crate::i18n::caption(title)
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(
+                    crate::i18n::caption(hint)
+                        .text_size(px(11.))
+                        .text_color(|| rgb(heron_native_ui::palette().muted)),
+                ),
+        )
+        .child(view().flex_1().min_w(px(0.)).child(content))
+}
 fn device_list(selection: Selection, input: bool) -> impl IntoElement {
     dynamic(move || {
-        let devices = selection
+        let list = selection
             .devices
             .get()
-            .map(|dev| if input { dev.inputs } else { dev.outputs })
+            .map(|d| if input { d.inputs } else { d.outputs })
             .unwrap_or_default();
         let target = if input {
             selection.input
         } else {
             selection.output
         };
-        let active = target.get();
-        let label = if input { "Input" } else { "Output" };
-        view()
-            .flex_row()
-            .gap_2()
-            .items_center()
-            .child(crate::i18n::caption(label))
-            .child(
-                (devices.is_empty() && selection.devices.get().is_some())
-                    .then(|| crate::i18n::caption("No devices available")),
-            )
-            .child(
-                devices
-                    .into_iter()
-                    .map(|device| {
-                        let label = if device.id == active {
-                            format!("✓ {}", device.name)
-                        } else {
-                            device.name
-                        };
-                        action(label, move || {
-                            target.set(device.id.clone());
-                            if selection
-                                .backend
-                                .get_untracked()
-                                .eq_ignore_ascii_case("asio")
-                            {
-                                selection.input.set(device.id.clone());
-                                selection.output.set(device.id.clone());
-                            }
-                        })
-                    })
-                    .collect::<Vec<_>>(),
-            )
+        if list.is_empty() {
+            return crate::i18n::caption("No devices available")
+                .text_size(px(12.))
+                .into_element();
+        }
+        heron_native_ui::choice(
+            crate::i18n::message(if input {
+                "Input device"
+            } else {
+                "Output device"
+            }),
+            list.into_iter().map(|d| (d.id, d.name)).collect(),
+            target.get(),
+            move |id| {
+                target.set(id.clone());
+                if selection
+                    .backend
+                    .get_untracked()
+                    .eq_ignore_ascii_case("asio")
+                {
+                    selection.input.set(id.clone());
+                    selection.output.set(id);
+                }
+            },
+        )
+        .into_element()
     })
 }
 
@@ -359,4 +392,41 @@ fn audio_status(reply: Result<ControlResult, String>, status: Signal<String>) {
         Err(error) => error,
     };
     status.set(message);
+}
+
+fn asio_notice() -> impl IntoElement {
+    view().child(cfg!(windows).then(|| {
+        view()
+            .mt(px(12.))
+            .p(px(14.))
+            .flex_row()
+            .gap(px(14.))
+            .items_center()
+            .rounded(px(8.))
+            .bg(|| rgb(heron_native_ui::palette().sunken))
+            .child(
+                nsh_core::element::svg(nsh_core::element::ImageSrc::svg_markup(include_str!(
+                    "../../../packages/ui/src/assets/ASIO_Compatible_Logo_Steinberg_BW.svg"
+                )))
+                .w(px(96.))
+                .h(px(62.)),
+            )
+            .child(
+                view()
+                    .flex_1()
+                    .gap(px(4.))
+                    .child(
+                        crate::i18n::caption("ASIO® compatibility")
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::BOLD),
+                    )
+                    .child(
+                        text(
+                            "ASIO is a registered trademark of Steinberg Media Technologies GmbH.",
+                        )
+                        .text_size(px(10.))
+                        .text_color(|| rgb(heron_native_ui::palette().muted)),
+                    ),
+            )
+    }))
 }

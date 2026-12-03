@@ -1,264 +1,340 @@
-use super::{Edit, Session, action};
+use super::{Edit, Session, Snapshot, plugins, sends};
+use crate::i18n::message;
 use heron_audio_host::runtime::embedded::EmbeddedAudioHost;
-use heron_dsp_runtime::protocol::{ParameterCommand, ParameterGesture, ParameterTargetKind};
-use heron_project_document::Channel;
-use nsh_base::{SliderValue, slider};
+use heron_dsp_runtime::protocol::{
+    CHANNEL_GAIN_FULL_RANGE_TOKEN, ParameterCommand, ParameterGesture, ParameterTargetKind,
+    SEND_LEVEL_FULL_RANGE_TOKEN,
+};
+use heron_native_ui::{palette, strip as surface};
+use heron_project_document::{Channel, RouteOwner};
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
-pub fn add_controls(session: Rc<Session>) -> impl IntoElement {
+mod details;
+mod input;
+mod routes;
+
+pub(super) use routes::{route_choices, route_label};
+
+pub(super) fn ordered(state: &Snapshot) -> Vec<&Channel> {
+    let mut channels: Vec<_> = state.channels.iter().collect();
+    channels.sort_by_key(|ch| match (ch.id.as_str(), ch.kind.as_str()) {
+        (_, "audio") => 0,
+        ("metronome", _) => 2,
+        (_, "instrument") => 1,
+        (_, "aux") => 3,
+        (_, "master") => 4,
+        _ => 5,
+    });
+    channels
+}
+pub(crate) fn console(s: Rc<Session>) -> impl IntoElement {
+    let scroll = surface::ScrollPosition::default();
+    dynamic(move || {
+        let state = s.state.get()?;
+        let selected = s.selected.get();
+        // Remount parameter readouts from the committed snapshot when a gesture settles.
+        let busy = s.busy.get();
+        let channels = ordered(&state);
+        let layout = surface::Layout {
+            inserts: channels
+                .iter()
+                .map(|ch| {
+                    state
+                        .plugins
+                        .iter()
+                        .filter(|p| p.slot.channel == ch.id && !p.slot.instrument)
+                        .count()
+                })
+                .max()
+                .unwrap_or_default()
+                + 1,
+            sends: channels
+                .iter()
+                .map(|ch| {
+                    state
+                        .sends
+                        .iter()
+                        .filter(|send| send.source == ch.id)
+                        .count()
+                })
+                .max()
+                .unwrap_or_default()
+                + 1,
+        };
+        let insert_drag = plugins::InsertDrag::new();
+        let strips = channels
+            .into_iter()
+            .map(|ch| channel_strip(s.clone(), &state, ch, layout, &selected, &insert_drag))
+            .collect();
+        Some(
+            view()
+                .flex_1()
+                .overflow_hidden()
+                .pointer_events(if busy {
+                    nsh_core::PointerEvents::None
+                } else {
+                    nsh_core::PointerEvents::Auto
+                })
+                .child(add_controls(s.clone()))
+                .child(surface::console_at(
+                    layout,
+                    strips,
+                    [
+                        "Input", "Audio FX", "Sends", "Output", "Pan", "Volume", "", "Channel",
+                    ]
+                    .map(message),
+                    scroll.clone(),
+                )),
+        )
+    })
+}
+
+fn add_controls(s: Rc<Session>) -> impl IntoElement {
+    let p = palette();
+    let undo = s.clone();
+    let redo = s.clone();
+    let history = s
+        .state
+        .with_untracked(|state| state.as_ref().map(|s| s.history).unwrap_or_default());
     view()
         .flex_row()
-        .gap_2()
+        .flex_shrink_0()
         .items_center()
-        .child(crate::i18n::caption("Mixer").text_lg())
+        .h(px(42.))
+        .px(px(13.))
+        .gap(px(6.))
+        .bg(rgb(p.surface))
+        .border_b_1()
+        .border_color(rgb(p.border))
+        .child(surface::mixer_title(message("Mixer")))
         .child(
             [
                 ("audio", "Audio", "Add audio"),
                 ("instrument", "Instrument", "Add instrument"),
                 ("aux", "Aux", "Add aux"),
+                ("output", "Output", "Add output"),
             ]
             .into_iter()
             .map(|(kind, label, add)| {
-                let session = session.clone();
-                action(add, move || {
-                    let index = session.state.get_untracked().map_or(1, |state| {
-                        state.channels.iter().filter(|c| c.kind == kind).count() + 1
+                let s = s.clone();
+                surface::add_channel_button(message(label), message(add), move || {
+                    let index = s.state.with_untracked(|state| {
+                        state.as_ref().map_or(1, |state| {
+                            state
+                                .channels
+                                .iter()
+                                .filter(|c| c.kind == kind && c.id != "metronome")
+                                .count()
+                                + 1
+                        })
                     });
-                    session.edit(Edit::AddChannel {
-                        id: format!("{kind}-{}", session.next_operation()),
-                        name: format!("{} {index}", crate::i18n::message(label)),
+                    s.edit(Edit::AddChannel {
+                        id: format!("{kind}-{}", s.next_operation()),
+                        name: format!("{} {index}", message(label)),
                         kind: kind.into(),
-                    });
+                    })
                 })
             })
             .collect::<Vec<_>>(),
         )
+        .child(surface::history_button(
+            message("Undo"),
+            false,
+            history.0,
+            move || undo.edit(Edit::Undo),
+        ))
+        .child(surface::history_button(
+            message("Redo"),
+            true,
+            history.1,
+            move || redo.edit(Edit::Redo),
+        ))
 }
 
 #[derive(Clone, Copy)]
-enum Parameter {
+pub(super) enum Parameter {
     Gain,
     Pan,
+    Send,
 }
-
-fn parameter(channel: &Channel, session: Rc<Session>, parameter: Parameter) -> impl IntoElement {
-    let id = channel.id.clone();
-    let handle = EmbeddedAudioHost::mixer_channel_handle(&id);
-    let (initial, min, max, step, token) = match parameter {
+pub(super) fn preview(s: Rc<Session>, id: &str, param: Parameter) -> impl Fn(f64) + use<> {
+    let (kind, handle, token, min, range) = match param {
         Parameter::Gain => (
-            channel.gain_db,
+            ParameterTargetKind::MixerChannel,
+            EmbeddedAudioHost::mixer_channel_handle(id),
+            CHANNEL_GAIN_FULL_RANGE_TOKEN,
             -90.,
-            12.,
-            0.5,
-            heron_dsp_runtime::protocol::CHANNEL_GAIN_FULL_RANGE_TOKEN,
+            102.,
         ),
-        Parameter::Pan => (channel.pan, -1., 1., 0.1, 1),
+        Parameter::Pan => (
+            ParameterTargetKind::MixerChannel,
+            EmbeddedAudioHost::mixer_channel_handle(id),
+            1,
+            -1.,
+            2.,
+        ),
+        Parameter::Send => (
+            ParameterTargetKind::MixerSend,
+            EmbeddedAudioHost::mixer_send_handle(id),
+            SEND_LEVEL_FULL_RANGE_TOKEN,
+            -90.,
+            102.,
+        ),
     };
-    let preview = session.clone();
-    let current = signal(initial);
-    view()
-        .flex_row()
-        .gap_2()
-        .items_center()
-        .child(
-            slider()
-                .w(px(105.))
-                .min(min)
-                .max(max)
-                .step(step)
-                .value(move || Some(SliderValue::Single(current.get())))
-                .track_class("h-2 rounded bg-slate-700")
-                .thumb_class("size-4 rounded bg-white")
-                .on_change(move |value: &SliderValue| {
-                    if let SliderValue::Single(n) = value {
-                        current.set(*n);
-                        if preview.deployed.get() && !preview.busy.get_untracked() {
-                            let host = &preview.audio.host;
-                            host.enqueue_parameter(ParameterCommand {
-                                session_epoch: host.session_epoch(),
-                                sequence: host.next_parameter_sequence(),
-                                target_kind: ParameterTargetKind::MixerChannel,
-                                runtime_handle: handle,
-                                parameter_token: token,
-                                target_generation: 1,
-                                value: ((*n - min) / (max - min)).clamp(0., 1.),
-                                gesture: ParameterGesture::Perform,
-                            });
-                        }
-                    }
-                })
-                .on_change_end(move |value: &SliderValue| {
-                    if let SliderValue::Single(n) = value
-                        && *n != initial
-                    {
-                        session.edit(match parameter {
-                            Parameter::Gain => Edit::Gain {
-                                id: id.clone(),
-                                gain_db: *n,
-                            },
-                            Parameter::Pan => Edit::Pan {
-                                id: id.clone(),
-                                pan: *n,
-                            },
-                        });
-                    }
-                }),
-        )
-        .child(text(move || format!("{:+.1}", current.get())).w(px(45.0)))
+    move |value| {
+        if s.deployed.get() && !s.busy.get_untracked() {
+            let host = &s.audio.host;
+            host.enqueue_parameter(ParameterCommand {
+                session_epoch: host.session_epoch(),
+                sequence: host.next_parameter_sequence(),
+                target_kind: kind,
+                runtime_handle: handle,
+                parameter_token: token,
+                target_generation: 1,
+                value: ((value - min) / range).clamp(0., 1.),
+                gesture: ParameterGesture::Perform,
+            });
+        }
+    }
+}
+fn channel_strip(
+    s: Rc<Session>,
+    state: &Snapshot,
+    ch: &Channel,
+    layout: surface::Layout,
+    selected: &str,
+    insert_drag: &plugins::InsertDrag,
+) -> AnyElement {
+    let p = palette();
+    let selector = s.selected;
+    let select_id = ch.id.clone();
+    let pan_id = ch.id.clone();
+    let span = s.clone();
+    let pan = surface::pan(
+        format!("{} · {}", ch.name, message("Pan")),
+        ch.pan,
+        preview(s.clone(), &ch.id, Parameter::Pan),
+        move |pan| {
+            span.edit(Edit::Pan {
+                id: pan_id.clone(),
+                pan,
+            })
+        },
+    )
+    .into_element();
+    let gain_id = ch.id.clone();
+    let sgain = s.clone();
+    let meters = s.meters;
+    let handle = EmbeddedAudioHost::mixer_channel_handle(&ch.id);
+    let fader = surface::fader(
+        format!("{} · {}", ch.name, message("Gain dB")),
+        ch.gain_db,
+        preview(s.clone(), &ch.id, Parameter::Gain),
+        move |gain_db| {
+            sgain.edit(Edit::Gain {
+                id: gain_id.clone(),
+                gain_db,
+            })
+        },
+        move || {
+            meters.with(|list| {
+                list.iter()
+                    .find(|m| m.runtime_handle == handle)
+                    .map_or((0., 0., false), |m| (m.post_left, m.post_right, m.clipped))
+            })
+        },
+    )
+    .into_element();
+    let kind = match ch.kind.as_str() {
+        "audio" => "Audio",
+        "instrument" => "Instrument",
+        "aux" => "BUS",
+        "output" => "Output",
+        _ => "Master",
+    };
+    let output = if let Some(target) = &ch.output_id {
+        let width = state
+            .route_formats
+            .outputs
+            .get(&ch.id)
+            .copied()
+            .unwrap_or_else(|| {
+                state
+                    .channels
+                    .iter()
+                    .any(|c| c.id == *target && c.kind == "output")
+            });
+        let label = route_label(state, target, width);
+        let choices = route_choices(state, &ch.id, None);
+        let id = ch.id.clone();
+        let s = s.clone();
+        surface::menu_slot(label, move || {
+            let s = s.clone();
+            let id = id.clone();
+            choices.menu(move |target, stereo| {
+                s.edit(Edit::Route(RouteOwner::Channel, id.clone(), target, stereo))
+            })
+        })
+        .into_element()
+    } else if ch.kind == "output" {
+        details::hardware(s.clone(), state, ch)
+    } else {
+        surface::indicator(message("GLOBAL")).into_element()
+    };
+    let controls = input::controls(s.clone(), state, ch);
+    let input = input::slot(s.clone(), state, ch);
+    let color =
+        state
+            .mixer_settings
+            .colors
+            .get(&ch.id)
+            .copied()
+            .unwrap_or(match ch.kind.as_str() {
+                "instrument" => p.midi,
+                "aux" => p.pan,
+                "master" => 0x9286ea,
+                "output" => 0xff85ad,
+                _ => 0x528dff,
+            });
+    let menu = details::channel(s.clone(), ch, color);
+    let inserts = if ch.kind == "master" {
+        surface::indicator(message("No insert")).into_element()
+    } else {
+        plugins::inserts(s.clone(), state, &ch.id, insert_drag)
+    };
+    let rename = s.clone();
+    let rename_id = ch.id.clone();
+    let sends = sends::slots(s, state, ch);
+    surface::strip_with_name(
+        surface::Strip {
+            name: ch.name.clone(),
+            kind: message(kind),
+            background: match ch.kind.as_str() {
+                "master" => p.mix_master,
+                "aux" => p.mix_aux,
+                _ => p.mix_section,
+            },
+            color,
+            selected: selected == ch.id,
+            input,
+            inserts,
+            sends,
+            output,
+            pan,
+            fader,
+            controls,
+            select: Rc::new(move || selector.set(select_id.clone())),
+        },
+        layout,
+        Some(menu),
+        Rc::new(move |name| rename.edit(Edit::RenameChannel(rename_id.clone(), name))),
+    )
+    .into_element()
 }
 
-fn meter(id: &str, session: &Session) -> impl IntoElement {
-    let handle = EmbeddedAudioHost::mixer_channel_handle(id);
-    let meters = session.meters;
-    dynamic(move || {
-        let (left, right, clipped) = meters.with(|all| {
-            all.iter()
-                .find(|m| m.runtime_handle == handle)
-                .map_or((0., 0., false), |m| (m.post_left, m.post_right, m.clipped))
-        });
-        let width = 90.;
-        let mut paint = Painter::new()
-            .fill_color(rgb(0x344354))
-            .fill_rect(0., 0., width, 12.);
-        for (row, level) in [left, right].into_iter().enumerate() {
-            let db = 20. * level.log10();
-            let fraction = (1. + db / 60.).clamp(0., 1.);
-            paint = paint
-                .fill_color(rgb(if clipped { 0xf17c65 } else { 0x6ad5bd }))
-                .fill_rect(0., row as f32 * 7., fraction * width, 5.);
-        }
-        let peak = left.max(right);
-        let label = if peak > 0. {
-            format!("{:.0} dBFS", 20. * peak.log10())
-        } else {
-            "−∞ dBFS".into()
-        };
-        view()
-            .flex_row()
-            .gap_2()
-            .items_center()
-            .child(canvas(paint).w(px(width)).h(px(12.)))
-            .child(text(label))
-    })
-}
-
-pub fn strip(channel: Channel, session: Rc<Session>) -> impl IntoElement {
-    let sends = super::sends::panel(session.clone(), &channel);
-    let select = session.selected;
-    let select_id = channel.id.clone();
-    let mute = session.clone();
-    let mute_id = channel.id.clone();
-    let solo = session.clone();
-    let solo_id = channel.id.clone();
-    let routing = signal(false);
-    let targets = session
-        .state
-        .get_untracked()
-        .map(|s| s.channels)
-        .unwrap_or_default();
-    let routing_id = channel.id.clone();
-    let routing_kind = channel.kind.clone();
-    let router = session.clone();
-    let destinations = move || {
-        if !routing.get() {
-            return None;
-        }
-        let session = router.clone();
-        let mut dest = Vec::new();
-        for target in targets.clone() {
-            if target.id == routing_id
-                || matches!(routing_kind.as_str(), "master" | "output")
-                || !matches!(target.kind.as_str(), "aux" | "output")
-            {
-                continue;
-            }
-            let session = session.clone();
-            let id = routing_id.clone();
-            dest.push(
-                action(target.name, move || {
-                    session.edit(Edit::Output {
-                        id: id.clone(),
-                        target: target.id.clone(),
-                    })
-                })
-                .into_element(),
-            );
-        }
-        Some(view().flex_row().gap_2().child(dest))
-    };
-    let output = channel.output_id.as_ref().and_then(|id| {
-        session
-            .state
-            .get_untracked()?
-            .channels
-            .into_iter()
-            .find(|ch| ch.id == *id)
-            .map(|ch| ch.name)
-    });
-    view()
-        .gap_2()
-        .child(
-            view()
-                .flex_row()
-                .gap_2()
-                .items_center()
-                .child(when(
-                    {
-                        let kind = channel.kind.clone();
-                        move || matches!(kind.as_str(), "audio" | "instrument")
-                    },
-                    {
-                        let name = channel.name.clone();
-                        move || {
-                            let id = select_id.clone();
-                            let name = name.clone();
-                            dynamic(move || {
-                                let id = id.clone();
-                                let label = if id == select.get() {
-                                    format!("✓ {name}")
-                                } else {
-                                    name.clone()
-                                };
-                                action(label, move || select.set(id.clone()))
-                            })
-                        }
-                    },
-                ))
-                .child(
-                    (!matches!(channel.kind.as_str(), "audio" | "instrument"))
-                        .then(|| text(channel.name.clone())),
-                )
-                .child(crate::i18n::caption("Gain dB"))
-                .child(parameter(&channel, session.clone(), Parameter::Gain))
-                .child(crate::i18n::caption("Pan"))
-                .child(parameter(&channel, session.clone(), Parameter::Pan))
-                .child(meter(&channel.id, &session))
-                .child(action(
-                    if channel.muted { "Unmute" } else { "Mute" },
-                    move || {
-                        mute.edit(Edit::Muted {
-                            id: mute_id.clone(),
-                            enabled: !channel.muted,
-                        })
-                    },
-                ))
-                .child(action(
-                    if channel.soloed { "Unsolo" } else { "Solo" },
-                    move || {
-                        solo.edit(Edit::Soloed {
-                            id: solo_id.clone(),
-                            enabled: !channel.soloed,
-                        })
-                    },
-                ))
-                .child(output.map(|out| {
-                    action(
-                        crate::i18n::message("To {output}").replace("{output}", &out),
-                        move || routing.set(!routing.get_untracked()),
-                    )
-                })),
-        )
-        .child(dynamic(destinations))
-        .child(sends)
+impl Session {
+    pub(crate) fn master_preview(self: &Rc<Self>) -> impl Fn(f64) + use<> {
+        preview(self.clone(), "master", Parameter::Gain)
+    }
 }

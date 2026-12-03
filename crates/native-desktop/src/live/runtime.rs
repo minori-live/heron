@@ -69,7 +69,9 @@ pub(super) async fn check_devices(
     if input
         .channel_count
         .is_some_and(|capacity| rig.inputs.values().flatten().any(|n| *n > capacity))
-        || output.channel_count.is_some_and(|n| n < 2)
+        || output
+            .channel_count
+            .is_some_and(|n| rig.outputs.values().flatten().any(|port| *port > n))
     {
         return Err("The show's channels exceed the selected audio device's channel count".into());
     }
@@ -129,7 +131,8 @@ pub(super) fn graph(rig: &LiveActivation, rate: u32) -> Result<LiveMixerGraph, S
                     .replace("{port}", &midi.port_name),
             );
         }
-        let monitored = !hardware_inputs.is_empty() || route_midi.is_some();
+        let monitored =
+            rig.monitoring.contains(id) && (!hardware_inputs.is_empty() || route_midi.is_some());
         let (input_source, inputs) = if let Some(bus) = aux.get(id) {
             (Some("bus".into()), vec![*bus, *bus + 1])
         } else {
@@ -167,11 +170,7 @@ pub(super) fn graph(rig: &LiveActivation, rate: u32) -> Result<LiveMixerGraph, S
             input_source,
             input_channels: inputs,
             application_capture: None,
-            hardware_output_channels: if c.kind == ChannelKind::Output {
-                vec![1, 2]
-            } else {
-                vec![]
-            },
+            hardware_output_channels: rig.outputs.get(id).cloned().unwrap_or_default(),
         });
     }
     let mut sends = Vec::new();

@@ -5,7 +5,7 @@ use heron_dsp_runtime::protocol::{
     AudioBackend, AudioDeviceList, AudioEngineConfig, ControlCommand, ControlResult,
 };
 use heron_project_document::live::{LiveEdit, RigEdit};
-use nsh_core::prelude::*;
+use nsh_core::{element::input, prelude::*};
 use std::rc::Rc;
 
 #[derive(Clone, Copy)]
@@ -47,7 +47,20 @@ impl Choices {
                 return;
             }
             match response {
-                Ok(ControlResult::AudioDevices { devices }) => self.devices.set(Some(devices)),
+                Ok(ControlResult::AudioDevices { devices }) => {
+                    for (chosen, list) in [
+                        (self.input, &devices.inputs),
+                        (self.output, &devices.outputs),
+                    ] {
+                        if chosen.get_untracked().is_empty()
+                            && let Some(dev) =
+                                list.iter().find(|d| d.is_default).or_else(|| list.first())
+                        {
+                            chosen.set(dev.id.clone());
+                        }
+                    }
+                    self.devices.set(Some(devices));
+                }
                 Err(err) => s.status.set(err),
                 _ => s
                     .status
@@ -56,7 +69,7 @@ impl Choices {
         });
     }
 }
-pub(super) fn choices(s: Rc<Session>) -> impl IntoElement {
+pub(super) fn choices(s: Rc<Session>, w: super::controls::Workspace) -> impl IntoElement {
     let d = Choices {
         tasks: crate::tasks::WindowTasks::here(),
         backends: signal(Vec::new()),
@@ -66,62 +79,66 @@ pub(super) fn choices(s: Rc<Session>) -> impl IntoElement {
         output: signal(String::new()),
         buffer: signal(256),
     };
-    let expand = signal(false);
+    let state = s.current().ok();
+    let name = signal(
+        state
+            .as_ref()
+            .map(|s| s.rig.config.name.clone())
+            .unwrap_or_default(),
+    );
+    let rate = signal(state.as_ref().map_or(48000, |s| s.rig.config.sample_rate));
     let load = s.clone();
     let selected = s.clone();
-    let apply = s.clone();
+    let apply = s;
+    d.tasks.spawn(async move {
+        match load.audio.request(ControlCommand::ListAudioBackends).await {
+            Ok(ControlResult::AudioBackends { backends }) => {
+                let available: Vec<_> = backends.into_iter().filter(|b| b.available).collect();
+                let preferred = load
+                    .current()
+                    .ok()
+                    .and_then(|st| st.rig.config.audio)
+                    .map(|v| v.backend);
+                let current = available
+                    .iter()
+                    .find(|a| Some(&a.id) == preferred.as_ref())
+                    .or_else(|| available.first())
+                    .map(|a| a.id.clone());
+                d.backends.set(available);
+                if let Some(id) = current {
+                    d.devices(load, id);
+                }
+            }
+            Err(err) => load.status.set(err),
+            _ => load.status.set(message("Audio backend list unavailable")),
+        }
+    });
     view()
         .gap_2()
+        .child(crate::i18n::caption("Show name"))
+        .child(
+            input()
+                .value(name)
+                .border_1()
+                .border_color(rgb(heron_native_ui::palette().border))
+                .p(px(5.))
+                .on_change(move |v: &str| name.set(v.into())),
+        )
+        .child(crate::i18n::caption("Sample rate"))
         .child(dynamic(move || {
-            s.state.get().filter(|state| !state.running).map(|state| {
-                let current = state.rig.config.audio.as_ref().map_or_else(
-                    || message("Choose audio devices"),
-                    |c| {
-                        format!(
-                            "{} · {} · {} · {}",
-                            message("Audio"),
-                            c.backend,
-                            c.output_device_id,
-                            message("{count} frames")
-                                .replace("{count}", &c.buffer_size.to_string())
-                        )
-                    },
-                );
-                let load = load.clone();
-                action(current, move || {
-                    let next = !expand.get_untracked();
-                    expand.set(next);
-                    if !next {
-                        return;
-                    }
-                    let load = load.clone();
-                    d.tasks.spawn(async move {
-                        match load.audio.request(ControlCommand::ListAudioBackends).await {
-                            Ok(ControlResult::AudioBackends { backends }) => {
-                                d.backends
-                                    .set(backends.into_iter().filter(|b| b.available).collect());
-                                let preferred = load
-                                    .state
-                                    .get_untracked()
-                                    .and_then(|state| state.rig.config.audio)
-                                    .map(|c| c.backend);
-                                if let Some(backend) = preferred {
-                                    d.devices(load.clone(), backend)
-                                }
-                            }
-                            Err(err) => load.status.set(err),
-                            _ => load
-                                .status
-                                .set(crate::i18n::message("Audio backend list unavailable")),
-                        }
-                    });
-                })
-            })
+            view()
+                .flex_row()
+                .gap_1()
+                .child([44100, 48000, 88200, 96000, 176400, 192000].map(|hz| {
+                    let selected = rate.get() == hz;
+                    action(
+                        format!("{}{}k", if selected { "✓ " } else { "" }, hz as f32 / 1000.),
+                        move || rate.set(hz),
+                    )
+                    .into_element()
+                }))
         }))
         .child(dynamic(move || {
-            if !expand.get() || selected.state.get().is_none_or(|state| state.running) {
-                return None;
-            }
             let backend = d.backend.get();
             let list = d.devices.get().unwrap_or(AudioDeviceList {
                 inputs: vec![],
@@ -203,32 +220,48 @@ pub(super) fn choices(s: Rc<Session>) -> impl IntoElement {
                     .child(choices)
                     .child(action("Apply to show", move || {
                         let Ok(state) = apply.current() else { return };
-                        let Some(available) = d.devices.get_untracked() else {
-                            return;
-                        };
+                        let mut config = state.rig.config;
+                        config.name = name.get_untracked().trim().into();
+                        config.sample_rate = rate.get_untracked();
+                        if let Some(c) = config.audio.as_mut() {
+                            c.session_sample_rate = Some(config.sample_rate);
+                        }
                         let input = d.input.get_untracked();
                         let output = d.output.get_untracked();
-                        if !available.inputs.iter().any(|a| a.id == input)
-                            || !available.outputs.iter().any(|a| a.id == output)
-                        {
-                            apply
-                                .status
-                                .set(crate::i18n::message("Select an available input and output"));
-                            return;
+                        if !input.is_empty() || !output.is_empty() {
+                            let Some(available) = d.devices.get_untracked() else {
+                                return;
+                            };
+                            if !available.inputs.iter().any(|a| a.id == input)
+                                || !available.outputs.iter().any(|a| a.id == output)
+                            {
+                                apply
+                                    .status
+                                    .set(message("Select an available input and output"));
+                                return;
+                            }
+                            config.audio = Some(AudioEngineConfig {
+                                backend: d.backend.get_untracked(),
+                                input_device_id: input,
+                                output_device_id: output,
+                                buffer_size: d.buffer.get_untracked(),
+                                session_sample_rate: Some(config.sample_rate),
+                            });
                         }
-                        let mut config = state.rig.config;
-                        config.audio = Some(AudioEngineConfig {
-                            backend: d.backend.get_untracked(),
-                            input_device_id: input,
-                            output_device_id: output,
-                            buffer_size: d.buffer.get_untracked(),
-                            session_sample_rate: Some(config.sample_rate),
+                        apply.run(move |s| async move {
+                            let rev = s.current()?.rig.revision;
+                            let op = s.operation();
+                            s.worker()?
+                                .with(move |d| {
+                                    d.edit(rev, &op, &[LiveEdit::Rig(RigEdit::Configure(config))])
+                                })
+                                .await?;
+                            w.sheet.set(None);
+                            Ok(())
                         });
-                        apply.edit(vec![LiveEdit::Rig(RigEdit::Configure(config))]);
-                        expand.set(false);
                     }))
                     .into_element(),
             );
-            Some(view().gap_2().child(rows))
+            view().gap_2().child(rows)
         }))
 }

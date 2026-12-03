@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 pub(super) use crate::plugin_instance::controllable_parameters as list;
 
-async fn inspect(s: &Session, id: String) -> Result<(), String> {
+pub(super) async fn inspect(s: &Session, id: String) -> Result<(), String> {
     let active = s.active_ids.borrow().get(&id).cloned();
     let parameters = if let Some(instance) = active {
         list(&s.audio, &instance).await?
@@ -20,14 +20,7 @@ async fn inspect(s: &Session, id: String) -> Result<(), String> {
             .find(|p| p.id == id)
             .ok_or("Missing plug-in slot")?;
         let instance = s.operation();
-        runtime::load_slot(
-            &s.audio,
-            &rig,
-            plugin,
-            &instance,
-            crate::arrangement::PROJECT_SAMPLE_RATE,
-        )
-        .await?;
+        runtime::load_slot(&s.audio, &rig, plugin, &instance, rig.config.sample_rate).await?;
         let params = list(&s.audio, &instance).await;
         if let Err(err) = plugin_instance::unload(&s.audio, &instance).await {
             s.retired.borrow_mut().insert(instance.clone(), instance);
@@ -139,9 +132,20 @@ pub(super) fn panel(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
                         })
                     }));
                 }
-                if state.layer != "project" && resolved.is_some_and(|r| r.owner == state.layer) {
-                    let s = s.clone();
-                    row = row.child(action("Inherit", move || s.set(field.clone(), None)));
+                if state.layer != "project" {
+                    let session = s.clone();
+                    let local = resolved.is_some_and(|r| r.owner == state.layer);
+                    let layer = state.layer.clone();
+                    row = row.child(action(
+                        if local { "Revert" } else { "Override here" },
+                        move || {
+                            session.edit(vec![heron_project_document::live::LiveEdit::SetField {
+                                layer: layer.clone(),
+                                field: field.clone(),
+                                value: (!local).then(|| FieldValue::Scalar(val.get_untracked())),
+                            }])
+                        },
+                    ));
                 }
             }
             panel = panel.child(row);

@@ -23,14 +23,24 @@ pub(super) struct OpenDocument {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub(super) struct CaptureRow {
+    pub field: Field,
+    pub stored: Option<FieldValue>,
+    pub observed: FieldValue,
+    pub owner: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct State {
     pub layer: String,
     pub layers: Vec<LiveLayer>,
+    pub overrides: BTreeMap<String, u64>,
     pub rig: LiveActivation,
     pub dirty: bool,
+    pub history: (bool, bool),
     pub running: bool,
-    pub pending: bool,
-    pub preview: Vec<(Field, FieldValue, String)>,
+    pub pending: usize,
+    pub preview: Vec<CaptureRow>,
 }
 
 impl Worker {
@@ -104,6 +114,20 @@ impl OpenDocument {
     pub fn state(&self) -> DocResult<State> {
         let doc = self.doc()?;
         let mut rig = doc.activation(&self.layer)?;
+        let preview = self
+            .preview
+            .as_ref()
+            .map(|p| {
+                p.fields()
+                    .map(|(f, v, owner)| CaptureRow {
+                        field: f.clone(),
+                        stored: rig.fields.get(f).map(|r| r.value.clone()),
+                        observed: v.clone(),
+                        owner: owner.into(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         for (f, value) in &self.overlay {
             rig.fields
                 .entry(f.clone())
@@ -116,22 +140,16 @@ impl OpenDocument {
         Ok(State {
             layer: self.layer.clone(),
             layers: doc.layers()?,
+            overrides: doc.override_counts()?,
             rig,
             dirty: doc.has_edits(),
+            history: doc.available_history()?,
             running: self.performance.is_some(),
             pending: self
                 .performance
                 .as_ref()
-                .is_some_and(|(_, p)| p.has_changes()),
-            preview: self
-                .preview
-                .as_ref()
-                .map(|p| {
-                    p.fields()
-                        .map(|(f, v, o)| (f.clone(), v.clone(), o.into()))
-                        .collect()
-                })
-                .unwrap_or_default(),
+                .map_or(0, |(_, p)| p.change_count()),
+            preview,
         })
     }
     pub fn edit(&mut self, expected: i64, op: &str, edits: &[LiveEdit]) -> DocResult<()> {

@@ -5,7 +5,7 @@ use heron_project_document::takes::take_id;
 use nsh_core::prelude::*;
 use std::{path::PathBuf, rc::Rc};
 
-mod application;
+pub(super) mod application;
 #[cfg(test)]
 mod tests;
 
@@ -95,6 +95,9 @@ impl Session {
                     tracks: tracks.clone(),
                     start,
                     rate: frame.sample_rate,
+                    precision: crate::preferences::options::Options::read()
+                        .map_err(|e| e.to_string())?
+                        .recording_precision(),
                 },
                 state,
                 operation.clone(),
@@ -150,7 +153,14 @@ impl Session {
             if !midi.is_empty() {
                 self.start_midi_group(&midi).await?;
             }
-            self.audio.transport("record").await.map(|_| ())
+            self.audio
+                .transport(if self.count_in.get_untracked() {
+                    "record-count-in"
+                } else {
+                    "record"
+                })
+                .await
+                .map(|_| ())
         }
         .await;
         if let Err(error) = activation {
@@ -310,6 +320,7 @@ pub fn panel(session: Rc<Session>, state: &Snapshot) -> impl IntoElement + use<>
                 let recorder = route.clone();
                 let mut row = view()
                     .flex_row()
+                    .flex_wrap()
                     .gap_2()
                     .child(action(label, move || recorder.start_armed()));
                 for (label, change) in [
@@ -404,6 +415,7 @@ pub fn panel(session: Rc<Session>, state: &Snapshot) -> impl IntoElement + use<>
                 capture.get().is_none().then(|| {
                     view()
                         .flex_row()
+                        .flex_wrap()
                         .gap_2()
                         .child(text(
                             crate::i18n::message("Pending take {id}").replace("{id}", &key[..8]),

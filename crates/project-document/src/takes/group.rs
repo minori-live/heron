@@ -51,9 +51,25 @@ impl StudioDocument {
         rate: u32,
         operation: &str,
     ) -> Result<Vec<PendingTake>> {
+        self.reserve_audio_group_with_precision(
+            tracks,
+            start,
+            rate,
+            super::RecordingPrecision::Float32,
+            operation,
+        )
+    }
+    pub fn reserve_audio_group_with_precision(
+        &self,
+        tracks: &[(String, u16)],
+        start: i64,
+        rate: u32,
+        precision: super::RecordingPrecision,
+        operation: &str,
+    ) -> Result<Vec<PendingTake>> {
         if let [(channel, width)] = tracks {
             return self
-                .reserve_take(channel, start, rate, *width, operation)
+                .reserve_take_precision(channel, start, rate, *width, precision, operation)
                 .map(|take| vec![take]);
         }
         let channels = self.channels()?;
@@ -101,6 +117,7 @@ impl StudioDocument {
                 start_frame: start,
                 sample_rate: rate,
                 channels: *width,
+                precision,
                 capture: Some(CaptureSlice {
                     group: group.clone(),
                     first,

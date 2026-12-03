@@ -193,6 +193,9 @@ impl LivePerformance {
         Ok(revision)
     }
 
+    pub fn change_count(&self) -> usize {
+        self.changes.values().filter(|(_, _, dirty)| *dirty).count()
+    }
     pub fn has_changes(&self) -> bool {
         self.changes.values().any(|(_, _, dirty)| *dirty)
     }

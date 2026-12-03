@@ -412,7 +412,6 @@ fn plugins(c: Rc<Controller>, choices: Choices, state: &Snapshot) -> impl IntoEl
     layout
 }
 pub(super) fn panel(c: Rc<Controller>) -> impl IntoElement {
-    let show = signal(false);
     let choices = Choices {
         port: signal(None),
         mode: signal(Input::Absolute),
@@ -423,130 +422,116 @@ pub(super) fn panel(c: Rc<Controller>) -> impl IntoElement {
     // The open draft must outlive that rebuild until the save handler closes it.
     let profile_draft = signal(None);
     effect(move || {
-        let _ = (show.get(), choices.mode.get(), choices.profile.get());
+        let _ = (choices.mode.get(), choices.profile.get());
         profile_draft.set(None);
     });
     let open = c.clone();
     let save = c.clone();
     let controls = c.clone();
-    let learn = c.learn;
-    effect(move || {
-        if !show.get() {
-            learn.set(None);
+    view().gap_1().child(dynamic(move || {
+        let c = controls.clone();
+        let open = open.clone();
+        let save = save.clone();
+        let mut layout = view().gap_2().child(
+            view()
+                .flex_row()
+                .gap_1()
+                .child(action("Import MIDI mappings", move || open.file(false)))
+                .child(action("Export MIDI mappings", move || save.file(true))),
+        );
+        layout = layout
+            .child(sources(c.clone(), choices))
+            .child(modes(c.clone(), choices))
+            .child(super::profile_editor::panel(
+                c.clone(),
+                choices.profile,
+                choices.mode,
+                profile_draft,
+            ));
+        for b in c.prefs.get().bindings.iter().cloned() {
+            let again = c.clone();
+            let remove = c.clone();
+            let id = b.id.clone();
+            let label = format!(
+                "{} · Ch {} · {} {} → {}",
+                b.address.port_name,
+                b.address.channel + 1,
+                message(if b.address.kind == Kind::Note {
+                    "Note"
+                } else {
+                    "CC"
+                }),
+                b.address.number,
+                description(&b.target)
+            );
+            layout = layout.child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .child(text(label))
+                    .child(action("Learn again", move || {
+                        again.arm(Learn {
+                            port: choices.port.get_untracked(),
+                            input: b.input,
+                            target: b.target.clone(),
+                            profile: b.transform_profile_id.clone(),
+                            replace: Some(b.id.clone()),
+                        })
+                    }))
+                    .child(action("Remove binding", move || {
+                        remove.change(|prefs| prefs.bindings.retain(|b| b.id != id))
+                    })),
+            );
         }
-    });
-    view()
-        .gap_1()
-        .child(action("MIDI control mappings", move || {
-            show.update(|v| *v = !*v)
-        }))
-        .child(dynamic(move || {
-            if !show.get() {
-                return None;
-            }
-            let c = controls.clone();
-            let open = open.clone();
-            let save = save.clone();
-            let mut layout = view().gap_2().child(
+        if let Some(learn) = c.learn.get() {
+            let cancel = c.clone();
+            layout = layout.child(
                 view()
                     .flex_row()
                     .gap_1()
-                    .child(action("Import MIDI mappings", move || open.file(false)))
-                    .child(action("Export MIDI mappings", move || save.file(true))),
+                    .items_center()
+                    .child(text(formatted(
+                        "Move a MIDI control for {target}",
+                        &[("target", description(&learn.target))],
+                    )))
+                    .child(action("Cancel Learn", move || cancel.learn.set(None))),
             );
-            layout = layout
-                .child(sources(c.clone(), choices))
-                .child(modes(c.clone(), choices))
-                .child(super::profile_editor::panel(
-                    c.clone(),
-                    choices.profile,
-                    choices.mode,
-                    profile_draft,
-                ));
-            for b in c.prefs.get().bindings.iter().cloned() {
-                let again = c.clone();
-                let remove = c.clone();
-                let id = b.id.clone();
-                let label = format!(
-                    "{} · Ch {} · {} {} → {}",
-                    b.address.port_name,
-                    b.address.channel + 1,
-                    message(if b.address.kind == Kind::Note {
-                        "Note"
-                    } else {
-                        "CC"
-                    }),
-                    b.address.number,
-                    description(&b.target)
-                );
-                layout = layout.child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
-                        .child(text(label))
-                        .child(action("Learn again", move || {
-                            again.arm(Learn {
-                                port: choices.port.get_untracked(),
-                                input: b.input,
-                                target: b.target.clone(),
-                                profile: b.transform_profile_id.clone(),
-                                replace: Some(b.id.clone()),
-                            })
-                        }))
-                        .child(action("Remove binding", move || {
-                            remove.change(|prefs| prefs.bindings.retain(|b| b.id != id))
-                        })),
-                );
-            }
-            if let Some(learn) = c.learn.get() {
-                let cancel = c.clone();
-                layout = layout.child(
-                    view()
-                        .flex_row()
-                        .gap_1()
-                        .items_center()
-                        .child(text(formatted(
-                            "Move a MIDI control for {target}",
-                            &[("target", description(&learn.target))],
-                        )))
-                        .child(action("Cancel Learn", move || cancel.learn.set(None))),
-                );
-            }
-            let mut tabs = view().flex_row().gap_1();
-            for (i, title) in [
-                (0, "Mixer targets"),
-                (1, "Plug-in targets"),
-                (2, "Application commands"),
-            ] {
-                tabs = tabs.child(action(
-                    if section.get() == i {
-                        format!("✓ {}", message(title))
-                    } else {
-                        message(title)
-                    },
-                    move || section.set(i),
-                ));
-            }
-            layout = layout.child(tabs);
-            if section.get() == 2 {
-                for &(id, label, _) in crate::app::COMMANDS {
-                    layout = layout.child(choose(
-                        c.clone(),
-                        choices,
-                        message(label),
-                        Target::ApplicationCommand { command: id.into() },
-                    ));
-                }
-            } else if let Some(state) = c.studio.state.get() {
-                if section.get() == 0 {
-                    layout = layout.child(mixer(c, choices, &state));
+        }
+        let mut tabs = view().flex_row().gap_1();
+        for (i, title) in [
+            (0, "Mixer targets"),
+            (1, "Plug-in targets"),
+            (2, "Application commands"),
+        ] {
+            tabs = tabs.child(action(
+                if section.get() == i {
+                    format!("✓ {}", message(title))
                 } else {
-                    layout = layout.child(plugins(c, choices, &state));
-                }
-            } else {
-                layout = layout.child(caption("Open a Studio document"));
+                    message(title)
+                },
+                move || section.set(i),
+            ));
+        }
+        layout = layout.child(tabs);
+        if section.get() == 2 {
+            for &(id, label, _) in crate::app::COMMANDS {
+                layout = layout.child(choose(
+                    c.clone(),
+                    choices,
+                    message(label),
+                    Target::ApplicationCommand { command: id.into() },
+                ));
             }
-            Some(layout)
-        }))
+        } else if let Some(state) = c.studio.state.get() {
+            if section.get() == 0 {
+                layout = layout.child(mixer(c, choices, &state));
+            } else {
+                layout = layout.child(plugins(c, choices, &state));
+            }
+        } else {
+            layout = layout.child(caption("Open a Studio document"));
+        }
+        layout
+    }))
 }

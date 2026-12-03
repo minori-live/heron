@@ -1,5 +1,5 @@
 use super::Session;
-use crate::i18n::{formatted, message};
+use crate::i18n::formatted;
 use heron_dsp_runtime::protocol::{ControlCommand, ControlResult};
 use nsh_core::prelude::*;
 use std::{rc::Rc, time::Duration};
@@ -14,26 +14,6 @@ pub(super) fn panel(session: Rc<Session>) -> impl IntoElement {
             spawn(async move {
                 loop {
                     let mut details = Vec::new();
-                    if let Ok(ControlResult::AudioRuntime { runtime }) = session
-                        .audio
-                        .request(ControlCommand::AudioEngineSnapshot)
-                        .await
-                    {
-                        if runtime.state == "running" {
-                            details.push(formatted(
-                                "{rate} Hz · {xruns} XRUNs",
-                                &[
-                                    (
-                                        "rate",
-                                        runtime.output_sample_rate.unwrap_or_default().to_string(),
-                                    ),
-                                    ("xruns", runtime.xruns.to_string()),
-                                ],
-                            ));
-                        } else {
-                            details.push(message("Audio device stopped"));
-                        }
-                    }
                     let expected = state.with_untracked(|s| {
                         s.as_ref()
                             .map(|s| s.rig.config.enabled_midi_devices.clone())
@@ -63,6 +43,15 @@ pub(super) fn panel(session: Rc<Session>) -> impl IntoElement {
                 }
             });
             text(move || health.get())
+                .text_xs()
+                .text_color(|| rgb(heron_native_ui::palette().warning))
+                .style_with(move |v| {
+                    if health.get().is_empty() {
+                        v.hidden()
+                    } else {
+                        v.px(px(8.))
+                    }
+                })
         },
     )
 }

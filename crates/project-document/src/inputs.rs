@@ -85,7 +85,7 @@ impl StudioDocument {
         let tx = self.working.db().read_transaction()?;
         query(
             tx.connection(),
-            "SELECT i.channel_id,i.settings FROM track_input i JOIN mixer_channel c ON i.channel_id=c.id WHERE c.kind=?1",
+            "SELECT i.channel_id,i.settings FROM track_input i JOIN mixer_channel c ON i.channel_id=c.id WHERE c.kind=?1 AND c.visible=1",
             [text(kind)],
         )?
         .into_iter()

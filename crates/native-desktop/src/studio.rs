@@ -9,6 +9,7 @@ mod plugins;
 mod record;
 mod sends;
 mod timeline;
+mod transport_loop;
 mod workspace;
 use std::{
     cell::{Cell, RefCell},
@@ -16,7 +17,7 @@ use std::{
     rc::Rc,
     sync::Arc,
 };
-pub(crate) use workspace::{Tab, navigation, panel};
+pub(crate) use workspace::{Dock, RightPanel, Tab, WorkspacePanels, panel};
 
 use heron_dsp_runtime::protocol::{ControlCommand, ControlResult};
 use heron_project_document::OpenMode;
@@ -34,6 +35,24 @@ use crate::{
 
 type AssetWaveform = (String, Vec<(f32, f32)>);
 pub struct Session {
+    pub(crate) panels: WorkspacePanels,
+    freeze_job: freeze::Job,
+    pub(crate) playhead: Signal<i64>,
+    pub(crate) count_in: Signal<bool>,
+    pub(crate) cycle: Signal<bool>,
+    loop_range: Signal<(u64, u64)>,
+    cycle_defined: Cell<bool>,
+    pending_cycle: Cell<Option<(u64, u64, bool)>>,
+    pub(crate) low_latency: Signal<bool>,
+    selected_midi: Signal<String>,
+    roll: piano_roll::Roll,
+    piano_focus: Signal<bool>,
+    media_focus: Signal<bool>,
+    selected_asset: Signal<String>,
+    audition_end: Cell<Option<std::time::Instant>>,
+    pending_midi: musical::Pending,
+    midi_queue: RefCell<std::collections::VecDeque<(musical::Source, Option<String>, u64)>>,
+    viewport: timeline::Viewport,
     pub(super) tasks: crate::tasks::WindowTasks,
     pub(super) meters: Signal<Vec<heron_audio_host::runtime::embedded::EmbeddedMeter>>,
     pub(crate) recovered_device: Signal<Option<heron_dsp_runtime::protocol::AudioEngineConfig>>,
@@ -43,7 +62,7 @@ pub struct Session {
     editor: Rc<crate::editor::Editor>,
     deployed: Cell<bool>,
     pending_seek: Cell<Option<i64>>,
-    selected: Signal<String>,
+    pub(crate) selected: Signal<String>,
     selected_region: Signal<String>,
     waveform: Signal<Option<AssetWaveform>>,
     bouncing: Signal<bool>,
@@ -57,13 +76,40 @@ pub struct Session {
     document: RefCell<Option<Document>>,
     operation: Cell<u64>,
     epoch: u64,
-    state: Signal<Option<Snapshot>>,
-    busy: Signal<bool>,
+    pub(crate) state: Signal<Option<Snapshot>>,
+    pub(crate) busy: Signal<bool>,
     status: Signal<String>,
     recover: Signal<Option<PathBuf>>,
 }
 
 impl Session {
+    pub(crate) fn recovery_prompt(self: &Rc<Self>) -> impl IntoElement + use<> {
+        let s = self.clone();
+        dynamic(move || {
+            s.recover.get()?;
+            let recover = s.clone();
+            let saved = s.clone();
+            let cancel = s.clone();
+            Some(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(crate::i18n::caption("Unsaved edits were found"))
+                    .child(action("Recover edits", move || {
+                        recover.choose_recovery(OpenMode::Recover)
+                    }))
+                    .child(action("Discard edits and open saved", move || {
+                        saved.choose_recovery(OpenMode::Saved)
+                    }))
+                    .child(action("Cancel", move || {
+                        if !cancel.busy.get_untracked() {
+                            cancel.recover.set(None);
+                        }
+                    })),
+            )
+        })
+    }
     pub fn update_idle(&self) -> bool {
         !self.busy.get_untracked()
             && self.capture.get_untracked().is_none()
@@ -86,6 +132,20 @@ impl Session {
             self.deploy(&doc, &snapshot).await?;
         }
         Ok(())
+    }
+    pub(crate) async fn refresh_active_graph(&self) -> Result<(), String> {
+        if self.busy.get_untracked() {
+            return Err(crate::i18n::message(
+                "Wait for the current document operation",
+            ));
+        }
+        if !self.deployed.get() {
+            return Ok(());
+        }
+        self.busy.set(true);
+        let result = self.restore_device_graph().await;
+        self.busy.set(false);
+        result
     }
     async fn capture_plugins(
         &self,
@@ -142,6 +202,7 @@ impl Session {
         });
         self.unavailable_plugins.set(unavailable);
         self.deployed.set(true);
+        self.apply_pending_cycle().await?;
         Ok(())
     }
 
@@ -204,6 +265,24 @@ impl Session {
         status: Signal<String>,
     ) -> Rc<Self> {
         Rc::new(Self {
+            panels: WorkspacePanels::new(),
+            freeze_job: freeze::Job::new(),
+            playhead: signal(0),
+            count_in: signal(false),
+            cycle: signal(false),
+            loop_range: signal((0, 3840)),
+            cycle_defined: Cell::new(false),
+            pending_cycle: Cell::new(None),
+            low_latency: signal(false),
+            selected_midi: signal(String::new()),
+            roll: piano_roll::Roll::new(),
+            piano_focus: signal(false),
+            media_focus: signal(false),
+            selected_asset: signal(String::new()),
+            audition_end: Cell::new(None),
+            pending_midi: signal(None),
+            midi_queue: RefCell::default(),
+            viewport: timeline::Viewport::new(),
             tasks: crate::tasks::WindowTasks::here(),
             meters: signal(Vec::new()),
             recovered_device: signal(None),
@@ -241,17 +320,46 @@ impl Session {
     }
     pub(crate) fn perform_command(self: &Rc<Self>, id: &str) {
         match id {
-            "edit.split-at-playhead" => {
-                let id = self.selected_region.get_untracked();
-                if let Some(frame) = timeline::playhead(self)
-                    && !id.is_empty()
-                {
-                    self.edit(Edit::SplitRegion(id, frame));
-                } else {
-                    self.status.set(crate::i18n::message(
-                        "Select an audio region and place the playhead inside it",
-                    ));
-                }
+            "transport.low-latency" if !self.busy.get_untracked() => {
+                let Some(doc) = self.document.borrow().clone() else {
+                    return;
+                };
+                let Some(state) = self.state.get_untracked() else {
+                    return;
+                };
+                let s = self.clone();
+                let previous = self.rack.low_latency.get();
+                self.rack.low_latency.set(!previous);
+                self.busy.set(true);
+                self.tasks.spawn(async move {
+                    if s.audio.host.telemetry().sample_rate > 0
+                        && let Err(e) = s.deploy(&doc, &state).await
+                    {
+                        s.rack.low_latency.set(previous);
+                        s.status.set(e);
+                    }
+                    s.low_latency.set(s.rack.low_latency.get());
+                    s.busy.set(false);
+                });
+            }
+            "edit.copy" | "edit.cut" | "edit.paste" | "edit.select-all" | "edit.duplicate"
+            | "edit.delete"
+                if self.piano_focus.get_untracked()
+                    && self.panels.dock.get_untracked() == Some(Dock::PianoRoll) =>
+            {
+                piano_roll::command(self, &id[5..])
+            }
+            "edit.copy"
+            | "edit.cut"
+            | "edit.paste"
+            | "edit.duplicate"
+            | "edit.delete"
+            | "edit.split-at-playhead" => timeline::commands::run(self, id),
+            "transport.toggle-playback"
+                if self.media_focus.get_untracked()
+                    && self.panels.right.get_untracked() == Some(RightPanel::Media) =>
+            {
+                self.toggle_audition();
             }
             "transport.toggle-playback" if self.audio.host.telemetry().transport_state == 0 => {
                 self.play()
@@ -259,42 +367,11 @@ impl Session {
             "transport.toggle-playback" => self.stop_transport(),
             "recording.toggle" if self.capture.get_untracked().is_some() => self.stop_armed(),
             "recording.toggle" => self.start_armed(),
-            "transport.toggle-loop" | "transport.go-to-start" => {
-                if self.busy.get_untracked() {
-                    return;
-                }
+            "transport.toggle-loop" if !self.busy.get_untracked() => self.toggle_cycle(),
+            "transport.go-to-start" if !self.busy.get_untracked() => {
                 let s = self.clone();
-                let cycle = id == "transport.toggle-loop";
                 self.tasks.spawn(async move {
-                    use heron_dsp_runtime::protocol::{ControlResult, TransportControl};
-                    let result = async {
-                        if cycle {
-                            let ControlResult::TransportSnapshot { transport } =
-                                s.audio.request(ControlCommand::TransportSnapshot).await?
-                            else {
-                                return Err("Missing transport state".to_owned());
-                            };
-                            let cmd = TransportControl {
-                                kind: "set-loop".into(),
-                                position_frames: None,
-                                loop_enabled: Some(!transport.loop_enabled),
-                                loop_start_tick: Some(
-                                    transport.loop_start_tick.unwrap_or_default(),
-                                ),
-                                loop_end_tick: Some(
-                                    transport.loop_end_tick.filter(|n| *n > 0).unwrap_or(3840),
-                                ),
-                            };
-                            s.audio
-                                .request(ControlCommand::Transport { command: cmd })
-                                .await?;
-                        } else {
-                            s.seek_to(0).await?;
-                        }
-                        Ok(())
-                    }
-                    .await;
-                    if let Err(e) = result {
+                    if let Err(e) = s.seek_to(0).await {
                         s.status.set(e);
                     }
                 });
@@ -305,7 +382,12 @@ impl Session {
 
     async fn seek_to(&self, project_frame: i64) -> Result<(), String> {
         self.pending_seek.set(Some(project_frame));
+        self.playhead.set(project_frame);
         self.apply_pending_seek().await
+    }
+
+    pub(crate) fn displayed_frame(&self) -> i64 {
+        timeline::playhead(self).unwrap_or_default()
     }
 
     async fn apply_pending_seek(&self) -> Result<(), String> {
@@ -385,7 +467,7 @@ impl Session {
         });
     }
 
-    fn file_edit(self: &Rc<Self>, copy: bool) {
+    pub(crate) fn file_edit(self: &Rc<Self>, copy: bool) {
         if self.busy.get_untracked() {
             return;
         }
@@ -494,9 +576,7 @@ impl Session {
                 Ok(_) => {}
             }
         }
-        let root = crate::preferences::get()
-            .recovery_root(dir)
-            .join("studio-recovery");
+        let root = crate::preferences::options::recovery_root(dir).join("studio-recovery");
         match Document::open(path.clone(), root, mode).await {
             Ok((document, state)) => {
                 let switch = async {
@@ -521,6 +601,17 @@ impl Session {
                 self.pending_seek.set(None);
                 self.selected.set("audio-1".into());
                 self.selected_region.set(String::new());
+                self.selected_midi.set(String::new());
+                self.pending_midi.set(None);
+                self.viewport.clipboard.set(None);
+                self.viewport.reset_tracks();
+                self.roll.open.set(Default::default());
+                self.roll.select_notes(Default::default());
+                self.midi_queue.borrow_mut().clear();
+                self.playhead.set(0);
+                self.cycle.set(false);
+                self.cycle_defined.set(false);
+                self.pending_cycle.set(None);
                 self.clear_waveform();
                 self.document.replace(Some(document));
                 let slots = state.plugins.clone();
@@ -571,21 +662,40 @@ impl Session {
         };
         self.busy.set(true);
         let id = self.next_operation();
+        let new_midi =
+            matches!(&command, Edit::NewMidiClip { .. } | Edit::CopyMidi(..)).then(|| id.clone());
+        let new_audio = matches!(&command, Edit::PasteAudio(..)).then(|| id.clone());
+        let selected_notes = piano_roll::inserted_keys(&command, &id);
         let importing = matches!(&command, Edit::Import(..));
+        let has_preview = matches!(
+            &command,
+            Edit::Gain { .. } | Edit::Pan { .. } | Edit::SetSend(_, Some(_))
+        );
         let monitor =
             matches!(&command, Edit::Input(_, _)) && self.audio.host.telemetry().sample_rate != 0;
-        let graph_changed = !matches!(&command, Edit::Save | Edit::SaveCopy(_) | Edit::Import(..));
+        let graph_changed = !matches!(
+            &command,
+            Edit::Save
+                | Edit::SaveCopy(_)
+                | Edit::Import(..)
+                | Edit::Note(..)
+                | Edit::RenameChannel(..)
+        );
         let session = self.clone();
         self.tasks.spawn(async move {
             let edit = async {
                 let current = if matches!(
                     &command,
                     Edit::Save
+                        | Edit::RemoveChannel(_)
                         | Edit::SaveCopy(_)
                         | Edit::Undo
                         | Edit::Redo
                         | Edit::Plugin(
                             heron_project_document::studio_plugins::PluginEdit::Audio { .. }
+                        )
+                        | Edit::Plugin(
+                            heron_project_document::studio_plugins::PluginEdit::Replace { .. }
                         )
                         | Edit::Plugin(heron_project_document::studio_plugins::PluginEdit::Remove(
                             _
@@ -601,6 +711,16 @@ impl Session {
             match edit {
                 Ok(updated) => {
                     session.state.set(Some(updated.clone()));
+                    if let Some(id) = new_audio {
+                        session.selected_region.set(id);
+                        session.selected_midi.set(String::new());
+                    }
+                    if let Some(notes) = selected_notes.filter(|notes| !notes.is_empty()) {
+                        session.roll.select_notes(notes);
+                    }
+                    if let Some(id) = new_midi {
+                        session.selected_midi.set(id);
+                    }
                     let result = if graph_changed && (monitor || session.deployed.get()) {
                         session.deploy(&document, &updated).await
                     } else if graph_changed {
@@ -613,7 +733,19 @@ impl Session {
                     };
                     session.status.set(result.err().unwrap_or_default());
                 }
-                Err(error) => session.status.set(error),
+                Err(error) => {
+                    if has_preview && let Ok(state) = document.snapshot().await {
+                        if session.deployed.get()
+                            && let Err(recovery) = session.deploy(&document, &state).await
+                        {
+                            session.status.set(format!("{error} · {recovery}"));
+                            session.busy.set(false);
+                            return;
+                        }
+                        session.state.set(Some(state));
+                    }
+                    session.status.set(error)
+                }
             }
             if importing {
                 session.import_control.replace(None);
@@ -623,3 +755,4 @@ impl Session {
         });
     }
 }
+pub(crate) use musical::display::musical_display;

@@ -1,5 +1,6 @@
 //! A slot owns immutable opaque envelope versions. Undo moves a metadata
 //! reference, while the native binary envelope is materialized only on demand.
+mod positioning;
 use crate::{
     DocumentError, Result, StudioDocument,
     catalog::{self, Operation, blob, query, text},
@@ -8,6 +9,7 @@ use heron_dsp_runtime::protocol::{
     BinaryPayload, PluginFormat, PluginLocator, PluginStateChunk, PluginStateEnvelope,
 };
 use heron_project_storage::{StorageTransaction as Tx, Value};
+pub(super) use positioning::{restore_move, restore_pair};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -69,6 +71,14 @@ pub struct StudioPlugin {
 pub enum PluginEdit {
     Add(PluginSlot),
     Remove(String),
+    Replace {
+        previous: String,
+        slot: PluginSlot,
+    },
+    Swap {
+        id: String,
+        other: String,
+    },
     Audio {
         id: String,
         audio: crate::plugin_audio::PluginAudio,
@@ -89,6 +99,23 @@ pub enum PluginEdit {
         id: String,
         envelope: PluginStateEnvelope,
     },
+}
+pub const METRONOME_SLOT: &str = "heron-metronome-instrument";
+pub(crate) fn initialize_metronome(
+    c: &std::sync::Arc<heron_project_storage::Connection>,
+) -> Result<()> {
+    let builtin = "live.minori.heron.metronome";
+    let locator = StoredLocator(
+        PluginFormat::Vst3,
+        "Heron Metronome.vst3".into(),
+        "8CD16A11027ACC7FDF0C1419E86D1024".into(),
+        None,
+    );
+    let bytes = rmp_serde::to_vec(&locator).map_err(|_| DocumentError::InvalidCommand)?;
+    query(c,"INSERT OR IGNORE INTO studio_plugin(id,channel,name,slot,instrument,locator,builtin)
+      SELECT ?1,'metronome','Heron Metronome',0,1,?2,?3 WHERE EXISTS(SELECT 1 FROM mixer_channel WHERE id='metronome' AND kind='instrument')
+      AND NOT EXISTS(SELECT 1 FROM studio_plugin WHERE channel='metronome' AND instrument=1 AND visible=1)",[text(METRONOME_SLOT),blob(&bytes)?,text(builtin)])?;
+    Ok(())
 }
 fn string(v: &Value) -> Result<String> {
     v.to_text()
@@ -289,6 +316,65 @@ impl StudioDocument {
     }
 }
 
+impl PluginSlot {
+    pub(crate) fn insert(&self, tx: &Tx<'_>) -> Result<()> {
+        let c = tx.connection();
+        if self.id.trim().is_empty()
+            || self.name.trim().is_empty()
+            || self.locator.artifact_path.trim().is_empty()
+            || self.locator.native_id.trim().is_empty()
+            || self.ara_factory_class_id.as_ref().is_some_and(|id| {
+                self.locator.format != PluginFormat::Vst3
+                    || id.len() != 32
+                    || !id.bytes().all(|b| b.is_ascii_hexdigit())
+            })
+            || self.instrument && self.slot != 0
+        {
+            return Err(DocumentError::InvalidCommand);
+        }
+        let ch = query(
+            c,
+            "SELECT kind FROM mixer_channel WHERE id=?1 AND visible=1",
+            [text(&self.channel)],
+        )?;
+        let kind = ch
+            .first()
+            .and_then(|r| r[0].to_text())
+            .ok_or(DocumentError::InvalidCommand)?;
+        if self.instrument&&kind!="instrument"||!query(c,"SELECT id FROM studio_plugin WHERE channel=?1 AND slot=?2 AND instrument=?3 AND visible=1",[text(&self.channel),num(i64::from(self.slot)),num(i64::from(self.instrument))])?.is_empty(){return Err(DocumentError::InvalidCommand)}
+        let locator = &self.locator;
+        let loc = rmp_serde::to_vec(&StoredLocator(
+            locator.format,
+            locator.artifact_path.clone(),
+            locator.native_id.clone(),
+            self.ara_factory_class_id.clone(),
+        ))
+        .map_err(|_| DocumentError::InvalidCommand)?;
+        query(
+            c,
+            "INSERT INTO studio_plugin(id,channel,name,slot,instrument,locator,builtin) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            [
+                text(&self.id),
+                text(&self.channel),
+                text(&self.name),
+                num(i64::from(self.slot)),
+                num(i64::from(self.instrument)),
+                blob(&loc)?,
+                self.builtin.as_deref().map(text).unwrap_or(Value::Null),
+            ],
+        )?;
+        if !self.audio.is_default() {
+            self.audio
+                .validate(tx, false, &self.id, &self.channel, self.instrument)?;
+            query(
+                c,
+                "INSERT INTO plugin_audio(slot_id,routing) VALUES(?1,?2)",
+                [text(&self.id), blob(&self.audio.bytes()?)?],
+            )?;
+        }
+        Ok(())
+    }
+}
 impl PluginEdit {
     fn digest(&self, expected: i64) -> Result<[u8; 32]> {
         Ok(match self {
@@ -301,6 +387,19 @@ impl PluginEdit {
                 b"plugin-add",
                 expected,
                 &[&rmp_serde::to_vec(slot).map_err(|_| DocumentError::InvalidCommand)?],
+            ),
+            Self::Replace { previous, slot } => catalog::request_digest(
+                b"plugin-replace",
+                expected,
+                &[
+                    previous.as_bytes(),
+                    &rmp_serde::to_vec(slot).map_err(|_| DocumentError::InvalidCommand)?,
+                ],
+            ),
+            Self::Swap { id, other } => catalog::request_digest(
+                b"plugin-swap",
+                expected,
+                &[id.as_bytes(), other.as_bytes()],
             ),
             Self::Remove(id) => {
                 catalog::request_digest(b"plugin-remove", expected, &[id.as_bytes()])
@@ -330,59 +429,29 @@ impl PluginEdit {
     }
     fn apply(&self, tx: &Tx<'_>, rev: i64) -> Result<()> {
         let c = tx.connection();
-        if let Self::Add(slot) = self {
-            if slot.id.trim().is_empty()
-                || slot.name.trim().is_empty()
-                || slot.locator.artifact_path.trim().is_empty()
-                || slot.locator.native_id.trim().is_empty()
-                || slot.ara_factory_class_id.as_ref().is_some_and(|id| {
-                    slot.locator.format != PluginFormat::Vst3
-                        || id.len() != 32
-                        || !id.bytes().all(|b| b.is_ascii_hexdigit())
-                })
-                || slot.instrument && slot.slot != 0
-            {
-                return Err(DocumentError::InvalidCommand);
-            }
-            let ch = query(
-                c,
-                "SELECT kind FROM mixer_channel WHERE id=?1 AND visible=1",
-                [text(&slot.channel)],
-            )?;
-            let kind = ch
-                .first()
-                .and_then(|r| r[0].to_text())
-                .ok_or(DocumentError::InvalidCommand)?;
-            if slot.instrument&&kind!="instrument"||!query(c,"SELECT id FROM studio_plugin WHERE channel=?1 AND slot=?2 AND instrument=?3 AND visible=1",[text(&slot.channel),num(i64::from(slot.slot)),num(i64::from(slot.instrument))])?.is_empty(){return Err(DocumentError::InvalidCommand)}
-            let locator = &slot.locator;
-            let loc = rmp_serde::to_vec(&StoredLocator(
-                locator.format,
-                locator.artifact_path.clone(),
-                locator.native_id.clone(),
-                slot.ara_factory_class_id.clone(),
-            ))
-            .map_err(|_| DocumentError::InvalidCommand)?;
-            query(
-                c,
-                "INSERT INTO studio_plugin(id,channel,name,slot,instrument,locator,builtin) VALUES(?1,?2,?3,?4,?5,?6,?7)",
-                [
-                    text(&slot.id),
-                    text(&slot.channel),
-                    text(&slot.name),
-                    num(i64::from(slot.slot)),
-                    num(i64::from(slot.instrument)),
-                    blob(&loc)?,
-                    slot.builtin.as_deref().map(text).unwrap_or(Value::Null),
-                ],
-            )?;
-            if !slot.audio.is_default() {
-                slot.audio
-                    .validate(tx, false, &slot.id, &slot.channel, slot.instrument)?;
-                query(
+        if matches!(self,Self::Remove(id) | Self::Replace{previous:id,..} if id==METRONOME_SLOT) {
+            return Err(DocumentError::InvalidCommand);
+        }
+        if let Self::Swap { id, other } = self {
+            return positioning::swap(c, rev, id, other);
+        }
+        if let Self::Add(slot) | Self::Replace { slot, .. } = self {
+            let previous = if let Self::Replace { previous, .. } = self {
+                positioning::hide_replaced(c, previous, slot)?;
+                Some(previous)
+            } else {
+                None
+            };
+            slot.insert(tx)?;
+            if let Some(old) = previous {
+                return catalog::record_values(
                     c,
-                    "INSERT INTO plugin_audio(slot_id,routing) VALUES(?1,?2)",
-                    [text(&slot.id), blob(&slot.audio.bytes()?)?],
-                )?;
+                    rev,
+                    "plugin-replace",
+                    &slot.id,
+                    text(old),
+                    text(old),
+                );
             }
             return catalog::record_values(c, rev, "plugin-slot", &slot.id, num(0), num(1));
         }
@@ -393,7 +462,7 @@ impl PluginEdit {
             | Self::Enable { id, .. }
             | Self::State { id, .. }
             | Self::ControllerState { id, .. } => id,
-            Self::Add(_) => unreachable!(),
+            Self::Add(_) | Self::Replace { .. } | Self::Swap { .. } => unreachable!(),
         };
         let rows = query(
             c,
@@ -477,7 +546,7 @@ impl PluginEdit {
                     rev,
                 )
             }
-            Self::Add(_) => unreachable!(),
+            Self::Add(_) | Self::Replace { .. } | Self::Swap { .. } => unreachable!(),
         };
         let hardware = matches!(self, Self::ControllerState { .. });
         if !hardware {

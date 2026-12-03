@@ -9,8 +9,8 @@ mod transforms;
 use super::{Document, Edit, Session, Snapshot};
 use crate::{audio::AudioSession, i18n::message};
 use heron_dsp_runtime::protocol::{
-    ControlCommand, ControlResult, MidiControlEvent, MidiInputPort, MidiSyncPreferences,
-    MixerParameterPreview, ParameterGesture, PluginParameter,
+    ControlCommand, ControlResult, MidiControlEvent, MidiInputPort, MixerParameterPreview,
+    ParameterGesture, PluginParameter,
 };
 use model::Input;
 use model::*;
@@ -110,26 +110,10 @@ impl Controller {
         Ok(())
     }
     async fn configure(&self, ports: &BTreeSet<String>, all: bool) -> Result<(), String> {
-        let preferences = MidiSyncPreferences {
-            enabled: false,
-            source_port_id: None,
-            source_port_name: None,
-            input_offsets_ms: Default::default(),
-            control_port_ids: ports.clone(),
-            capture_all_controls: all,
-        };
-        match self
-            .studio
-            .audio
-            .request(ControlCommand::ConfigureMidiInput { preferences })
-            .await?
-        {
-            ControlResult::MidiInputSnapshot { midi_input } => {
-                self.ports.set(midi_input.ports);
-                Ok(())
-            }
-            _ => Err(message("Could not configure MIDI input")),
-        }
+        let snapshot =
+            crate::midi_preferences::subscribe(&self.studio.audio, ports.clone(), all).await?;
+        self.ports.set(snapshot.ports);
+        Ok(())
     }
     async fn poll(self: Rc<Self>, live: Signal<bool>) {
         let mut configured: Option<(Rc<Preferences>, Option<Learn>)> = None;
@@ -417,18 +401,7 @@ impl Controller {
         Ok(())
     }
 }
-fn ordered(state: &Snapshot) -> Vec<&heron_project_document::Channel> {
-    // The document already orders channel rows by their unique sort_order.
-    let mut channels: Vec<_> = state.channels.iter().collect();
-    channels.sort_by_key(|c| match c.kind.as_str() {
-        "audio" => 0,
-        "instrument" => 1,
-        "aux" => 2,
-        "master" => 3,
-        _ => 4,
-    });
-    channels
-}
+use super::mixer::ordered;
 async fn write_parameter(
     audio: &AudioSession,
     id: &str,
@@ -451,7 +424,7 @@ async fn write_parameter(
 pub(crate) fn panel(
     studio: Rc<Session>,
     live: Signal<bool>,
-    tab: Signal<super::Tab>,
+    visible: impl Fn() -> bool + 'static,
     command: Rc<dyn Fn(&str)>,
 ) -> impl IntoElement {
     let load = Storage::get_item(STORAGE_KEY)
@@ -486,7 +459,7 @@ pub(crate) fn panel(
     spawn(controls.clone().poll(live));
     let learn = controls.learn;
     effect(move || {
-        if live.get() || tab.get() != super::Tab::Settings {
+        if live.get() || !visible() {
             learn.set(None);
         }
     });

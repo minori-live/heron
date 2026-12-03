@@ -6,7 +6,16 @@ use std::io::{Seek, Write};
 
 #[test]
 fn version_one_live_adds_sidechain_storage_in_the_private_copy() {
-    use heron_project_document::live::LiveDocument;
+    check_live_upgrade(1);
+}
+
+#[test]
+fn version_three_live_adds_channel_colors_in_the_private_copy() {
+    check_live_upgrade(3);
+}
+
+fn check_live_upgrade(version: u8) {
+    use heron_project_document::live::{LiveDocument, LiveEdit, RigEdit};
     let dir = tempfile::tempdir().unwrap();
     let saved = dir.path().join("show.hrl");
     let work = dir.path().join("working");
@@ -18,23 +27,55 @@ fn version_one_live_adds_sidechain_storage_in_the_private_copy() {
     fs::copy(&saved, &legacy).unwrap();
     let mut db = ProjectStorage::open_working(&legacy).unwrap();
     let schema = db.schema_transaction().unwrap();
-    schema
-        .connection()
-        .execute("DROP TABLE plugin_audio; UPDATE live_document SET format_version=1")
-        .unwrap();
+    let c = schema.connection();
+    if version == 1 {
+        c.execute("DROP TABLE plugin_audio; DROP TABLE live_output; DROP TABLE live_monitor")
+            .unwrap();
+    }
+    c.execute(format!(
+        "DROP TABLE live_channel_color; UPDATE live_document SET format_version={version}"
+    ))
+    .unwrap();
     schema.commit().unwrap();
     db.snapshot_to(File::create(&saved).unwrap()).unwrap();
     let before = fs::read(&saved).unwrap();
     let doc = LiveDocument::open(&saved, &work, OpenMode::Saved).unwrap();
-    assert!(doc.activation("project").unwrap().plugins.is_empty());
+    let rig = doc.activation("project").unwrap();
+    assert!(rig.plugins.is_empty());
+    assert!(rig.colors.is_empty());
+    assert_eq!(rig.outputs["output-1-2"], [1, 2]);
     doc.discard().unwrap();
-    assert_eq!(fs::read(saved).unwrap(), before);
+    assert_eq!(fs::read(&saved).unwrap(), before);
+    let mut doc = LiveDocument::open(&saved, &work, OpenMode::Saved).unwrap();
+    doc.edit(
+        0,
+        "color",
+        &[LiveEdit::Rig(RigEdit::SetChannelColor {
+            channel: "audio-1".into(),
+            rgb: Some(0x123456),
+        })],
+    )
+    .unwrap();
+    doc.save().unwrap();
+    drop(doc);
+    let reopened = LiveDocument::open(&saved, &work, OpenMode::Saved).unwrap();
+    assert_eq!(
+        reopened.activation("project").unwrap().colors["audio-1"],
+        0x123456
+    );
 }
 
 #[test]
 fn version_one_studio_gains_native_tables_without_rewriting_its_saved_generation() {
+    check_studio_upgrade(1);
+}
+#[test]
+fn version_seven_studio_gains_bus_lanes_in_its_private_copy() {
+    check_studio_upgrade(7);
+}
+fn check_studio_upgrade(version: u8) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("v1.hrs");
+    let path = dir.path().join(format!("v{version}.hrs"));
     let work = dir.path().join("work");
     let mut doc = StudioDocument::create(&path, &work).unwrap();
     doc.set_gain("audio-1", -8., 0, "gain").unwrap();
@@ -47,7 +88,13 @@ fn version_one_studio_gains_native_tables_without_rewriting_its_saved_generation
         .unwrap();
     let mut db = ProjectStorage::open_working(&image).unwrap();
     let schema = db.schema_transaction().unwrap();
-    schema.connection().execute("DROP TABLE plugin_audio; DROP TABLE studio_plugin_alias; DROP TABLE studio_plugin_chunk; DROP TABLE studio_plugin; DROP TABLE mixer_send; DROP TABLE audio_clip_region; UPDATE studio SET format_version=1").unwrap();
+    let c = schema.connection();
+    c.execute("DROP VIEW studio_signal_edges; DROP VIEW studio_signal_routes; DROP VIEW studio_bus_inputs; DROP TABLE mixer_route_lane; DROP TABLE mixer_bus_input; DROP TABLE mixer_strip_setting").unwrap();
+    if version == 1 {
+        c.execute("DROP TABLE plugin_audio; DROP TABLE studio_plugin_alias; DROP TABLE studio_plugin_chunk; DROP TABLE studio_plugin; DROP TABLE mixer_send; DROP TABLE audio_clip_region").unwrap();
+    }
+    c.execute(format!("UPDATE studio SET format_version={version}"))
+        .unwrap();
     schema.commit().unwrap();
     let mut snapshot = tempfile::tempfile().unwrap();
     db.snapshot_to(&mut snapshot).unwrap();
@@ -57,8 +104,12 @@ fn version_one_studio_gains_native_tables_without_rewriting_its_saved_generation
     drop(writer);
     let original = fs::read(&path).unwrap();
     let mut upgraded = StudioDocument::open(&path, &work, OpenMode::Ask).unwrap();
-    assert!(upgraded.plugins().unwrap().is_empty());
+    assert_eq!(
+        upgraded.plugins().unwrap()[0].slot.id,
+        heron_project_document::studio_plugins::METRONOME_SLOT
+    );
     assert!(upgraded.sends().unwrap().is_empty());
+    assert!(upgraded.mixer_settings().unwrap().colors.is_empty());
     assert_eq!(upgraded.channels().unwrap()[0].gain_db, -8.);
     assert_eq!(upgraded.revision().unwrap(), 1);
     assert_eq!(fs::read(&path).unwrap(), original);

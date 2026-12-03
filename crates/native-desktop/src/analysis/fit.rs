@@ -4,7 +4,7 @@ mod optimizer;
 mod tests;
 mod window;
 
-pub use window::launcher;
+pub use window::Companion;
 
 use biquad::{Band, Grid};
 use heron_dsp_runtime::protocol::{PluginAnalysisResponse, PluginAnalysisSettings};
@@ -16,6 +16,7 @@ pub struct Curve {
     pub input: u32,
     pub output: u32,
     pub rate: f64,
+    pub mid_side: bool,
     pub hz: Vec<f64>,
     pub db: Vec<f64>,
     quality: Result<Vec<&'static str>, &'static str>,
@@ -49,6 +50,7 @@ impl Curve {
         };
         Self {
             input: r.input,
+            mid_side: settings.mid_side,
             output: r.output,
             rate: f64::from(settings.sample_rate),
             hz: r.frequency_hz.clone(),

@@ -31,6 +31,8 @@ struct Instance {
 
 #[derive(Default)]
 pub(crate) struct Rack {
+    pub(super) low_latency: std::cell::Cell<bool>,
+    pub(super) latency_output: RefCell<String>,
     active: RefCell<BTreeMap<String, Instance>>,
     retired: RefCell<BTreeSet<String>>,
 }
@@ -307,6 +309,26 @@ impl Rack {
         let playback = super::freeze::playback(state)?;
         let state = playback.as_ref();
         let mut graph = arrangement::graph(state, rate)?;
+        let options = crate::preferences::options::Options::read().map_err(|e| e.to_string())?;
+        if options.software_monitoring == Some(false) {
+            for c in &mut graph.channels {
+                c.input_monitoring = false;
+            }
+        }
+        if self.low_latency.get() {
+            let preferred = self.latency_output.borrow();
+            let target = graph
+                .channels
+                .iter()
+                .filter(|c| c.kind == "output")
+                .find(|c| c.id == *preferred)
+                .or_else(|| graph.channels.iter().find(|c| c.kind == "output"))
+                .ok_or("No Output")?;
+            graph.latency_policy = heron_dsp_runtime::protocol::LiveLatencyPolicy::LowLatency {
+                target_output_channel_id: target.id.clone(),
+                plugin_budget_samples: rate * options.latency_budget_ms.unwrap_or(5).min(50) / 1000,
+            };
+        }
         let mut candidate = self
             .candidate(audio, doc, state, rate, operation.clone(), true)
             .await?;
@@ -491,79 +513,7 @@ fn access_slot(s: Rc<Session>, id: String, name: String, retry: bool) {
     });
 }
 
-pub(crate) fn panel(s: Rc<Session>, state: &Snapshot) -> impl IntoElement + use<> {
-    let mut rows = Vec::new();
-    let sources = crate::plugin_routing::Sources::studio(state);
-    for slot in &state.plugins {
-        let StudioPlugin { slot, enabled, .. } = slot;
-        let id = slot.id.clone();
-        let name = slot.name.clone();
-        let enabled = *enabled;
-        let toggle = s.clone();
-        let bypass = id.clone();
-        let remove = s.clone();
-        let remove_id = id.clone();
-        let open = s.clone();
-        let route = s.clone();
-        let route_id = id.clone();
-        let routing = crate::plugin_routing::panel(
-            s.tasks,
-            crate::plugin_routing::Slot {
-                locator: slot.locator.clone(),
-                builtin: slot.builtin.clone(),
-                instrument: slot.instrument,
-                audio: slot.audio.clone(),
-            },
-            sources.for_channel(&slot.channel),
-            move |audio| {
-                route.edit(Edit::Plugin(PluginEdit::Audio {
-                    id: route_id.clone(),
-                    audio,
-                }))
-            },
-        );
-        rows.push(
-            view()
-                .flex_row()
-                .gap_2()
-                .items_center()
-                .child(text(format!("{} · {}", slot.channel, name)))
-                .child(routing)
-                .child(crate::app::action(
-                    if enabled { "Bypass" } else { "Enable" },
-                    move || {
-                        toggle.edit(Edit::Plugin(PluginEdit::Enable {
-                            id: bypass.clone(),
-                            enabled: !enabled,
-                        }))
-                    },
-                ))
-                .child(dynamic(move || {
-                    let id = id.clone();
-                    let name = name.clone();
-                    let s = open.clone();
-                    if let Some(reason) = s
-                        .unavailable_plugins
-                        .with(|errors| errors.get(&id).cloned())
-                    {
-                        view()
-                            .gap_1()
-                            .child(crate::i18n::caption("Plug-in unavailable · bypassed"))
-                            .child(text(reason))
-                            .child(crate::app::action("Retry plug-in", move || {
-                                access_slot(s.clone(), id.clone(), name.clone(), true)
-                            }))
-                    } else {
-                        view().child(crate::app::action("Open editor", move || {
-                            access_slot(s.clone(), id.clone(), name.clone(), false)
-                        }))
-                    }
-                }))
-                .child(crate::app::action("Remove", move || {
-                    remove.edit(Edit::Plugin(PluginEdit::Remove(remove_id.clone())))
-                }))
-                .into_element(),
-        );
-    }
-    view().gap_2().child(picker::picker(s)).child(rows)
-}
+mod drag;
+pub(super) use drag::InsertDrag;
+mod strip;
+pub(super) use strip::{input_slot, inserts};

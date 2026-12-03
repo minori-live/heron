@@ -10,25 +10,25 @@ use std::{
 
 use heron_dsp_runtime::protocol::{
     ControlCommand, ControlResult, PluginAnalysisFailure, PluginAnalysisJobStatus,
-    PluginAnalysisSettings, PluginLocator, PluginStateEnvelope,
+    PluginAnalysisSettings,
 };
 
-use super::plot::Plots;
+use super::{Slot, plot::Plots};
 use crate::audio::AudioSession;
 
 static NEXT_MEASUREMENT: AtomicU64 = AtomicU64::new(1);
 
 pub enum Update {
     Progress(String, f64),
-    Measured(Plots),
+    Measured(Vec<Plots>),
     Cancelled,
     Failed(String),
 }
 
 #[derive(Default, Clone)]
 pub struct Chains {
-    pub primary: Vec<PluginLocator>,
-    pub comparison: Option<Vec<PluginLocator>>,
+    pub primary: Vec<Slot>,
+    pub comparison: Option<Vec<Slot>>,
 }
 
 pub struct Measurement {
@@ -97,62 +97,66 @@ async fn measure(
     cancel: &AtomicBool,
     output: &mpsc::Sender<Update>,
 ) -> Result<Update, String> {
-    let mut loaded = Vec::new();
-    let mut command = async {
-        let mut load = async |chain: Vec<PluginLocator>| -> Result<(Vec<String>, u32), String> {
-            let mut instances = Vec::new();
-            let mut latency = 0_u32;
-            for locator in chain {
-                if cancel.load(Ordering::Acquire) {
-                    break;
-                }
-                let instance = format!("plugin-analysis-measure-{id}-{}", loaded.len());
-                let (delay, _) = crate::plugin_instance::load(
-                    audio,
-                    &instance,
-                    crate::plugin_instance::Load {
-                        locator,
-                        instrument: false,
-                        state: PluginStateEnvelope {
-                            version: 1,
-                            chunks: vec![],
-                        },
-                        rate: settings.sample_rate,
-                        ara_factory_class_id: None,
-                        routing: &Default::default(),
-                    },
-                )
-                .await?;
-                loaded.push(instance.clone());
-                instances.push(instance);
-                latency = latency.checked_add(delay).ok_or("Chain latency overflow")?;
-            }
-            Ok((instances, latency))
-        };
-        let (primary, latency) = load(chains.primary).await?;
-        let (comparison, delay) = match chains.comparison {
-            Some(chain) => {
-                let (ids, delay) = load(chain).await?;
-                (Some(ids), delay)
-            }
-            None => (None, 0),
-        };
-        let start = ControlCommand::StartPluginAnalysis {
-            operation_id: id.into(),
-            instance_ids: primary,
-            comparison_instance_ids: comparison,
-            settings,
-            reported_latency_samples: latency.max(delay),
-        };
-        run_job(audio, id, start, cancel, output).await
+    let mut groups = vec![(chains.primary.clone(), None)];
+    if let Some(comparison) = chains.comparison {
+        groups.push((comparison.clone(), None));
+        groups.push((chains.primary, Some(comparison)));
     }
-    .await;
-    for instance in loaded.into_iter().rev() {
-        if let Err(err) = crate::plugin_instance::unload(audio, &instance).await {
-            command = Err(err);
+    let total = groups.len();
+    let mut reports = Vec::with_capacity(total);
+    for (index, (primary, comparison)) in groups.into_iter().enumerate() {
+        let operation = format!("{id}-{index}");
+        let mut loaded = Vec::new();
+        let result = async {
+            let mut load = async |chain: Vec<Slot>| -> Result<(Vec<String>, u32), String> {
+                let mut instances = Vec::new();
+                let mut latency = 0_u32;
+                for slot in chain {
+                    if cancel.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let instance = format!("plugin-analysis-measure-{operation}-{}", loaded.len());
+                    let delay = slot.load(audio, &instance, settings.sample_rate).await?;
+                    loaded.push(instance.clone());
+                    instances.push(instance);
+                    latency = latency.checked_add(delay).ok_or("Chain latency overflow")?;
+                }
+                Ok((instances, latency))
+            };
+            let (primary, latency) = load(primary).await?;
+            let (comparison, delay) = match comparison {
+                Some(chain) => {
+                    let (ids, delay) = load(chain).await?;
+                    (Some(ids), delay)
+                }
+                None => (None, 0),
+            };
+
+            let start = ControlCommand::StartPluginAnalysis {
+                operation_id: operation.clone(),
+                instance_ids: primary,
+                comparison_instance_ids: comparison,
+                settings: settings.clone(),
+                reported_latency_samples: latency.max(delay),
+            };
+            run_job(audio, &operation, start, cancel, output, (index, total)).await
+        }
+        .await;
+        let mut release_error = None;
+        for instance in loaded.into_iter().rev() {
+            if let Err(e) = crate::plugin_instance::unload(audio, &instance).await {
+                release_error = Some(e);
+            }
+        }
+        if let Some(err) = release_error {
+            return Err(err);
+        }
+        match result? {
+            Some(report) => reports.push(report),
+            None => return Ok(Update::Cancelled),
         }
     }
-    command
+    Ok(Update::Measured(reports))
 }
 
 async fn run_job(
@@ -161,9 +165,10 @@ async fn run_job(
     start: ControlCommand,
     cancel: &AtomicBool,
     output: &mpsc::Sender<Update>,
-) -> Result<Update, String> {
+    group: (usize, usize),
+) -> Result<Option<Plots>, String> {
     if cancel.load(Ordering::Acquire) {
-        return Ok(Update::Cancelled);
+        return Ok(None);
     }
     let mut status = job(audio, start).await?;
     if let PluginAnalysisJobStatus::Failed { failure } = status {
@@ -173,7 +178,10 @@ async fn run_job(
     let result = loop {
         match status {
             PluginAnalysisJobStatus::Running { phase, progress } => {
-                let _ = output.send(Update::Progress(phase, progress));
+                let _ = output.send(Update::Progress(
+                    phase,
+                    (group.0 as f64 + progress) / group.1 as f64,
+                ));
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 let command = if !cancelling && cancel.load(Ordering::Acquire) {
                     cancelling = true;
@@ -203,11 +211,11 @@ async fn run_job(
                 }
             }
             PluginAnalysisJobStatus::Completed { report } => {
-                break Plots::from_report(report).map(Update::Measured);
+                break Plots::from_report(report).map(Some);
             }
             PluginAnalysisJobStatus::Failed {
                 failure: PluginAnalysisFailure::Cancelled,
-            } => break Ok(Update::Cancelled),
+            } => break Ok(None),
             PluginAnalysisJobStatus::Failed { failure } => {
                 break Err(format!("Measurement failed: {failure:?}"));
             }

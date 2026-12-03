@@ -4,10 +4,7 @@ use super::{
     writer_format::{broadcast_metadata, pcm_stereo_format, recording_error},
 };
 
-pub(super) struct TpdfDither {
-    state: u64,
-}
-
+pub(super) use heron_project_document::takes::TpdfDither;
 fn encode_hex(bytes: &[u8]) -> String {
     const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
 
@@ -17,29 +14,6 @@ fn encode_hex(bytes: &[u8]) -> String {
         encoded.push(HEX_DIGITS[usize::from(byte & 0x0f)] as char);
     }
     encoded
-}
-
-impl TpdfDither {
-    pub(super) fn new(seed: &[u8]) -> Self {
-        let digest = Sha256::digest(seed);
-        let mut value = [0_u8; 8];
-        value.copy_from_slice(&digest[..8]);
-        Self {
-            state: u64::from_le_bytes(value).max(1),
-        }
-    }
-
-    fn uniform(&mut self) -> f32 {
-        self.state ^= self.state << 13;
-        self.state ^= self.state >> 7;
-        self.state ^= self.state << 17;
-        (self.state >> 40) as f32 / (1_u32 << 24) as f32
-    }
-
-    pub(super) fn apply(&mut self, sample: f32, bits: u32) -> f32 {
-        let lsb = 1.0 / (1_u32 << (bits - 1)) as f32;
-        (sample + (self.uniform() - self.uniform()) * lsb).clamp(-1.0, 1.0 - lsb)
-    }
 }
 
 pub(super) fn finalize(config: &NativeFinalizeRecordingConfig) -> Result<NativeFinalizedRecording> {

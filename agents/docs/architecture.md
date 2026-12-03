@@ -6,6 +6,20 @@ NSH window. A document worker owns the private Turso connection and the open
 project writer. The platform UI thread services plug-in windows and native
 editor wakeups. Background jobs prepare media, run analysis and encode offline
 output. The audio callback consumes prepared buffers and control queues.
+`crates/native-ui` owns the shared NSH controls, visual tokens, icons, fonts,
+and mixer strips. Studio composes its arrangement, inspector, right sidebar,
+and lower Mixer or Piano Roll dock in one window. Live shares the mixer strips
+and uses its own project tree, stage, and Edit/Perform controls. Project
+settings use the document revision and undo history. System preferences belong
+to the user profile.
+
+The native Help menu reads the running host's published mixer graph. Its audio
+benchmark loads private instances of bundled Heron Gain, measures the same
+three DSP sessions as the Electron benchmark, and unloads those instances.
+Control latency and throughput use the native Rust request path. The telemetry
+measurement reads the host directly. Both the benchmark and the system
+performance monitor run outside the audio callback.
+
 Run the native host with `mise run dev`. Its executable accepts a
 Studio or Live document path. [Native document storage](project-database.md)
 

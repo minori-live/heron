@@ -163,6 +163,8 @@ impl StudioDocument {
             .iter()
             .map(|row| decode(row).map(|(c, _)| c))
             .collect::<Result<Vec<_>>>()?;
+        let channels = crate::mixer_settings::visible_channels(tx.connection())?;
+        clips.retain(|clip| channels.contains(&clip.placement.channel_id));
         clips.sort_by(|a, b| {
             (a.placement.start_frame, &a.id).cmp(&(b.placement.start_frame, &b.id))
         });
@@ -241,5 +243,24 @@ impl StudioDocument {
                 Ok(())
             },
         )
+    }
+}
+
+impl StudioDocument {
+    pub fn paste_audio_region(
+        &mut self,
+        asset: &str,
+        p: &AudioPlacement,
+        expected: i64,
+        op: &str,
+    ) -> Result<i64> {
+        let settings = p.bytes()?;
+        self.mixer_edit("paste-audio-region",&[asset.as_bytes(),&settings],expected,op,|tx,rev|{
+            let conn=tx.connection();let rows=query(conn,"SELECT a.frame_count FROM asset a,mixer_channel c WHERE a.id=?1 AND c.id=?2 AND a.visible=1 AND c.visible=1 AND c.kind='audio'",[text(asset),text(&p.channel_id)])?;
+            if !rows.first().and_then(|r|r[0].as_int()).is_some_and(|n|p.fits(n as u64)){return Err(DocumentError::InvalidCommand);}
+            query(conn,"INSERT INTO audio_clip(id,asset_id,channel_id,start_frame) VALUES(?1,?2,?3,?4)",[text(op),text(asset),text(&p.channel_id),Value::from_i64(p.start_frame)])?;
+            query(conn,"INSERT INTO audio_clip_region(clip_id,settings) VALUES(?1,?2)",[text(op),blob(&settings)?])?;
+            record(conn,rev,"clip",op,0.,1.)
+        })
     }
 }

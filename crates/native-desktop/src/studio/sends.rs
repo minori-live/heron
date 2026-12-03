@@ -1,139 +1,167 @@
-use super::{Edit, Session, action};
+use super::{Edit, Session, Snapshot, mixer};
+use crate::i18n::message;
 use heron_dsp_runtime::protocol::LiveMixerSendTap;
-use heron_project_document::{Channel, SendSettings, StudioSend};
-use nsh_base::{SliderValue, slider};
+use heron_native_ui::{palette, strip as surface};
+use heron_project_document::{Channel, RouteOwner, SendSettings, StudioSend};
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
-pub fn panel(session: Rc<Session>, channel: &Channel) -> impl IntoElement {
-    let mut row = view().gap_2();
-    if !matches!(channel.kind.as_str(), "audio" | "instrument" | "aux") {
-        return row;
+pub(super) fn slots(s: Rc<Session>, state: &Snapshot, ch: &Channel) -> AnyElement {
+    if !matches!(ch.kind.as_str(), "audio" | "instrument" | "aux") {
+        return surface::indicator(message("No send")).into_element();
     }
-    let Some(state) = session.state.get_untracked() else {
-        return row;
-    };
-    let opened = signal(false);
-    let source = channel.id.clone();
-    let picker = session.clone();
-    let targets: Vec<_> = state
-        .channels
+    let rows = state
+        .sends
         .iter()
-        .filter(|c| c.id != source && matches!(c.kind.as_str(), "aux" | "output"))
-        .cloned()
-        .collect();
-    row = row.child(
-        view()
-            .flex_row()
-            .gap_2()
-            .child(action("Add send", move || {
-                opened.set(!opened.get_untracked())
-            }))
-            .child(dynamic(move || {
-                if !opened.get() {
-                    return None;
-                }
-                Some(
-                    view().flex_row().gap_2().child(
-                        targets
-                            .iter()
-                            .map(|c| {
-                                let session = picker.clone();
-                                let target = c.id.clone();
-                                let source = source.clone();
-                                action(c.name.clone(), move || {
-                                    session.edit(Edit::AddSend(StudioSend {
-                                        id: session.next_operation(),
-                                        source: source.clone(),
-                                        target: target.clone(),
-                                        settings: SendSettings {
-                                            enabled: true,
-                                            level_db: -12.,
-                                            tap: LiveMixerSendTap::PostPan,
-                                        },
-                                    }))
-                                })
-                            })
-                            .collect::<Vec<_>>(),
-                    ),
-                )
-            })),
-    );
-    for send in state.sends.iter().filter(|s| s.source == channel.id) {
-        let target = state
-            .channels
-            .iter()
-            .find(|c| c.id == send.target)
-            .map_or(send.target.as_str(), |c| c.name.as_str());
-        let settings = send.settings.clone();
-        let current = signal(settings.level_db);
-        let update = |change: fn(&mut SendSettings)| {
-            let session = session.clone();
-            let id = send.id.clone();
-            let settings = settings.clone();
+        .filter(|item| item.source == ch.id)
+        .map(|item| occupied(s.clone(), state, item))
+        .collect::<Vec<_>>();
+    let choices = mixer::route_choices(state, &ch.id, Some(""));
+    let source = ch.id.clone();
+    view()
+        .gap(px(2.))
+        .child(rows)
+        .child(surface::popup(
+            surface::empty_slot(message("Add send"), true, || {}),
             move || {
-                let mut next = settings.clone();
-                change(&mut next);
-                session.edit(Edit::SetSend(id.clone(), Some(next)))
-            }
-        };
-        let level = session.clone();
-        let level_id = send.id.clone();
-        let remove = session.clone();
-        let remove_id = send.id.clone();
-        row = row.child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(text(
-                    crate::i18n::message("Send · {target}").replace("{target}", target),
-                ))
-                .child(action(
-                    if settings.enabled { "Bypass" } else { "Enable" },
-                    update(|s| s.enabled = !s.enabled),
-                ))
-                .child(action(
-                    match settings.tap {
-                        LiveMixerSendTap::Pre => "Pre-fader",
-                        LiveMixerSendTap::Post => "Post-fader",
-                        LiveMixerSendTap::PostPan => "Post-pan",
-                    },
-                    update(|s| {
-                        s.tap = match s.tap {
-                            LiveMixerSendTap::Pre => LiveMixerSendTap::Post,
-                            LiveMixerSendTap::Post => LiveMixerSendTap::PostPan,
-                            LiveMixerSendTap::PostPan => LiveMixerSendTap::Pre,
-                        }
-                    }),
-                ))
-                .child(
-                    slider()
-                        .w(px(105.))
-                        .min(-90.)
-                        .max(12.)
-                        .step(0.5)
-                        .value(move || Some(SliderValue::Single(current.get())))
-                        .track_class("h-2 rounded bg-slate-700")
-                        .thumb_class("size-4 rounded bg-white")
-                        .on_change(move |v: &SliderValue| {
-                            if let SliderValue::Single(n) = v {
-                                current.set(*n)
-                            }
-                        })
-                        .on_change_end(move |v: &SliderValue| {
-                            if let SliderValue::Single(n) = v {
-                                let mut next = settings.clone();
-                                next.level_db = *n;
-                                level.edit(Edit::SetSend(level_id.clone(), Some(next)));
-                            }
-                        }),
-                )
-                .child(text(move || format!("{:+.1} dB", current.get())))
-                .child(action("Remove send", move || {
-                    remove.edit(Edit::SetSend(remove_id.clone(), None))
-                })),
-        );
-    }
-    row
+                let s = s.clone();
+                let source = source.clone();
+                choices.menu(move |target, stereo| {
+                    s.edit(Edit::AddRoutedSend(
+                        StudioSend {
+                            id: s.next_operation(),
+                            source: source.clone(),
+                            target,
+                            settings: SendSettings {
+                                enabled: true,
+                                level_db: -90.,
+                                tap: LiveMixerSendTap::PostPan,
+                            },
+                        },
+                        stereo,
+                    ))
+                })
+            },
+        ))
+        .into_element()
+}
+fn occupied(s: Rc<Session>, state: &Snapshot, send: &StudioSend) -> AnyElement {
+    let p = palette();
+    let tap = send.settings.tap;
+    let width = state
+        .route_formats
+        .sends
+        .get(&send.id)
+        .copied()
+        .unwrap_or_else(|| {
+            state
+                .channels
+                .iter()
+                .any(|c| c.id == send.target && c.kind == "output")
+        });
+    let label = mixer::route_label(state, &send.target, width);
+    let choices = mixer::route_choices(state, &send.source, Some(&send.id));
+    let color = if !send.settings.enabled {
+        p.faint
+    } else if tap == LiveMixerSendTap::PostPan {
+        p.meter
+    } else {
+        p.pan
+    };
+    let edit = s.clone();
+    let id = send.id.clone();
+    let settings = send.settings.clone();
+    let current = signal(settings.level_db);
+    let live = mixer::preview(s.clone(), &id, mixer::Parameter::Send);
+    let knob = surface::send_level(
+        format!("{label} · {}", message("Send level")),
+        settings.level_db,
+        color,
+        move |v| {
+            current.set(v);
+            live(v)
+        },
+        move |v| {
+            let mut next = settings.clone();
+            next.level_db = v;
+            edit.edit(Edit::SetSend(id.clone(), Some(next)))
+        },
+    )
+    .into_element();
+    let knob = view()
+        .pointer_events(if send.settings.enabled {
+            nsh_core::PointerEvents::Auto
+        } else {
+            nsh_core::PointerEvents::None
+        })
+        .child(knob)
+        .into_element();
+    let details = send.clone();
+    let slot = surface::menu_slot(label.clone(), move || {
+        let id = details.id.clone();
+        let name = label.clone();
+        let mut menu = view()
+            .gap_1()
+            .child(text(move || format!("{} · {:+.1} dB", name, current.get())).text_xs());
+        let change = s.clone();
+        let rt = id.clone();
+        // The format and destination constitute a single document edit.
+        let choices = choices.clone();
+        menu = menu.child(surface::menu_slot(message("Destination"), move || {
+            let s = change.clone();
+            let id = rt.clone();
+            choices.menu(move |target, stereo| {
+                s.edit(Edit::Route(RouteOwner::Send, id.clone(), target, stereo))
+            })
+        }));
+        for (target, title) in [
+            (LiveMixerSendTap::Pre, "Pre-fader"),
+            (LiveMixerSendTap::Post, "Post-fader"),
+            (LiveMixerSendTap::PostPan, "Post-pan"),
+        ] {
+            let edit = s.clone();
+            let id = id.clone();
+            let mut updated = details.settings.clone();
+            updated.tap = target;
+            let label = if target == tap {
+                format!("✓ {}", message(title))
+            } else {
+                message(title)
+            };
+            menu = menu.child(surface::slot(label, move || {
+                edit.edit(Edit::SetSend(id.clone(), Some(updated.clone())))
+            }))
+        }
+        let enable = s.clone();
+        let enabled_id = id.clone();
+        let mut settings = details.settings.clone();
+        settings.enabled = !settings.enabled;
+        let remove = s.clone();
+        menu.child(surface::slot(
+            message(if details.settings.enabled {
+                "Bypass"
+            } else {
+                "Enable"
+            }),
+            move || enable.edit(Edit::SetSend(enabled_id.clone(), Some(settings.clone()))),
+        ))
+        .child(surface::slot(message("Remove send"), move || {
+            remove.edit(Edit::SetSend(id.clone(), None))
+        }))
+        .into_element()
+    });
+    let destination = view().flex_1().child(slot);
+    let mut row = view()
+        .flex_row()
+        .h(px(22.))
+        .items_center()
+        .border_l_1()
+        .border_color(rgb(color))
+        .opacity(if send.settings.enabled { 1. } else { 0.62 });
+    row = if tap == LiveMixerSendTap::Pre {
+        row.child(knob).child(destination)
+    } else {
+        row.child(destination).child(knob)
+    };
+    row.into_element()
 }

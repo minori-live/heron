@@ -9,7 +9,9 @@ use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
 mod group;
+mod precision;
 pub use group::CaptureSlice;
+pub use precision::{RecordingPrecision, TpdfDither};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Take {
@@ -18,6 +20,8 @@ pub struct Take {
     pub start_frame: i64,
     pub sample_rate: u32,
     pub channels: u16,
+    #[serde(default)]
+    pub precision: RecordingPrecision,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capture: Option<CaptureSlice>,
 }
@@ -139,6 +143,24 @@ impl StudioDocument {
         channels: u16,
         operation: &str,
     ) -> Result<PendingTake> {
+        self.reserve_take_precision(
+            channel,
+            start_frame,
+            sample_rate,
+            channels,
+            RecordingPrecision::Float32,
+            operation,
+        )
+    }
+    pub(super) fn reserve_take_precision(
+        &self,
+        channel: &str,
+        start_frame: i64,
+        sample_rate: u32,
+        channels: u16,
+        precision: RecordingPrecision,
+        operation: &str,
+    ) -> Result<PendingTake> {
         if operation.is_empty()
             || start_frame < 0
             || sample_rate == 0
@@ -158,6 +180,7 @@ impl StudioDocument {
             sample_rate,
             channels,
             capture: None,
+            precision,
         };
         fs::create_dir_all(&self.takes_path)?;
         let dir = journal_path(&self.takes_path, &id)?;
@@ -262,6 +285,14 @@ impl StudioDocument {
         {
             return Err(DocumentError::InvalidCommand);
         }
+        let mut encoded = journal
+            .take
+            .precision
+            .encode(file, &journal.take, &self.takes_path)?;
+        let file = encoded
+            .as_mut()
+            .map(|temp| temp.as_file_mut())
+            .unwrap_or(file);
         file.rewind()?;
         let mut hash = Sha256::new();
         let mut chunk = vec![0; 64 * 1024];

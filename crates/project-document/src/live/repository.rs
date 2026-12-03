@@ -5,6 +5,8 @@ use heron_dsp_runtime::protocol::PluginLocator;
 use heron_project_storage::{ProjectStorage, StorageTransaction as Tx, Value};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+mod hierarchy;
+mod strip;
 
 pub(super) fn open_schema(db: &mut ProjectStorage) -> Result<()> {
     let tx = db.read_transaction()?;
@@ -23,7 +25,7 @@ pub(super) fn open_schema(db: &mut ProjectStorage) -> Result<()> {
         "SELECT format_version FROM live_document WHERE singleton=1",
         [],
     )?)?;
-    if !(1..=2).contains(&version) {
+    if !(1..=4).contains(&version) {
         return Err(DocumentError::UnsupportedVersion(version));
     }
     revision(&tx)?;
@@ -38,13 +40,38 @@ pub(super) fn open_schema(db: &mut ProjectStorage) -> Result<()> {
         )?;
         tx.commit()?;
     }
+    if version < 3 {
+        let tx = db.schema_transaction()?;
+        tx.connection().execute("CREATE TABLE IF NOT EXISTS live_monitor(channel TEXT PRIMARY KEY,enabled INTEGER NOT NULL)")?;
+        tx.connection().execute(
+            "CREATE TABLE IF NOT EXISTS live_output(channel TEXT PRIMARY KEY, ports BLOB NOT NULL)",
+        )?;
+        query(
+            tx.connection(),
+            "INSERT OR IGNORE INTO live_output VALUES('output-1-2',?1)",
+            [blob(&encode(&[1_u32, 2])?)?],
+        )?;
+        query(
+            tx.connection(),
+            "UPDATE live_document SET format_version=3 WHERE singleton=1",
+            [],
+        )?;
+        tx.commit()?;
+    }
+    if version < 4 {
+        let tx = db.schema_transaction()?;
+        tx.connection().execute("CREATE TABLE IF NOT EXISTS live_channel_color(channel TEXT PRIMARY KEY,rgb INTEGER NOT NULL CHECK(rgb BETWEEN 0 AND 16777215))")?;
+        tx.connection()
+            .execute("UPDATE live_document SET format_version=4 WHERE singleton=1")?;
+        tx.commit()?;
+    }
     Ok(())
 }
 
 pub(super) fn revision(tx: &Tx<'_>) -> Result<i64> {
     let rows = query(
         tx.connection(),
-        "SELECT revision FROM live_document WHERE singleton=1 AND format_version IN (1,2) AND length(document_id)=16",
+        "SELECT revision FROM live_document WHERE singleton=1 AND format_version IN (1,2,3,4) AND length(document_id)=16",
         [],
     )?;
     only_number(&rows)
@@ -153,6 +180,21 @@ enum Mutation {
         layer: String,
         field: Field,
         value: Option<Stored>,
+    },
+    PluginPosition {
+        id: String,
+        position: i64,
+    },
+    RenameLayer {
+        id: String,
+        name: String,
+    },
+    RestoreLayer {
+        position: i64,
+        id: String,
+        parent: String,
+        name: String,
+        kind: String,
     },
 }
 
@@ -266,8 +308,21 @@ fn write_value(tx: &Tx<'_>, field: &Field, value: &FieldValue) -> Result<Stored>
     }
 }
 
-fn compile(tx: &Tx<'_>, edit: &LiveEdit) -> Result<(Mutation, Mutation)> {
-    match edit {
+fn compile(tx: &Tx<'_>, edit: &LiveEdit) -> Result<Vec<(Mutation, Mutation)>> {
+    if let Some(changes) = hierarchy::compile(tx, edit)? {
+        return Ok(changes);
+    }
+    if let Some(changes) = strip::compile(tx, edit)? {
+        return Ok(changes);
+    }
+    let pair = match edit {
+        LiveEdit::RemoveChannel { .. }
+        | LiveEdit::RemovePlugin { .. }
+        | LiveEdit::RemoveSend { .. }
+        | LiveEdit::MovePlugin { .. } => return Err(DocumentError::InvalidCommand),
+        LiveEdit::CopyLayer { .. }
+        | LiveEdit::DeleteLayer { .. }
+        | LiveEdit::RenameLayer { .. } => return Err(DocumentError::InvalidCommand),
         LiveEdit::Rig(edit) => {
             let (f, b) = super::rig::compile(tx, edit)?;
             Ok((Mutation::Rig(f), Mutation::Rig(b)))
@@ -384,12 +439,46 @@ fn compile(tx: &Tx<'_>, edit: &LiveEdit) -> Result<(Mutation, Mutation)> {
             };
             Ok((field_mutation(new), field_mutation(old)))
         }
-    }
+    }?;
+    Ok(vec![pair])
 }
 
 fn apply(tx: &Tx<'_>, mutation: &Mutation) -> Result<()> {
     let c = tx.connection();
     match mutation {
+        Mutation::PluginPosition { id, position } => {
+            query(
+                c,
+                "UPDATE live_plugin SET slot=?2 WHERE id=?1",
+                [text(id), Value::from_i64(*position)],
+            )?;
+        }
+        Mutation::RenameLayer { id, name } => {
+            query(
+                c,
+                "UPDATE live_layer SET name=?2 WHERE id=?1",
+                [text(id), text(name)],
+            )?;
+        }
+        Mutation::RestoreLayer {
+            position,
+            id,
+            parent,
+            name,
+            kind,
+        } => {
+            query(
+                c,
+                "INSERT INTO live_layer(rowid,id,parent,name,kind) VALUES(?1,?2,?3,?4,?5)",
+                [
+                    Value::from_i64(*position),
+                    text(id),
+                    text(parent),
+                    text(name),
+                    text(kind),
+                ],
+            )?;
+        }
         Mutation::PluginAudio { id, audio } => {
             query(
                 c,
@@ -522,10 +611,11 @@ pub(super) fn edit(
     let mut forwards = Vec::new();
     let mut inverse = Vec::new();
     for edit in edits {
-        let (new, old) = compile(&tx, edit)?;
-        apply(&tx, &new)?;
-        forwards.push(new);
-        inverse.push(old);
+        for (new, old) in compile(&tx, edit)? {
+            apply(&tx, &new)?;
+            forwards.push(new);
+            inverse.push(old);
+        }
     }
     inverse.reverse();
     let next = expected

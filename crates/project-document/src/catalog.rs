@@ -18,6 +18,7 @@ pub struct Channel {
     pub kind: String,
     pub output_id: Option<String>,
     pub input_bus: Option<u16>,
+    pub bus_stereo: bool,
     pub pan: f64,
     pub muted: bool,
     pub soloed: bool,
@@ -74,7 +75,7 @@ fn revision_of(tx: &StorageTransaction<'_>) -> Result<i64> {
     match rows.as_slice() {
         [row] => {
             let version = row[0].as_int().ok_or(DocumentError::InvalidDocument)?;
-            if !(1..=6).contains(&version) {
+            if !(1..=8).contains(&version) {
                 return Err(DocumentError::UnsupportedVersion(version));
             }
             row[1]
@@ -93,6 +94,7 @@ pub fn initialize(db: &mut ProjectStorage) -> Result<()> {
         .execute(include_str!("studio_plugins.sql"))?;
     tx.connection().execute(include_str!("midi.sql"))?;
     tx.connection().execute(include_str!("arrangement.sql"))?;
+    crate::studio_plugins::initialize_metronome(tx.connection())?;
     Ok(tx.commit()?)
 }
 
@@ -103,13 +105,15 @@ pub(super) fn upgrade(db: &mut ProjectStorage) -> Result<()> {
         "SELECT format_version FROM studio WHERE singleton=1",
         [],
     )?;
-    if version
+    let version = version
         .first()
         .and_then(|row| row.first())
         .and_then(Value::as_int)
-        == Some(6)
-    {
-        return Ok(());
+        .ok_or(DocumentError::InvalidDocument)?;
+    match version {
+        8 => return Ok(()),
+        1..=7 => {}
+        other => return Err(DocumentError::UnsupportedVersion(other)),
     }
     let columns = query(tx.connection(), "PRAGMA table_info(mixer_channel)", [])?;
     if ![
@@ -137,8 +141,10 @@ pub(super) fn upgrade(db: &mut ProjectStorage) -> Result<()> {
     let conn = schema.connection();
     conn.execute(include_str!("studio_plugins.sql"))?;
     conn.execute(include_str!("midi.sql"))?;
+    conn.execute("DROP VIEW IF EXISTS studio_signal_edges; DROP VIEW IF EXISTS studio_signal_routes; DROP VIEW IF EXISTS studio_bus_inputs")?;
     conn.execute(include_str!("arrangement.sql"))?;
-    conn.execute("UPDATE studio SET format_version=6 WHERE singleton=1")?;
+    crate::studio_plugins::initialize_metronome(conn)?;
+    conn.execute("UPDATE studio SET format_version=8 WHERE singleton=1")?;
     Ok(schema.commit()?)
 }
 
@@ -153,15 +159,16 @@ pub fn revision(db: &ProjectStorage) -> Result<i64> {
 
 pub fn channels(db: &ProjectStorage) -> Result<Vec<Channel>> {
     let tx = db.read_transaction()?;
-    query(tx.connection(), "SELECT id,name,gain_db,kind,output_id,pan,muted,soloed,input_bus FROM mixer_channel WHERE visible=1 ORDER BY sort_order", [])?
+    query(tx.connection(), "SELECT c.id,c.name,c.gain_db,c.kind,CASE WHEN l.first_lane IS NOT NULL THEN 'bus:'||CAST(l.first_lane AS TEXT) WHEN di.id IS NOT NULL THEN 'bus:'||CAST(d.input_bus AS TEXT) ELSE c.output_id END,c.pan,c.muted,c.soloed,COALESCE(b.first_lane,c.input_bus),COALESCE(b.stereo,1) FROM mixer_channel c LEFT JOIN mixer_route_lane l ON l.kind='channel-output' AND l.id=c.id LEFT JOIN mixer_bus_input b ON b.id=c.id LEFT JOIN mixer_channel d ON d.id=c.output_id LEFT JOIN mixer_bus_input di ON di.id=d.id WHERE c.visible=1 ORDER BY c.sort_order", [])?
         .iter().map(|row| match row.as_slice() {
-            [id, name, gain, kind, output, pan, muted, soloed,bus] => Ok(Channel {
+            [id, name, gain, kind, output, pan, muted, soloed,bus,width] => Ok(Channel {
                 id: id.to_text().ok_or(DocumentError::InvalidDocument)?.to_owned(),
                 name: name.to_text().ok_or(DocumentError::InvalidDocument)?.to_owned(),
                 gain_db: number(gain)?,
                 kind: kind.to_text().ok_or(DocumentError::InvalidDocument)?.to_owned(),
                 output_id: output.to_text().map(str::to_owned),
                 input_bus:bus.as_int().map(u16::try_from).transpose().map_err(|_|DocumentError::InvalidDocument)?,
+                bus_stereo:width.as_int().ok_or(DocumentError::InvalidDocument)?!=0,
                 pan: number(pan)?,
                 muted: muted.as_int().ok_or(DocumentError::InvalidDocument)? != 0,
                 soloed: soloed.as_int().ok_or(DocumentError::InvalidDocument)? != 0,
@@ -411,12 +418,59 @@ fn apply_history_value(
     value: &Value,
     redo: bool,
 ) -> Result<()> {
+    match kind.to_text() {
+        Some("musical-edit") => {
+            query(
+                conn,
+                "UPDATE mixer_channel SET visible=?1 WHERE id IN (SELECT channel_id FROM midi_import_channel WHERE edit_id=?2)",
+                [value.clone(), id.clone()],
+            )?;
+        }
+        Some("project-end") => {
+            query(
+                conn,
+                "UPDATE studio_timeline SET end_tick=?1 WHERE singleton=1",
+                [value.clone()],
+            )?;
+            return Ok(());
+        }
+        Some("track-order") => return crate::workspace::restore_order(conn, value),
+        Some("channel-output") => {
+            return crate::mixer_routes::restore(conn, crate::RouteOwner::Channel, id, value);
+        }
+        Some("strip-color" | "strip-hardware") => {
+            return crate::mixer_settings::restore(conn, kind, id, value);
+        }
+        Some("send-route") => {
+            return crate::mixer_routes::restore(conn, crate::RouteOwner::Send, id, value);
+        }
+        _ => {}
+    }
+    if kind.to_text() == Some("plugin-move") {
+        return crate::studio_plugins::restore_move(conn, value);
+    }
+    if matches!(kind.to_text(), Some("plugin-swap" | "plugin-replace")) {
+        return crate::studio_plugins::restore_pair(conn, kind, id, value, redo);
+    }
+    if kind.to_text() == Some("aux-input") {
+        return crate::mixer_lanes::restore_input(conn, id, value);
+    }
+    if kind.to_text() == Some("remove-channel") {
+        return crate::mixer_settings::restore_removed(conn, id, value, redo);
+    }
     if kind.to_text() == Some("audio-split") {
         return crate::regions::restore_split(conn, id, value, redo);
     }
     let sql = match kind.to_text() {
         Some("gain") => "UPDATE mixer_channel SET gain_db=?1 WHERE id=?2",
         Some("channel") => "UPDATE mixer_channel SET visible=?1 WHERE id=?2",
+        Some("channel-name") => "UPDATE mixer_channel SET name=?1 WHERE id=?2",
+        Some("workspace-note") => {
+            "INSERT OR REPLACE INTO workspace_note(content,scope) VALUES(?1,?2)"
+        }
+        Some("hide-midi-clip") => {
+            "INSERT OR REPLACE INTO midi_clip_hidden(hidden,clip_id) VALUES(?1,?2)"
+        }
         Some("pan") => "UPDATE mixer_channel SET pan=?1 WHERE id=?2",
         Some("muted") => "UPDATE mixer_channel SET muted=?1 WHERE id=?2",
         Some("soloed") => "UPDATE mixer_channel SET soloed=?1 WHERE id=?2",

@@ -12,6 +12,7 @@ mod document;
 mod editor;
 mod i18n;
 mod live;
+mod midi_preferences;
 mod plugin_instance;
 mod plugin_routing;
 mod preferences;
@@ -22,7 +23,23 @@ mod wave;
 #[cfg(windows)]
 mod windows;
 
+static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn main() -> std::process::ExitCode {
+    let exit = run();
+    if exit == std::process::ExitCode::SUCCESS && RESTART.load(std::sync::atomic::Ordering::Acquire)
+    {
+        let result =
+            std::env::current_exe().and_then(|path| std::process::Command::new(path).spawn());
+        if let Err(error) = result {
+            eprintln!("Could not restart Heron: {error}");
+            return std::process::ExitCode::FAILURE;
+        }
+    }
+    exit
+}
+
+fn run() -> std::process::ExitCode {
     #[cfg(windows)]
     {
         // NSH's thread-local Direct2D resources must be released on their

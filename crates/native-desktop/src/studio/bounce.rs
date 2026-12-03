@@ -18,8 +18,13 @@ use super::Session;
 use crate::{app::action, arrangement, document::Snapshot};
 
 pub fn panel(session: Rc<Session>) -> impl IntoElement {
-    let expanded = signal(false);
-    let settings = settings::Settings::new();
+    let expanded = session.panels.export;
+    let settings = settings::Settings::new(
+        session
+            .state
+            .with_untracked(|s| s.as_ref().map_or(48_000, |v| v.configuration.sample_rate)),
+        session.selected.get_untracked(),
+    );
     let form_session = session.clone();
     let cancelled = session.cancel_bounce;
     let active = session.bouncing;

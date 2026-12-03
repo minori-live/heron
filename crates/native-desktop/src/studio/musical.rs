@@ -1,205 +1,285 @@
-use super::{Edit, Session, Snapshot, action};
+use super::{Edit, Session, action};
+use crate::i18n::message;
 use heron_dsp_runtime::{midi::MidiFilePreview, tempo::TempoMap};
 use heron_project_document::midi::{MidiImport, MidiTrackTarget};
-use nsh_base::{SliderValue, slider};
 use nsh_core::{
     file_dialog::{FileFilter, OpenDialog},
     prelude::*,
 };
-use std::{io, path::PathBuf, rc::Rc};
-mod markers;
+use std::{collections::BTreeMap, rc::Rc};
 
-fn select_file(session: Rc<Session>, preview: Signal<Option<(PathBuf, MidiFilePreview)>>) {
-    if session.busy.get_untracked() {
+mod instruments;
+pub(super) mod markers;
+
+pub(super) use heron_project_document::midi::MidiImportSource as Source;
+#[derive(Clone, PartialEq)]
+pub(super) struct ImportDialog {
+    pub source: Source,
+    preview: MidiFilePreview,
+    track: Option<String>,
+    tick: u64,
+}
+pub(super) type Pending = Signal<Option<ImportDialog>>;
+
+pub(super) fn next(s: &Rc<Session>) {
+    let item = s.midi_queue.borrow_mut().pop_front();
+    if let Some((src, ch, tick)) = item {
+        preview(s.clone(), s.pending_midi, src, Some((ch, tick)));
+    }
+}
+
+pub(super) fn choose(s: Rc<Session>, dialog: Pending) {
+    if s.busy.get_untracked() {
         return;
     }
-    session.busy.set(true);
-    session.tasks.spawn(async move {
-        let result = async {
-            let Some(file) = pick_paths(
-                OpenDialog::files()
-                    .title(crate::i18n::message("Import Standard MIDI File"))
-                    .filter(FileFilter::new("MIDI", ["mid", "midi"])),
-            )
-            .await?
-            .and_then(|v| v.into_iter().next()) else {
-                return Ok::<_, String>(());
-            };
-            let path = file.clone();
-            let tracks = blocking(move || {
-                let bytes = std::fs::read(path)?;
-                heron_dsp_runtime::midi::preview_smf(&bytes).map_err(io::Error::other)
-            })
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| e.to_string())?;
-            preview.set(Some((file, tracks)));
-            Ok(())
+    s.tasks.spawn(async move {
+        match pick_paths(
+            OpenDialog::files()
+                .title(message("Import Standard MIDI File"))
+                .filter(FileFilter::new("MIDI", ["mid", "midi"])),
+        )
+        .await
+        {
+            Ok(Some(paths)) => {
+                if let Some(file) = paths.into_iter().next() {
+                    preview(s, dialog, Source::File(file), None);
+                }
+            }
+            Ok(None) => {}
+            Err(e) => s.status.set(e.to_string()),
         }
-        .await;
-        if let Err(error) = result {
-            session.status.set(error);
+    });
+}
+pub(super) fn preview(
+    s: Rc<Session>,
+    dialog: Pending,
+    source: Source,
+    position: Option<(Option<String>, u64)>,
+) {
+    if s.busy.get_untracked() {
+        return;
+    }
+    let Some(state) = s.state.get_untracked() else {
+        return;
+    };
+    let Some(doc) = s.document.borrow().clone() else {
+        return;
+    };
+    let (track, tick) = position.unwrap_or_else(|| {
+        let map = TempoMap::new(
+            state.musical.tempo_events,
+            state.musical.time_signature_events,
+        );
+        (
+            Some(s.selected.get_untracked()),
+            map.ok()
+                .and_then(|m| super::timeline::musical_playhead(&s, &m))
+                .unwrap_or(0),
+        )
+    });
+    s.busy.set(true);
+    s.tasks.spawn(async move {
+        let result = match &source {
+            Source::File(path) => {
+                let file = path.clone();
+                blocking(move || {
+                    let b = std::fs::read(file).map_err(|e| e.to_string())?;
+                    heron_dsp_runtime::midi::preview_smf(&b).map_err(|e| e.to_string())
+                })
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r)
+            }
+            Source::Embedded(asset) => doc.midi_preview(asset.id.clone()).await,
+        };
+        match result {
+            Ok(preview) => {
+                s.panels.right.set(Some(super::RightPanel::Media));
+                dialog.set(Some(ImportDialog {
+                    source,
+                    preview,
+                    track,
+                    tick,
+                }));
+            }
+            Err(e) => s.status.set(e),
         }
-        session.busy.set(false);
+        s.busy.set(false);
     });
 }
 
-pub fn panel(session: Rc<Session>, state: &Snapshot) -> impl IntoElement {
-    let music = &state.musical;
-    let preview = signal(None::<(PathBuf, MidiFilePreview)>);
-    let include_tempo = signal(false);
-    let import = session.clone();
-    let edit = session.clone();
-    let bpm = signal(music.tempo_events[0].beats_per_minute);
-    let edits = music.clone();
-    let map = TempoMap::new(
-        music.tempo_events.clone(),
-        music.time_signature_events.clone(),
-    );
-    let meter = music.time_signature_events[0];
-    view()
-        .gap_2()
-        .child(markers::panel(session.clone(), music))
-        .child(
-            view()
-                .flex_row()
-                .gap_2()
-                .items_center()
-                .child(crate::i18n::caption("Musical time").text_lg())
-                .child(text(move || format!("{:.1} BPM", bpm.get())))
-                .child(
-                    slider()
-                        .w(px(140.))
-                        .min(20.)
-                        .max(300.)
-                        .step(0.5)
-                        .value(move || Some(SliderValue::Single(bpm.get())))
-                        .track_class("h-2 rounded bg-slate-700")
-                        .thumb_class("size-4 rounded bg-white")
-                        .on_change(move |v: &SliderValue| {
-                            if let SliderValue::Single(n) = v {
-                                bpm.set(*n);
-                            }
-                        })
-                        .on_change_end(move |v: &SliderValue| {
-                            if let SliderValue::Single(n) = v {
-                                let mut tempos = edits.tempo_events.clone();
-                                tempos[0].beats_per_minute = *n;
-                                edit.edit(Edit::Tempo(tempos, edits.time_signature_events.clone()));
-                            }
-                        }),
-                )
-                .child(text(format!("{}/{}", meter.numerator, meter.denominator)))
-                .child(
-                    [(3, 4), (4, 4), (6, 8)]
-                        .into_iter()
-                        .map(|(n, d)| {
-                            let session = session.clone();
-                            let edit = music.clone();
-                            action(format!("{n}/{d}"), move || {
-                                let mut sig = edit.time_signature_events.clone();
-                                sig[0].numerator = n;
-                                sig[0].denominator = d;
-                                session.edit(Edit::Tempo(edit.tempo_events.clone(), sig));
-                            })
-                        })
-                        .collect::<Vec<_>>(),
-                )
-                .child(action("Import MIDI", move || {
-                    select_file(import.clone(), preview)
-                })),
-        )
-        .child(dynamic(move || {
-            preview.get().map(|(file, tracks)| {
-                let session = session.clone();
-                let map = map.clone();
-                view()
-                    .gap_2()
-                    .child(action(
-                        if include_tempo.get() {
-                            "✓ Import tempo and meter"
-                        } else {
-                            "Import tempo and meter"
-                        },
-                        move || include_tempo.set(!include_tempo.get_untracked()),
-                    ))
-                    .child(
-                        tracks
-                            .tracks
-                            .into_iter()
-                            .map(|track| {
-                                let session = session.clone();
-                                let file = file.clone();
-                                let map = map.clone();
-                                action(
-                                    crate::i18n::formatted(
-                                        "Import track {index} · {name}",
-                                        &[
-                                            ("index", (track.source_track + 1).to_string()),
-                                            ("name", track.name.clone()),
-                                        ],
-                                    ),
-                                    move || {
-                                        let id = session.selected.get_untracked();
-                                        if !session.state.get_untracked().is_some_and(|s| {
-                                            s.channels
-                                                .iter()
-                                                .any(|c| c.id == id && c.kind == "instrument")
-                                        }) {
-                                            session.status.set(
-                                                "Select an instrument channel for this MIDI track"
-                                                    .into(),
-                                            );
-                                            return;
-                                        }
-                                        let tempo = include_tempo.get_untracked();
-                                        let start_tick = if tempo {
-                                            0
-                                        } else {
-                                            map.as_ref()
-                                                .ok()
-                                                .and_then(|m| {
-                                                    super::timeline::musical_playhead(&session, m)
-                                                })
-                                                .unwrap_or(0)
-                                        };
-                                        session.edit(Edit::ImportMidi(
-                                            file.clone(),
-                                            MidiImport {
-                                                tracks: vec![MidiTrackTarget {
-                                                    source_track: track.source_track,
-                                                    channel_id: id,
-                                                }],
-                                                start_tick,
-                                                import_tempo: tempo,
-                                            },
-                                        ));
-                                    },
-                                )
-                            })
-                            .collect::<Vec<_>>(),
-                    )
-            })
-        }))
-        .child(
-            music
-                .midi_clips
-                .iter()
-                .map(|clip| {
-                    text(crate::i18n::formatted(
-                        "MIDI · {channel} · {start}–{end} ticks",
-                        &[
-                            ("channel", clip.channel_id.clone()),
-                            ("start", clip.start_tick.to_string()),
-                            (
-                                "end",
-                                clip.start_tick
-                                    .saturating_add(clip.length_ticks)
-                                    .to_string(),
-                            ),
-                        ],
-                    ))
-                })
-                .collect::<Vec<_>>(),
-        )
+#[derive(Clone, PartialEq)]
+enum Destination {
+    New,
+    Track(String),
+    Ignore,
 }
+pub(super) fn form(s: Rc<Session>, pending: Pending) -> impl IntoElement {
+    dynamic(move || {
+        let ui = pending.get()?;
+        let tracks = s
+            .state
+            .with_untracked(|state| {
+                state.as_ref().map(|snap| {
+                    snap.channels
+                        .iter()
+                        .filter(|ch| ch.id != "metronome" && ch.kind == "instrument")
+                        .map(|ch| (ch.id.clone(), ch.name.clone()))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .unwrap_or_default();
+        let mut options = vec![(Destination::New, message("New instrument track"))];
+        options.extend(
+            tracks
+                .iter()
+                .map(|(id, name)| (Destination::Track(id.clone()), name.clone())),
+        );
+        options.push((Destination::Ignore, message("Ignore")));
+        let options = Rc::new(options);
+        let formats = ui.preview.format;
+        let mapping = signal(
+            ui.preview
+                .tracks
+                .iter()
+                .enumerate()
+                .map(|(i, t)| {
+                    (
+                        t.source_track,
+                        if i == 0 {
+                            ui.track
+                                .as_ref()
+                                .filter(|id| tracks.iter().any(|(t, _)| t == *id))
+                                .map_or(Destination::New, |id| Destination::Track(id.clone()))
+                        } else if formats == heron_dsp_runtime::midi::MidiFileFormat::Format2 {
+                            Destination::Ignore
+                        } else {
+                            Destination::New
+                        },
+                    )
+                })
+                .collect::<BTreeMap<_, _>>(),
+        );
+        let instruments = instruments::Selector::load(s.status);
+        let include = signal(false);
+        let open = signal(None::<usize>);
+        let title = match &ui.source {
+            Source::File(f) => f
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            Source::Embedded(src) => src.name.clone(),
+        };
+        let submit = ui.clone();
+        let apply = s.clone();
+        let cancel = s.clone();
+        let pal = heron_native_ui::palette();
+        Some(view().max_h(px(300.)).p(px(7.)).gap(px(4.)).bg(rgb(pal.raised)).child(text(title).font_weight(FontWeight::SEMIBOLD))
+            .child(scroll().max_h(px(200.)).child(view().gap(px(3.)).child(ui.preview.tracks.into_iter().map(|t|{
+                let n=t.source_track;let choices=options.clone();let labels=options.clone();
+                view().gap(px(2.)).child(text(format!("{}  {}  ·  {} {}",n+1,t.name,t.event_count,message("events"))).text_size(px(10.)))
+                    .child(nsh_base::button().h(px(22.)).bg(rgb(pal.sunken)).on_press(move||open.set(if open.get_untracked()==Some(n){None}else{Some(n)}))
+                        .child(text(move||mapping.with(|m|labels.iter().find(|(d,_)|Some(d)==m.get(&n)).map_or(String::new(),|(_,s)|format!("{s}  ▾")))).text_size(px(10.))))
+                    .child(when(move||open.get()==Some(n),move||{
+                        view().gap(px(1.)).child(choices.iter().map(|(choice,label)|{
+                            let choice=choice.clone();super::action(label.clone(),move||{
+                                mapping.update(|m|{if formats==heron_dsp_runtime::midi::MidiFileFormat::Format2&&choice!=Destination::Ignore{for value in m.values_mut(){*value=Destination::Ignore;}}
+                                    m.insert(n,choice.clone());});open.set(None);
+                            })
+                        }).collect::<Vec<_>>())
+                    }))
+                    .child(when(move||mapping.with(|m|m.get(&n)==Some(&Destination::New)),move||instruments.field(n)))
+            }).collect::<Vec<_>>())))
+            .child(nsh_base::button().on_press(move||include.set(!include.get_untracked())).child(text(move||format!("{}  {}",if include.get(){"☑"}else{"☐"},message("Import tempo and meter"))).text_size(px(10.))))
+            .child(view().flex_row().gap(px(4.)).child(action("Cancel",move||{pending.set(None);next(&cancel);})).child(action("Place tracks",move||{
+                import(apply.clone(),submit.clone(),mapping.get_untracked(),instruments.selected.get_untracked(),include.get_untracked(),pending);
+            }))))
+    })
+}
+fn import(
+    s: Rc<Session>,
+    ui: ImportDialog,
+    mapping: BTreeMap<usize, Destination>,
+    instruments: BTreeMap<usize, crate::plugin_instance::Choice>,
+    tempo: bool,
+    pending: Pending,
+) {
+    if s.busy.get_untracked() {
+        return;
+    }
+    let Some(state) = s.state.get_untracked() else {
+        return;
+    };
+    let Some(doc) = s.document.borrow().clone() else {
+        return;
+    };
+    let mut tracks = Vec::new();
+    let mut new = Vec::new();
+    let op = s.next_operation();
+    let existing = state
+        .channels
+        .iter()
+        .filter(|c| c.kind == "instrument" && c.id != "metronome")
+        .count();
+    for t in &ui.preview.tracks {
+        let channel_id = match mapping.get(&t.source_track) {
+            Some(Destination::Track(id)) => id.clone(),
+            Some(Destination::New) => {
+                let id = format!("instrument-{op}-{}", t.source_track);
+                let name = if t.name.trim().is_empty() {
+                    format!("{} {}", message("Instrument"), existing + new.len() + 1)
+                } else {
+                    t.name.clone()
+                };
+                let instrument = instruments.get(&t.source_track).map(|choice| {
+                    choice
+                        .clone()
+                        .into_slot(format!("{id}-instrument"), id.clone(), 0)
+                });
+                new.push(heron_project_document::midi::NewMidiChannel {
+                    id: id.clone(),
+                    name,
+                    instrument,
+                });
+                id
+            }
+            _ => continue,
+        };
+        tracks.push(MidiTrackTarget {
+            channel_id,
+            source_track: t.source_track,
+        });
+    }
+    let Some(first) = tracks.first() else { return };
+    let clip = format!("{op}/{}", first.source_track);
+    let selected = first.channel_id.clone();
+    let plan = MidiImport {
+        tracks,
+        start_tick: if tempo { 0 } else { ui.tick },
+        import_tempo: tempo,
+    };
+    s.busy.set(true);
+    s.tasks.spawn(async move {
+        let result = async {
+            let next = doc
+                .edit(Edit::ImportMidi(ui.source, plan, new), &state, op)
+                .await?;
+            s.state.set(Some(next.clone()));
+            s.selected.set(selected);
+            s.selected_midi.set(clip);
+            pending.set(None);
+            if s.deployed.get() {
+                s.deploy(&doc, &next).await?;
+            }
+            Ok::<(), String>(())
+        }
+        .await;
+        s.status.set(result.err().unwrap_or_default());
+        s.busy.set(false);
+        if pending.get_untracked().is_none() {
+            next(&s);
+        }
+    });
+}
+pub(super) mod display;

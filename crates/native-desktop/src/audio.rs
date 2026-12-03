@@ -14,6 +14,8 @@ use nsh_core::prelude::{Signal, run_on_main_thread, spawn, timer};
 use tokio::sync::Notify;
 
 pub struct AudioSession {
+    pub(crate) midi_config:
+        tokio::sync::Mutex<Option<heron_dsp_runtime::protocol::MidiSyncPreferences>>,
     pub host: EmbeddedAudioHost,
     wake: Arc<Notify>,
     next_request: AtomicU64,
@@ -31,11 +33,14 @@ impl AudioSession {
         let wake = Arc::new(Notify::new());
         let ui_wake = Arc::clone(&wake);
         let host = EmbeddedAudioHost::start(
-            crate::preferences::get().runtime(),
+            crate::preferences::options::Options::read()
+                .unwrap_or_default()
+                .runtime(),
             None,
             Some(Arc::new(move || ui_wake.notify_one())),
         )?;
         Ok(Arc::new(Self {
+            midi_config: Default::default(),
             host,
             wake,
             next_request: AtomicU64::new(1),
@@ -103,7 +108,12 @@ impl AudioSession {
         }
     }
 
-    pub fn drive(self: &Arc<Self>, clock: Signal<String>, meters: Signal<Vec<EmbeddedMeter>>) {
+    pub fn drive(
+        self: &Arc<Self>,
+        clock: Signal<String>,
+        meters: Signal<Vec<EmbeddedMeter>>,
+        transport: Signal<u32>,
+    ) {
         let session = Arc::clone(self);
         spawn(async move {
             loop {
@@ -124,6 +134,9 @@ impl AudioSession {
         spawn(async move {
             loop {
                 let frame = session.host.telemetry();
+                if transport.get_untracked() != frame.transport_state {
+                    transport.set(frame.transport_state);
+                }
                 if meters.with_untracked(|previous| previous != &frame.meters) {
                     meters.set(frame.meters);
                 }

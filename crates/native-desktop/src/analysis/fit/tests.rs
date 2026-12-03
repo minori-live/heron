@@ -24,6 +24,7 @@ fn recovers_shelf_bell_and_independent_output_gain() {
         hz,
         db,
         rate: 48000.,
+        mid_side: false,
         input: 0,
         output: 0,
         quality: Ok(vec![]),

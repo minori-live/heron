@@ -37,7 +37,19 @@ fn verify_sweeps(plugin: Option<PluginLocator>) {
         ..Default::default()
     };
     let chains = Chains {
-        primary: plugin.into_iter().collect(),
+        primary: plugin
+            .into_iter()
+            .map(|locator| {
+                crate::analysis::Slot::new(crate::plugin_instance::Choice {
+                    name: "Unity".into(),
+                    instrument: false,
+                    locator,
+                    builtin: None,
+                    ara_factory_class_id: None,
+                    audio: Default::default(),
+                })
+            })
+            .collect(),
         comparison: None,
     };
     let run = Measurement::start(session.clone(), chains.clone(), settings.clone()).unwrap();
@@ -47,7 +59,10 @@ fn verify_sweeps(plugin: Option<PluginLocator>) {
     ));
     let run = Measurement::start(session.clone(), chains, settings).unwrap();
     let plots = match await_measurement(&session, &run, false) {
-        Update::Measured(plots) => plots,
+        Update::Measured(mut reports) => {
+            assert_eq!(reports.len(), 1);
+            reports.pop().unwrap()
+        }
         Update::Failed(err) => panic!("measurement failed: {err}"),
         _ => panic!("expected completed measurement"),
     };

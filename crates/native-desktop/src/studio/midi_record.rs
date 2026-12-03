@@ -232,6 +232,7 @@ pub fn panel(s: Rc<Session>, state: &Snapshot) -> impl IntoElement + use<> {
                 row = row.child(
                     view()
                         .flex_row()
+                        .flex_wrap()
                         .gap_1()
                         .child(text(t.recording.track_id.clone()))
                         .child(action("Recover take", move || {

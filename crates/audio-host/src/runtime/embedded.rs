@@ -481,6 +481,10 @@ impl EmbeddedAudioHost {
         stable_runtime_handle(1, id)
     }
 
+    pub fn mixer_send_handle(id: &str) -> u32 {
+        stable_runtime_handle(2, id)
+    }
+
     pub fn next_parameter_sequence(&self) -> u64 {
         self.state
             .parameter_sequence

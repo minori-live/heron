@@ -1,0 +1,287 @@
+use super::{action, welcome};
+use crate::{
+    audio::AudioSession,
+    builtin,
+    i18n::{caption, message},
+    plugin_instance,
+    tasks::WindowTasks,
+};
+use heron_dsp_runtime::protocol::{
+    AudioBenchmarkReport, BinaryPayload, ControlCommand, ControlResult, PluginStateEnvelope,
+};
+use heron_native_ui::palette;
+use nsh_core::prelude::*;
+use std::{hint::black_box, rc::Rc, sync::Arc, time::Instant};
+
+#[derive(Clone, PartialEq)]
+struct Report {
+    dsp: AudioBenchmarkReport,
+    requests: Metric,
+    concurrent: Metric,
+    telemetry: Metric,
+}
+#[derive(Clone, PartialEq)]
+struct Metric {
+    p50: f64,
+    p99: f64,
+    rate: f64,
+}
+impl Metric {
+    fn measured(mut samples: Vec<f64>, operations: usize, start: Instant) -> Self {
+        let rate = operations as f64 / start.elapsed().as_secs_f64();
+        samples.sort_by(f64::total_cmp);
+        let percentile = |q: usize| samples[(samples.len() * q).div_ceil(100) - 1];
+        Self {
+            p50: percentile(50),
+            p99: percentile(99),
+            rate,
+        }
+    }
+}
+async fn echo(audio: &AudioSession, payload: &BinaryPayload) -> Result<(), String> {
+    match audio
+        .request(ControlCommand::BenchmarkEcho {
+            payload: payload.clone(),
+        })
+        .await?
+    {
+        ControlResult::BenchmarkEcho { payload: returned } if returned == *payload => Ok(()),
+        _ => Err(message("Unexpected audio engine response")),
+    }
+}
+async fn suite(audio: &Arc<AudioSession>) -> Result<Report, String> {
+    let locator = blocking(|| {
+        let gain = builtin::inventory()?
+            .into_iter()
+            .find(|p| p.builtin_id == "live.minori.heron.gain")
+            .ok_or("Heron Gain is unavailable")?;
+        builtin::resolve(&gain.builtin_id, &gain.portable_locator(), false)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let prefix = uuid::Uuid::new_v4();
+    let mut instances = Vec::new();
+    let routing = Default::default();
+    let result = async {
+        for index in 0..64 {
+            let id = format!("benchmark-{prefix}-{index}");
+            plugin_instance::load(
+                audio,
+                &id,
+                plugin_instance::Load {
+                    locator: locator.clone(),
+                    instrument: false,
+                    state: PluginStateEnvelope {
+                        version: 1,
+                        chunks: Vec::new(),
+                    },
+                    rate: 48_000,
+                    ara_factory_class_id: None,
+                    routing: &routing,
+                },
+            )
+            .await?;
+            instances.push(id);
+        }
+        let ControlResult::AudioBenchmark { report } = audio
+            .request(ControlCommand::RunAudioBenchmark {
+                plugin_instance_ids: instances.clone(),
+            })
+            .await?
+        else {
+            return Err(message("Unexpected audio engine response"));
+        };
+        Ok(report)
+    }
+    .await;
+    let mut cleanup = Ok(());
+    for id in instances.iter().rev() {
+        if let Err(error) = plugin_instance::unload(audio, id).await {
+            cleanup = Err(error);
+        }
+    }
+    let dsp = result?;
+    cleanup?;
+    // Use the same workloads as the Electron diagnostics. Concurrent requests
+    // resolve independently through the Rust host's request IDs.
+    let native = Arc::clone(audio);
+    let (requests, concurrent, telemetry) = blocking(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .map_err(|e| e.to_string())?;
+        runtime.block_on(boundary(native))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(Report {
+        dsp,
+        requests,
+        concurrent,
+        telemetry,
+    })
+}
+async fn boundary(audio: Arc<AudioSession>) -> Result<(Metric, Metric, Metric), String> {
+    let payload = BinaryPayload::inline(vec![0xa5; 256]);
+    for _ in 0..4 {
+        echo(&audio, &payload).await?;
+    }
+    let start = Instant::now();
+    let mut samples = Vec::with_capacity(50);
+    for _ in 0..50 {
+        let t = Instant::now();
+        echo(&audio, &payload).await?;
+        samples.push(t.elapsed().as_secs_f64() * 1e6);
+    }
+    let inline = Metric::measured(samples, 50, start);
+    let start = Instant::now();
+    let mut pending = tokio::task::JoinSet::new();
+    for _ in 0..32 {
+        let audio = Arc::clone(&audio);
+        let payload = payload.clone();
+        pending.spawn(async move {
+            let t = Instant::now();
+            echo(&audio, &payload).await?;
+            Ok::<_, String>(t.elapsed().as_secs_f64() * 1e6)
+        });
+    }
+    let mut samples = Vec::with_capacity(32);
+    while let Some(response) = pending.join_next().await {
+        samples.push(response.map_err(|e| e.to_string())??);
+    }
+    let concurrent = Metric::measured(samples, 32, start);
+    let start = Instant::now();
+    let mut samples = Vec::with_capacity(1000);
+    for _ in 0..1000 {
+        let t = Instant::now();
+        black_box(audio.host.telemetry());
+        samples.push(t.elapsed().as_secs_f64() * 1e6);
+    }
+    Ok((inline, concurrent, Metric::measured(samples, 1000, start)))
+}
+
+impl Report {
+    fn rating(&self) -> &'static str {
+        let dsp = self.dsp.worst_p99_deadline_utilization_percent;
+        let dsp_rank = [20., 40., 70.]
+            .into_iter()
+            .filter(|threshold| dsp > *threshold)
+            .count();
+        let bridge = (1000. / self.requests.p99).min(self.concurrent.rate / 5000.);
+        let bridge_rank = if cfg!(debug_assertions) {
+            0
+        } else {
+            [1., 0.75, 0.5]
+                .into_iter()
+                .filter(|threshold| bridge < *threshold)
+                .count()
+        };
+        ["Excellent", "Good", "Basic", "Limited headroom"][dsp_rank.max(bridge_rank)]
+    }
+}
+#[derive(Clone)]
+pub(super) struct Benchmark {
+    pub(super) running: Signal<bool>,
+    report: Signal<Option<Result<Rc<Report>, String>>>,
+    tasks: WindowTasks,
+    audio: Arc<AudioSession>,
+}
+impl Benchmark {
+    pub(super) fn new(audio: Arc<AudioSession>) -> Self {
+        Self {
+            audio,
+            running: signal(false),
+            report: signal(None),
+            tasks: WindowTasks::here(),
+        }
+    }
+    fn run(&self) {
+        if self.running.get_untracked() {
+            return;
+        }
+        self.running.set(true);
+        let this = self.clone();
+        self.tasks.spawn(async move {
+            let report = suite(&this.audio).await.map(Rc::new);
+            this.report.set(Some(report));
+            this.running.set(false);
+        });
+    }
+    pub(super) fn panel(&self) -> impl IntoElement + use<> {
+        let this = self.clone();
+        dynamic(move || {
+            if this.running.get() {
+                return view()
+                    .items_center()
+                    .justify_center()
+                    .h(px(260.))
+                    .child(heron_native_ui::heading(|| {
+                        message("Measuring engine paths…")
+                    }))
+                    .into_element();
+            }
+            let report = this.report.get();
+            let again = this.clone();
+            let mut body = view().p(px(24.)).gap(px(16.));
+            let next = match report {
+                None => {
+                    body=body.child(welcome::copy("Runs a short local test of DSP deadlines with bundled VST3 effects and the embedded native bridge. It does not use your audio devices or change the project.",14.))
+                        .child(heron_native_ui::heading(||message("Before you start"))).child(welcome::copy("Pause playback and close CPU-heavy apps for a representative result.",13.));
+                    "Run benchmark"
+                }
+                Some(Err(e)) => {
+                    body = body
+                        .child(heron_native_ui::heading(|| {
+                            message("Performance test did not finish")
+                        }))
+                        .child(text(e));
+                    "Try again"
+                }
+                Some(Ok(r)) => {
+                    let worst = r.dsp.worst_p99_deadline_utilization_percent;
+                    let rank = r.rating();
+                    body = body
+                        .child(heron_native_ui::heading(move || message(rank)))
+                        .child(text(format!(
+                            "p99  {:.1}%     ·     {:.1}×     ·     {:.0} ms",
+                            worst, r.dsp.overall_realtime_factor, r.dsp.duration_ms
+                        )))
+                        .child(caption("Block deadline stability"));
+                    for s in &r.dsp.scenarios {
+                        body=body.child(view().py(px(6.)).border_b_1().border_color(||rgb(palette().border)).gap(px(3.)).child(text(message(&s.label)).font_weight(FontWeight::SEMIBOLD))
+                            .child(text(format!("{} Hz  ·  {} frames  ·  {} VST3  ·  {:.2} ms p99 / {:.2} ms  ·  {} / {} late",s.sample_rate,s.block_size,s.plugins,s.p99_block_ms,s.buffer_budget_ms,s.deadline_misses,s.measured_blocks)).text_size(px(12.))));
+                    }
+                    body = body.child(caption("Embedded runtime bridge"));
+                    for (title, m) in [
+                        ("Embedded control payload", &r.requests),
+                        ("Concurrent response routing", &r.concurrent),
+                        ("Direct telemetry read", &r.telemetry),
+                    ] {
+                        body = body.child(
+                            view()
+                                .flex_row()
+                                .justify_between()
+                                .child(caption(title))
+                                .child(
+                                    text(format!(
+                                        "p50 {:.1} µs   p99 {:.1} µs   {:.0}/s",
+                                        m.p50, m.p99, m.rate
+                                    ))
+                                    .font_family("Cascadia Mono")
+                                    .text_size(px(11.)),
+                                ),
+                        );
+                    }
+                    "Run again"
+                }
+            };
+            body.child(
+                view()
+                    .flex_row()
+                    .justify_end()
+                    .child(action(next, move || again.run())),
+            )
+            .into_element()
+        })
+    }
+}

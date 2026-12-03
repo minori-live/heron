@@ -244,6 +244,10 @@ fn stable_note_edits_and_region_trim_survive_recovery_and_undo() {
     let clip = music.midi_clips[0].id.clone();
     let imported_note = music.note_ids[&clip][0].clone();
     doc.create_midi_clip("keys", 200, 960, 3, "empty").unwrap();
+    assert_eq!(
+        doc.musical_arrangement().unwrap().clip_names["empty"],
+        "MIDI Clip 2"
+    );
     doc.save().unwrap();
     let new_note = LiveMidiNote {
         start_tick: 30,
@@ -358,4 +362,145 @@ fn stable_note_edits_and_region_trim_survive_recovery_and_undo() {
     drop(doc);
     let reopened = StudioDocument::open(&path, tmp.path(), OpenMode::Ask).unwrap();
     assert_eq!(reopened.musical_arrangement().unwrap(), edited);
+}
+
+#[test]
+fn mapped_midi_import_tracks_rollback_replay_and_reuse_embedded_source() {
+    use heron_project_document::midi::{MidiImportSource, MidiPlacement};
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("map.hrs");
+    let file = tmp.path().join("Keys.mid");
+    fs::write(
+        &file,
+        smf(
+            1,
+            480,
+            &[
+                &[
+                    0, 0xff, 3, 4, b'K', b'e', b'y', b's', 0, 0x90, 60, 100, 0x83, 0x60, 0x80, 60,
+                    32, 0, 0xff, 0x2f, 0,
+                ],
+                &[0, 0x90, 64, 110, 0x83, 0x60, 0x80, 64, 48, 0, 0xff, 0x2f, 0],
+            ],
+        ),
+    )
+    .unwrap();
+    let mut doc = StudioDocument::create(&path, tmp.path()).unwrap();
+    let source = MidiImportSource::File(file.clone());
+    let channels = vec![
+        heron_project_document::midi::NewMidiChannel {
+            id: "part1".into(),
+            name: "Right".into(),
+            instrument: Some(heron_project_document::studio_plugins::PluginSlot {
+                id: "piano".into(),
+                channel: "part1".into(),
+                name: "Piano".into(),
+                slot: 0,
+                instrument: true,
+                locator: heron_dsp_runtime::protocol::PluginLocator {
+                    format: heron_dsp_runtime::protocol::PluginFormat::Vst3,
+                    artifact_path: "Piano.vst3".into(),
+                    native_id: "piano".into(),
+                },
+                builtin: None,
+                ara_factory_class_id: None,
+                audio: Default::default(),
+            }),
+        },
+        heron_project_document::midi::NewMidiChannel {
+            id: "part2".into(),
+            name: "Left".into(),
+            instrument: None,
+        },
+    ];
+    let plan = MidiImport {
+        tracks: vec![target(0, "part1"), target(1, "part2")],
+        start_tick: 480,
+        import_tempo: false,
+    };
+    let mut invalid = plan.clone();
+    invalid.tracks[1].source_track = 5;
+    assert!(
+        doc.import_mapped_midi(&source, &invalid, &channels, 0, "invalid")
+            .is_err()
+    );
+    assert!(!doc.channels().unwrap().iter().any(|c| c.id == "part1"));
+    doc.import_mapped_midi(&source, &plan, &channels, 0, "map")
+        .unwrap();
+    doc.import_mapped_midi(&source, &plan, &channels, 0, "map")
+        .unwrap();
+    let imported = doc.musical_arrangement().unwrap();
+    assert_eq!(imported.midi_clips.len(), 2);
+    assert_eq!(imported.clip_names["map/0"], "Keys");
+    assert_eq!(imported.clip_names["map/1"], "MIDI Track 2");
+    assert!(doc.plugins().unwrap().iter().any(|p| p.slot.id == "piano"));
+    doc.undo(1, "undo-map").unwrap();
+    assert!(!doc.plugins().unwrap().iter().any(|p| p.slot.id == "piano"));
+    assert!(doc.musical_arrangement().unwrap().midi_clips.is_empty());
+    assert!(
+        !doc.channels()
+            .unwrap()
+            .iter()
+            .any(|c| c.id == "part1" || c.id == "part2")
+    );
+    doc.redo(2, "redo-map").unwrap();
+    assert!(doc.plugins().unwrap().iter().any(|p| p.slot.id == "piano"));
+    fs::remove_file(&file).unwrap();
+    let saved = doc.midi_sources().unwrap().pop().unwrap();
+    doc.import_mapped_midi(&MidiImportSource::Embedded(saved), &plan, &[], 3, "repeat")
+        .unwrap();
+    let clip = doc
+        .musical_arrangement()
+        .unwrap()
+        .midi_clips
+        .into_iter()
+        .find(|c| c.id == "repeat/0")
+        .unwrap();
+    let half = clip.length_ticks / 2;
+    let right = MidiPlacement {
+        channel_id: clip.channel_id.clone(),
+        start_tick: clip.start_tick + half,
+        source_offset_ticks: half,
+        length_ticks: clip.length_ticks - half,
+    };
+    doc.copy_midi_region(&clip, &right, true, 4, "split")
+        .unwrap();
+    let graph = doc.musical_arrangement().unwrap();
+    assert_eq!(graph.clip_names[&clip.id], "Keys");
+    assert_eq!(graph.clip_names["split"], "Keys");
+    assert_eq!(
+        graph
+            .midi_clips
+            .iter()
+            .find(|c| c.id == clip.id)
+            .unwrap()
+            .length_ticks,
+        half
+    );
+    assert_eq!(
+        graph
+            .midi_clips
+            .iter()
+            .find(|c| c.id == "split")
+            .unwrap()
+            .source_offset_ticks,
+        half
+    );
+    doc.undo(5, "undo-split").unwrap();
+    assert_eq!(
+        doc.musical_arrangement()
+            .unwrap()
+            .midi_clips
+            .iter()
+            .find(|c| c.id == clip.id),
+        Some(&clip)
+    );
+    doc.copy_midi_region(&clip, &right, false, 6, "duplicate")
+        .unwrap();
+    doc.save().unwrap();
+    drop(doc);
+    let reopened = StudioDocument::open(&path, tmp.path(), OpenMode::Saved).unwrap();
+    let names = reopened.musical_arrangement().unwrap().clip_names;
+    assert_eq!(names["duplicate"], "Keys");
+    assert!(!names.contains_key("split"));
 }

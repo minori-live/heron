@@ -1,12 +1,5 @@
-use super::{Edit, Session, action};
+use super::{Edit, Session, Snapshot};
 use crate::arrangement::PROJECT_SAMPLE_RATE;
-use heron_project_document::{Asset, AudioClip, AudioPlacement};
-use nsh_base::{SliderValue, button, slider};
-use nsh_core::prelude::*;
-use std::rc::Rc;
-
-const REGION_HEIGHT: f32 = 43.;
-
 pub(super) fn playhead(s: &Session) -> Option<i64> {
     if let Some(frame) = s.pending_seek.get() {
         return Some(frame);
@@ -21,201 +14,6 @@ pub(super) fn playhead(s: &Session) -> Option<i64> {
     i64::try_from(frames).ok()
 }
 
-pub fn panel(session: Rc<Session>) -> impl IntoElement {
-    let selected = session.selected_region;
-    let origin = signal(0_i64);
-    let span = signal(i64::from(PROJECT_SAMPLE_RATE) * 8);
-    dynamic(move || {
-        let state = session.state.get()?;
-        if state.clips.is_empty() {
-            return None;
-        }
-        let start = origin.get();
-        let length = span.get();
-        let lane_width = (window().width.0 - 48.).max(1.);
-        let scale = f64::from(lane_width) / length as f64;
-        let follow = session.clone();
-        let seek = session.clone();
-        let position = signal(
-            playhead(&session)
-                .unwrap_or(start)
-                .clamp(start, start.saturating_add(length)) as f64,
-        );
-        let mut lanes = view()
-            .gap_2()
-            .child(
-                view()
-                    .flex_row()
-                    .gap_2()
-                    .items_center()
-                    .child(crate::i18n::caption("Audio timeline").text_lg())
-                    .child(action("◀", move || {
-                        origin.set(start.saturating_sub(length).max(0))
-                    }))
-                    .child(text(format!(
-                        "{:.2}–{:.2} s",
-                        start as f64 / PROJECT_SAMPLE_RATE as f64,
-                        start.saturating_add(length) as f64 / PROJECT_SAMPLE_RATE as f64
-                    )))
-                    .child(action("▶", move || {
-                        origin.set(start.saturating_add(length))
-                    }))
-                    .child(action("Zoom in", move || span.set((length / 2).max(480))))
-                    .child(action("Zoom out", move || {
-                        span.set((length * 2).min(1 << 40))
-                    }))
-                    .child(action("Show playhead", move || {
-                        if let Some(frame) = playhead(&follow) {
-                            origin.set(frame / length * length)
-                        }
-                    })),
-            )
-            .child(
-                slider()
-                    .w(px(lane_width))
-                    .min(start as f64)
-                    .max(start.saturating_add(length) as f64)
-                    .step(1.)
-                    .value(move || Some(SliderValue::Single(position.get())))
-                    .track_class("h-2 rounded bg-slate-700")
-                    .thumb_class("size-4 rounded bg-white")
-                    .on_change(move |v: &SliderValue| {
-                        if let SliderValue::Single(frame) = v {
-                            position.set(*frame)
-                        }
-                    })
-                    .on_change_end(move |v: &SliderValue| {
-                        let SliderValue::Single(frame) = v else {
-                            return;
-                        };
-                        let project_frame = frame.round() as i64;
-                        let seek = seek.clone();
-                        seek.tasks.spawn(async move {
-                            if let Err(e) = seek.seek_to(project_frame).await {
-                                seek.status.set(e)
-                            }
-                        });
-                    }),
-            );
-        for channel in state.channels.iter().filter(|c| c.kind == "audio") {
-            let mut track = view()
-                .relative()
-                .w(px(lane_width))
-                .overflow_hidden()
-                .bg(rgb(0x26313a));
-            let mut row_ends: Vec<f32> = Vec::new();
-            let mut clips: Vec<_> = state
-                .clips
-                .iter()
-                .filter(|c| c.placement.channel_id == channel.id)
-                .collect();
-            clips.sort_by_key(|clip| clip.placement.start_frame);
-            for clip in clips {
-                let Some(asset) = state.assets.iter().find(|asset| asset.id == clip.asset_id)
-                else {
-                    continue;
-                };
-                let p = &clip.placement;
-                let x = (p.start_frame - start) as f64 * scale;
-                let end = x + p.length as f64 * PROJECT_SAMPLE_RATE as f64
-                    / asset.sample_rate as f64
-                    * scale;
-                if end <= 0. || x >= f64::from(lane_width) {
-                    continue;
-                }
-                let left = x.max(0.) as f32;
-                let right = end.min(f64::from(lane_width)) as f32;
-                let width = (right - left).max(3.).min(lane_width - left);
-                let row = row_ends
-                    .iter()
-                    .position(|end| *end <= left)
-                    .unwrap_or(row_ends.len());
-                if row == row_ends.len() {
-                    row_ends.push(right);
-                } else {
-                    row_ends[row] = right;
-                }
-                let source_frame = |position: f64| {
-                    p.source_offset
-                        .saturating_add(
-                            (((position - x) / (end - x)).clamp(0., 1.) * p.length as f64).round()
-                                as u64,
-                        )
-                        .min(p.source_offset + p.length)
-                };
-                let visible = source_frame(x.max(0.))..source_frame(end.min(f64::from(lane_width)));
-                let wave = crate::wave::region(
-                    state.path.clone(),
-                    crate::arrangement::media_range(asset),
-                    visible,
-                    width,
-                );
-                let session = session.clone();
-                let track_selection = session.selected;
-                let channel_id = channel.id.clone();
-                let id = clip.id.clone();
-                let select_id = id.clone();
-                let placement = p.clone();
-                let active = selected.get() == id;
-                track = track.child(
-                    view()
-                        .absolute()
-                        .left(px(left))
-                        .top(px(row as f32 * REGION_HEIGHT))
-                        .w(px(width))
-                        .overflow_hidden()
-                        .on_pan_end(move |event: &PanEvent| {
-                            if event.cancelled {
-                                return;
-                            }
-                            let delta = (f64::from(event.translation.x.0) / scale).round() as i64;
-                            if delta != 0 {
-                                let mut next = placement.clone();
-                                next.start_frame = next.start_frame.saturating_add(delta).max(0);
-                                selected.set(id.clone());
-                                session.edit(Edit::Region(id.clone(), Some(next)));
-                            }
-                        })
-                        .child(
-                            button()
-                                .w(px(width))
-                                .h(px(REGION_HEIGHT))
-                                .overflow_hidden()
-                                .bg(rgb(if active { 0x417f76 } else { 0x365a6a }))
-                                .accessibility_label(asset.name.clone())
-                                .on_press(move || {
-                                    track_selection.set(channel_id.clone());
-                                    selected.set(select_id.clone());
-                                })
-                                .child(view().child(text(asset.name.clone())).child(wave)),
-                        ),
-                );
-            }
-            let select = session.selected;
-            let channel_id = channel.id.clone();
-            let label = channel.name.clone();
-            lanes = lanes.child(
-                view()
-                    .child(
-                        button()
-                            .px(px(5.))
-                            .py(px(2.))
-                            .accessibility_label(label.clone())
-                            .on_press(move || select.set(channel_id.clone()))
-                            .child(text(label)),
-                    )
-                    .child(track.h(px(row_ends.len().max(1) as f32 * REGION_HEIGHT))),
-            );
-        }
-        if let Some(clip) = state.clips.iter().find(|c| c.id == selected.get())
-            && let Some(asset) = state.assets.iter().find(|a| a.id == clip.asset_id)
-        {
-            lanes = lanes.child(inspector(session.clone(), clip, asset));
-        }
-        Some(lanes)
-    })
-}
-
 pub(super) fn musical_playhead(
     s: &Session,
     tempo: &heron_dsp_runtime::tempo::TempoMap,
@@ -225,132 +23,555 @@ pub(super) fn musical_playhead(
         .ok()
 }
 
-#[derive(Clone, Copy)]
-enum RegionAction {
-    Move,
-    Track,
-    TrimStart,
-    TrimEnd,
-    Restore,
-    FadeIn,
-    FadeOut,
-    ClearFades,
-}
+mod clips;
+pub(in crate::studio) mod commands;
+pub(in crate::studio) mod drop;
+mod globals;
+pub(in crate::studio) mod grid;
+mod inspector;
+mod toolbar;
+mod track;
+use crate::i18n::{caption, message};
+pub(super) use grid::Viewport;
+use grid::{Beat, Grid, QUARTER, RULER, beats, rail};
+use heron_dsp_runtime::tempo::TempoMap;
+use heron_native_ui::palette;
+pub(super) use inspector::region_inspector;
 
-fn change(
-    action: RegionAction,
-    session: &Session,
-    original: &AudioPlacement,
-    asset: &Asset,
-) -> Option<AudioPlacement> {
-    let mut p = original.clone();
-    match action {
-        RegionAction::Move => p.start_frame = playhead(session)?,
-        RegionAction::Track => p.channel_id = session.selected.get_untracked(),
-        RegionAction::TrimStart | RegionAction::TrimEnd => {
-            let head = playhead(session)?;
-            let distance = u64::try_from(head.checked_sub(p.start_frame)?).ok()?;
-            let source = u64::try_from(
-                u128::from(distance) * u128::from(asset.sample_rate)
-                    / u128::from(PROJECT_SAMPLE_RATE),
+use nsh_core::prelude::*;
+use std::rc::Rc;
+
+pub(super) fn panel(session: Rc<Session>) -> impl IntoElement {
+    let v = session.viewport;
+    let marker_session = session.clone();
+    let export = session.clone();
+    let focus = session.piano_focus;
+    let media = session.media_focus;
+    let p = palette();
+    view()
+        .flex_1()
+        .min_h(px(0.))
+        .bg(rgb(p.canvas))
+        .overflow_hidden()
+        .focusable(true)
+        .on_focus(move || {
+            focus.set(false);
+            media.set(false);
+        })
+        .on_press(move || {
+            focus.set(false);
+            media.set(false);
+        })
+        .on_layout(move |b: &Bounds<Points>| {
+            let w = (b.size.width.0 - rail()).max(1.);
+            if w != v.width.get_untracked() {
+                v.width.set(w);
+            }
+        })
+        .child(toolbar::toolbar(v))
+        .child(when(
+            move || v.globals.get() && marker_session.panels.markers.get(),
+            {
+                let s = session.clone();
+                move || {
+                    let state = s.state.get()?;
+                    Some(super::musical::markers::panel(s.clone(), &state.musical))
+                }
+            },
+        ))
+        .child(when(
+            {
+                let show = session.panels.export;
+                move || show.get()
+            },
+            move || super::bounce::panel(export.clone()),
+        ))
+        .child(dynamic(move || {
+            let state = session.state.get()?;
+            let map = Rc::new(
+                TempoMap::new(
+                    state.musical.tempo_events.clone(),
+                    state.musical.time_signature_events.clone(),
+                )
+                .ok()?,
+            );
+            let g = v.grid();
+
+            let amp = v.amplitude.get();
+            let marks = beats(g, &state.musical.time_signature_events);
+            let stack = view().flex_1().min_h(px(0.));
+
+            let mut rows = view().flex_grow(1.).bg(rgb(p.sunken));
+            rows = rows.child(ruler(session.clone(), map.clone(), g, &marks));
+            if v.globals.get() {
+                rows = rows.child(globals::lanes(
+                    session.clone(),
+                    &state,
+                    g,
+                    &marks,
+                    map.clone(),
+                ));
+            }
+            let tracks: Vec<_> = state
+                .channels
+                .iter()
+                .filter(|c| {
+                    c.id != "metronome" && matches!(c.kind.as_str(), "audio" | "instrument")
+                })
+                .collect();
+            let targets: Rc<Vec<_>> = Rc::new(
+                tracks
+                    .iter()
+                    .map(|c| (c.id.clone(), c.kind.clone(), v.track_height(&c.id)))
+                    .collect(),
+            );
+            for (index, ch) in tracks.iter().enumerate() {
+                let h = targets[index].2;
+                let s = session.clone();
+                let track = ch.id.clone();
+                let midi = ch.kind == "instrument";
+                let playable = map.clone();
+                let mut lane = view()
+                    .relative()
+                    .flex_1()
+                    .h(px(h))
+                    .overflow_hidden()
+                    .bg(rgb(if index % 2 == 0 {
+                        p.lane
+                    } else {
+                        p.lane_stripe
+                    }))
+                    .border_b_1()
+                    .border_color(rgb(p.border))
+                    .on_press(move |e: &PressEvent| {
+                        s.selected.set(track.clone());
+                        s.selected_region.set(String::new());
+                        s.selected_midi.set(String::new());
+                        if midi && e.clicks >= 2 {
+                            let tick = g.tick(e.position.x.0);
+                            let start = tick / QUARTER * QUARTER;
+                            s.edit(Edit::NewMidiClip {
+                                channel: track.clone(),
+                                start,
+                                length: bar_length(&playable, start),
+                            });
+                            s.panels.dock.set(Some(super::Dock::PianoRoll));
+                        } else {
+                            seek(&s, g.frame(&playable, e.position.x.0));
+                        }
+                    })
+                    .child(lines(g, &marks, h));
+                lane = clips::regions(
+                    lane,
+                    &session,
+                    &state,
+                    ch,
+                    index,
+                    targets.clone(),
+                    map.clone(),
+                    g,
+                    h,
+                    amp,
+                );
+                lane = lane.child(cursor(&session, map.clone(), g, h));
+                rows = rows.child(
+                    view()
+                        .flex_row()
+                        .flex_shrink_0()
+                        .h(px(h))
+                        .child(track::header(
+                            session.clone(),
+                            &state,
+                            ch,
+                            index + 1,
+                            targets.clone(),
+                        ))
+                        .child(lane),
+                );
+            }
+            let extra = 300.;
+            rows = rows.child(
+                view()
+                    .flex_row()
+                    .h(px(extra))
+                    .child(
+                        view()
+                            .w(px(rail()))
+                            .bg(rgb(p.surface))
+                            .border_r_1()
+                            .border_color(rgb(p.border)),
+                    )
+                    .child(
+                        view()
+                            .flex_1()
+                            .relative()
+                            .overflow_hidden()
+                            .child(lines(g, &marks, extra))
+                            .child(cursor(&session, map.clone(), g, extra)),
+                    ),
+            );
+            let importer = session.clone();
+            Some(
+                stack
+                    .child(
+                        scroll()
+                            .element_ref(&v.canvas)
+                            .content_offset(point(px(0.), px(v.offset.get_untracked())))
+                            .flex_1()
+                            .min_h(px(0.))
+                            .on_scroll(move |e: &ScrollEvent| v.offset.set(e.offset.y.0))
+                            .on_file_drop(move |e: &FileDropEvent| {
+                                drop::place(
+                                    importer.clone(),
+                                    e.uris
+                                        .iter()
+                                        .filter_map(|u| nsh_core::access::file_url_path(u))
+                                        .map(drop::Media::File)
+                                        .collect(),
+                                    e.page_position,
+                                )
+                            })
+                            .on_wheel(move |e: &WheelEvent| {
+                                let d = e.delta.points(px(32.));
+                                if e.modifiers.ctrl || e.modifiers.cmd {
+                                    v.zoom(
+                                        if d.y.0 > 0. { 0.8 } else { 1.25 },
+                                        (e.position.x.0 - rail()).max(0.),
+                                    );
+                                } else if e.modifiers.shift || d.x.0.abs() > d.y.0.abs() {
+                                    v.shift(if e.modifiers.shift { d.y.0 } else { d.x.0 });
+                                }
+                            })
+                            .child(rows),
+                    )
+                    .child(horizontal_scroll(v, g, &map, &state)),
             )
-            .ok()?;
-            if source == 0 || source >= p.length {
-                return None;
-            }
-            if matches!(action, RegionAction::TrimStart) {
-                p.start_frame = head;
-                p.source_offset += source;
-                p.length -= source;
-            } else {
-                p.length = source
-            }
-            p.fade_in = p.fade_in.min(p.length);
-            p.fade_out = p.fade_out.min(p.length);
-        }
-        RegionAction::Restore => {
-            p.source_offset = 0;
-            p.length = asset.frame_count;
-        }
-        RegionAction::FadeIn => {
-            p.fade_in = p
-                .fade_in
-                .saturating_add(u64::from(asset.sample_rate).div_ceil(100))
-                .min(p.length)
-        }
-        RegionAction::FadeOut => {
-            p.fade_out = p
-                .fade_out
-                .saturating_add(u64::from(asset.sample_rate).div_ceil(100))
-                .min(p.length)
-        }
-        RegionAction::ClearFades => {
-            p.fade_in = 0;
-            p.fade_out = 0
-        }
-    }
-    Some(p)
+        }))
 }
 
-fn inspector(session: Rc<Session>, clip: &AudioClip, asset: &Asset) -> impl IntoElement {
-    let p = &clip.placement;
-    let rate = f64::from(asset.sample_rate);
-    let button = |label, cmd| {
-        let editor = session.clone();
-        let id = clip.id.clone();
-        let p = p.clone();
-        let asset = asset.clone();
-        action(label, move || match change(cmd, &editor, &p, &asset) {
-            Some(next) if next != p => editor.edit(Edit::Region(id.clone(), Some(next))),
-            None => editor.status.set(crate::i18n::message(
-                "Place the playhead inside the region to trim",
-            )),
-            _ => {}
+fn seek(session: &Rc<Session>, frame: i64) {
+    let s = session.clone();
+    session.tasks.spawn(async move {
+        if let Err(e) = s.seek_to(frame).await {
+            s.status.set(e);
+        }
+    });
+}
+fn bar_length(map: &TempoMap, start: u64) -> u64 {
+    map.time_signature_events()
+        .iter()
+        .rev()
+        .find(|m| m.tick <= start)
+        .map_or(QUARTER * 4, |m| {
+            QUARTER * 4 * u64::from(m.numerator) / u64::from(m.denominator)
+        })
+}
+pub(in crate::studio) fn tint(base: u32, ink: u32, percent: u32) -> u32 {
+    let channel = |shift: u32| {
+        (((base >> shift) & 255) * (100 - percent) + ((ink >> shift) & 255) * percent + 50) / 100
+    };
+    channel(16) << 16 | channel(8) << 8 | channel(0)
+}
+fn lines(g: Grid, marks: &[Beat], h: f32) -> impl IntoElement {
+    let p = palette();
+    let mut art = Painter::new();
+    for (bar, color) in [(false, rgba(p.border << 8 | 82)), (true, rgb(p.border))] {
+        art = art.stroke_color(color).line_width(1.).begin_path();
+        for m in marks.iter().filter(|b| (b.beat == 1) == bar) {
+            let x = g.x(m.tick).floor() + 0.5;
+            art = art.move_to(x, 0.).line_to(x, h);
+        }
+        art = art.stroke();
+    }
+    canvas(art)
+        .absolute()
+        .top(px(0.))
+        .left(px(0.))
+        .w(px(g.width))
+        .h(px(h))
+        .pointer_events(nsh_core::PointerEvents::None)
+}
+fn cursor(s: &Session, map: Rc<TempoMap>, g: Grid, h: f32) -> impl IntoElement + use<> {
+    let frame = s.playhead;
+    let p = palette();
+    view()
+        .absolute()
+        .top(px(0.))
+        .left(move || {
+            px(g.x(map
+                .frame_to_tick(frame.get().max(0) as u64, PROJECT_SAMPLE_RATE)
+                .unwrap_or_default()))
+        })
+        .w(px(1.))
+        .h(px(h))
+        .bg(rgb(p.record))
+        .pointer_events(nsh_core::PointerEvents::None)
+}
+fn ruler(session: Rc<Session>, map: Rc<TempoMap>, g: Grid, marks: &[Beat]) -> impl IntoElement {
+    let p = palette();
+    let s = session.clone();
+    let seekmap = map.clone();
+    let ruler = element_ref();
+    let loop_edit = session.clone();
+    let loop_map = map.clone();
+    let cycle = session.cycle;
+    let range = session.loop_range;
+    let end = session
+        .state
+        .with_untracked(|st| st.as_ref().map_or(61_440, |v| v.musical.project_end_tick));
+    let project = session.clone();
+    view()
+        .flex_row()
+        .h(px(RULER))
+        .flex_shrink_0()
+        .bg(rgb(p.ruler))
+        .border_b_1()
+        .border_color(rgb(p.border))
+        .child(
+            view()
+                .w(px(rail()))
+                .px(px(12.))
+                .justify_center()
+                .border_r_1()
+                .border_color(rgb(p.border))
+                .child(
+                    caption("TRACKS")
+                        .text_size(px(7.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgb(p.muted)),
+                ),
+        )
+        .child(
+            view()
+                .element_ref(&ruler)
+                .relative()
+                .flex_1()
+                .overflow_hidden()
+                .bg(rgb(p.sunken))
+                .label(message("Timeline ruler"))
+                .on_press(move |e: &PressEvent| seek(&s, g.frame(&seekmap, e.position.x.0)))
+                .on_pan_end(move |e: &PanEvent| {
+                    if e.cancelled {
+                        return;
+                    }
+                    let s = loop_edit.clone();
+                    let e = *e;
+                    let tempo = loop_map.clone();
+                    loop_edit.tasks.spawn(async move {
+                        let Some(bounds) = ruler.measure().await else {
+                            return;
+                        };
+                        let x = e.origin.x.0 - bounds.page.x.0;
+                        if e.origin.y.0 - bounds.page.y.0 <= 16. {
+                            let t = g.tick(x);
+                            let beat = tempo
+                                .time_signature_events()
+                                .iter()
+                                .rev()
+                                .find(|m| m.tick <= t)
+                                .map_or(QUARTER, |m| QUARTER * 4 / u64::from(m.denominator));
+                            let old = s
+                                .cycle
+                                .get_untracked()
+                                .then(|| s.loop_range.get_untracked());
+                            let (left, right) =
+                                grid::cycle_gesture(g, old, x, e.translation.x.0, beat);
+                            s.set_loop_range(left, right, true);
+                        } else {
+                            seek(&s, g.frame(&tempo, x + e.translation.x.0));
+                        }
+                    });
+                })
+                .child(
+                    view()
+                        .absolute()
+                        .left(move || px(g.x(range.get().0).max(0.)))
+                        .top(px(0.))
+                        .h(px(8.))
+                        .w(move || {
+                            px(if cycle.get() {
+                                (g.x(range.get().1).min(g.width) - g.x(range.get().0).max(0.))
+                                    .max(0.)
+                            } else {
+                                0.
+                            })
+                        })
+                        .bg(rgba(p.warning << 8 | 128))
+                        .pointer_events(nsh_core::PointerEvents::None),
+                )
+                .child((g.x(end) <= g.width && end >= g.first).then(|| {
+                    view()
+                        .absolute()
+                        .left(px(g.x(end) - 5.))
+                        .top(px(8.))
+                        .w(px(10.))
+                        .h(px(22.))
+                        .bg(rgb(p.muted))
+                        .label(message("Project end"))
+                        .on_pan_end(move |e: &PanEvent| {
+                            if !e.cancelled {
+                                project.edit(Edit::ProjectEnd(
+                                    end.saturating_add_signed(g.delta(e.translation.x.0)).max(1),
+                                ));
+                            }
+                        })
+                }))
+                .child(
+                    marks
+                        .iter()
+                        .map(|b| {
+                            let bar = b.beat == 1;
+                            view()
+                                .absolute()
+                                .top(px(16.))
+                                .bottom(px(0.))
+                                .left(px(g.x(b.tick)))
+                                .pl(px(7.))
+                                .pt(px(8.))
+                                .border_l_1()
+                                .border_color(if bar {
+                                    rgb(p.border)
+                                } else {
+                                    rgba(p.border << 8 | 130)
+                                })
+                                .child(
+                                    text(if bar {
+                                        format!("{:02}", b.measure)
+                                    } else {
+                                        String::new()
+                                    })
+                                    .font_family("Cascadia Mono")
+                                    .text_size(px(8.))
+                                    .text_color(rgb(p.muted)),
+                                )
+                        })
+                        .collect::<Vec<_>>(),
+                ),
+        )
+}
+
+fn horizontal_scroll(v: Viewport, g: Grid, map: &TempoMap, state: &Snapshot) -> impl IntoElement {
+    let p = palette();
+    let rate = PROJECT_SAMPLE_RATE;
+    let midi_end = state
+        .musical
+        .midi_clips
+        .iter()
+        .map(|clip| clip.start_tick.saturating_add(clip.length_ticks))
+        .max()
+        .unwrap_or_default();
+    let audio_end = state
+        .clips
+        .iter()
+        .filter_map(|clip| {
+            let asset = state.assets.iter().find(|a| a.id == clip.asset_id)?;
+            let length =
+                crate::arrangement::rescale(clip.placement.length, asset.sample_rate, rate).ok()?;
+            Some(clip.placement.start_frame.max(0).saturating_add(length) as u64)
+        })
+        .max()
+        .unwrap_or_default();
+    let project_frame = map
+        .tick_to_frame(state.musical.project_end_tick.max(midi_end), rate)
+        .unwrap_or_default();
+    let end = map
+        .frame_to_tick(
+            project_frame
+                .max(audio_end)
+                .saturating_add(u64::from(rate) * 8),
+            rate,
+        )
+        .unwrap_or(state.musical.project_end_tick);
+    let visible = g.tick(g.width).saturating_sub(g.first).max(1);
+    let bound = end.max(g.first.saturating_add(visible));
+    let max = bound.saturating_sub(visible);
+    let width = g.width + rail();
+    let trough = (width - 34.).max(16.);
+    let content = (bound as f64 / QUARTER as f64 * f64::from(g.quarter)) as f32 + rail();
+    let thumb = (trough * width / content.max(width)).clamp(16., trough);
+    let travel = (trough - thumb).max(1.);
+    let x = if max == 0 {
+        0.
+    } else {
+        g.first as f32 / max as f32 * travel
+    };
+    let step = move |left: bool| {
+        v.origin.set(if left {
+            v.origin.get_untracked().saturating_sub(QUARTER)
+        } else {
+            v.origin.get_untracked().saturating_add(QUARTER).min(max)
         })
     };
-    let id = clip.id.clone();
-    let remove = session.clone();
+    let arrow = |left| {
+        nsh_base::button()
+            .w(px(15.))
+            .h(px(14.))
+            .items_center()
+            .justify_center()
+            .bg(rgb(p.surface))
+            .on_press(move || step(left))
+            .child(
+                text(if left { "◀" } else { "▶" })
+                    .font_family("Cascadia Mono")
+                    .text_size(px(9.))
+                    .text_color(rgb(p.faint)),
+            )
+    };
     view()
-        .gap_2()
-        .child(text(crate::i18n::formatted(
-            "{name} · start {start} s · source {from}–{to} s · fades {in}/{out} ms",
-            &[
-                ("name", asset.name.clone()),
-                (
-                    "start",
-                    format!(
-                        "{:.3}",
-                        p.start_frame as f64 / f64::from(PROJECT_SAMPLE_RATE)
-                    ),
-                ),
-                ("from", format!("{:.3}", p.source_offset as f64 / rate)),
-                (
-                    "to",
-                    format!("{:.3}", (p.source_offset + p.length) as f64 / rate),
-                ),
-                ("in", format!("{:.0}", p.fade_in as f64 * 1000. / rate)),
-                ("out", format!("{:.0}", p.fade_out as f64 * 1000. / rate)),
-            ],
-        )))
+        .h(px(15.))
+        .flex_shrink_0()
+        .flex_row()
+        .items_center()
+        .bg(rgb(p.surface))
+        .label(message("Scroll timeline"))
+        .child(arrow(true))
         .child(
             view()
-                .flex_row()
-                .gap_2()
-                .child(button("Move to playhead", RegionAction::Move))
-                .child(button("Move to selected track", RegionAction::Track))
-                .child(button("Trim start", RegionAction::TrimStart))
-                .child(button("Trim end", RegionAction::TrimEnd))
-                .child(button("Full source", RegionAction::Restore)),
+                .flex_1()
+                .relative()
+                .h(px(14.))
+                .on_press(move |e: &PressEvent| {
+                    v.origin.set(
+                        (((e.position.x.0 - thumb / 2.) / travel).clamp(0., 1.) * max as f32)
+                            as u64,
+                    )
+                })
+                .child(
+                    view()
+                        .absolute()
+                        .top(px(3.))
+                        .left(px(x + 2.))
+                        .w(px(thumb))
+                        .h(px(9.))
+                        .rounded(px(5.))
+                        .bg(rgba(p.text << 8 | 130))
+                        .on_pan_end(move |e: &PanEvent| {
+                            if !e.cancelled {
+                                v.origin.set(
+                                    (((x + e.translation.x.0) / travel).clamp(0., 1.) * max as f32)
+                                        as u64,
+                                )
+                            }
+                        }),
+                ),
         )
-        .child(
-            view()
-                .flex_row()
-                .gap_2()
-                .child(button("Fade in +10 ms", RegionAction::FadeIn))
-                .child(button("Fade out +10 ms", RegionAction::FadeOut))
-                .child(button("Clear fades", RegionAction::ClearFades))
-                .child(action("Remove region", move || {
-                    remove.edit(Edit::Region(id.clone(), None))
-                })),
-        )
+        .child(arrow(false))
+}
+
+type Targets = Rc<Vec<(String, String, f32)>>;
+fn row_at_offset(heights: impl IntoIterator<Item = f32>, mut y: f32) -> Option<usize> {
+    if y < 0. {
+        return None;
+    }
+    heights.into_iter().enumerate().find_map(|(i, h)| {
+        y -= h;
+        (y < 0.).then_some(i)
+    })
+}
+fn row_after_drag(targets: &Targets, index: usize, dy: f32) -> Option<usize> {
+    let top = targets[..index].iter().map(|t| t.2).sum::<f32>();
+    row_at_offset(
+        targets.iter().map(|t| t.2),
+        top + targets[index].2 / 2. + dy,
+    )
 }

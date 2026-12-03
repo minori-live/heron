@@ -53,10 +53,41 @@ impl LiveDocument {
     pub fn revision(&self) -> Result<i64> {
         repository::revision(&self.working.db().read_transaction()?)
     }
+    pub fn available_history(&self) -> Result<(bool, bool)> {
+        let tx = self.working.db().read_transaction()?;
+        let rows = crate::catalog::query(
+            tx.connection(),
+            "SELECT EXISTS(SELECT 1 FROM live_history WHERE undone=0),EXISTS(SELECT 1 FROM live_history WHERE undone=1)",
+            [],
+        )?;
+        let row = rows.first().ok_or(DocumentError::InvalidDocument)?;
+        Ok((row[0].as_int() == Some(1), row[1].as_int() == Some(1)))
+    }
     pub fn has_edits(&self) -> bool {
         self.working.has_edits()
     }
 
+    pub fn override_counts(&self) -> Result<std::collections::BTreeMap<String, u64>> {
+        let tx = self.working.db().read_transaction()?;
+        let rows = crate::catalog::query(
+            tx.connection(),
+            "SELECT layer,count(*) FROM live_field GROUP BY layer",
+            [],
+        )?;
+        rows.iter()
+            .map(|r| {
+                let id = r[0]
+                    .to_text()
+                    .ok_or(DocumentError::InvalidDocument)?
+                    .to_owned();
+                let count = r[1].as_int().ok_or(DocumentError::InvalidDocument)?;
+                Ok((
+                    id,
+                    u64::try_from(count).map_err(|_| DocumentError::InvalidDocument)?,
+                ))
+            })
+            .collect()
+    }
     pub fn layers(&self) -> Result<Vec<LiveLayer>> {
         repository::layers(&self.working.db().read_transaction()?)
     }

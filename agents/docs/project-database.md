@@ -9,6 +9,19 @@ output routing and Sends share a cycle check. Send destination, tap, gain,
 bypass and removal participate in document history. The Studio timeline and
 Mixer commit those edits through the same document worker as Save and Bounce.
 
+Native Studio catalog version 8 stores a BUS route as its first lane and a
+mono or stereo width. An Aux listens to one lane or two adjacent lanes.
+Feedback validation includes every Aux receiving either lane, including routes
+through Sends and processor sidechains. A route can address an unoccupied lane.
+Moving a plug-in between insert chains retains its instance identity, opaque
+state and sidechain configuration. One undo restores its original position.
+
+Native Live format version 4 stores each custom channel color as a 24-bit RGB
+value. Channels without a custom color use the mixer's default palette. Color
+changes participate in rig history. Removing a channel also removes its color,
+and undo restores both. Opening an earlier native Live file upgrades its
+private working copy. Save publishes the upgraded snapshot to the `.hrl` file.
+
 Splitting a region creates a second placement of the same asset and trims the
 first in one undo step. Musical-time edits store tempo and meter maps by tick.
 The key signature lane has a separate undoable map. The first marker in each

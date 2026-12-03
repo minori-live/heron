@@ -8,6 +8,11 @@ use tokio::sync::oneshot;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
+    pub configuration: heron_project_document::StudioConfiguration,
+    pub mixer_settings: heron_project_document::MixerSettings,
+    pub route_formats: heron_project_document::RouteFormats,
+    pub notes: std::collections::BTreeMap<String, String>,
+    pub midi_sources: Vec<heron_project_document::midi::MidiSource>,
     pub inputs: std::collections::BTreeMap<String, heron_project_document::TrackInput>,
     /// Set only on the graph built for a recording take.
     pub armed_audio: Vec<(String, u16)>,
@@ -17,6 +22,7 @@ pub struct Snapshot {
     pub plugins: Vec<heron_project_document::studio_plugins::StudioPlugin>,
     pub path: PathBuf,
     pub revision: i64,
+    pub history: (bool, bool),
     pub channels: Vec<Channel>,
     pub sends: Vec<heron_project_document::StudioSend>,
     pub assets: Vec<Asset>,
@@ -34,6 +40,11 @@ impl Snapshot {
         let (takes, take_issues) = document.take_inventory()?;
         let (midi_takes, midi_take_issues) = document.midi_take_inventory()?;
         Ok(Self {
+            configuration: document.configuration()?,
+            mixer_settings: document.mixer_settings()?,
+            route_formats: document.route_formats()?,
+            notes: document.workspace_notes()?,
+            midi_sources: document.midi_sources()?,
             inputs: document.track_inputs()?,
             armed_audio: Vec::new(),
             armed_midi: Vec::new(),
@@ -42,6 +53,7 @@ impl Snapshot {
             plugins: document.plugins()?,
             path: document.path().to_owned(),
             revision: document.revision()?,
+            history: document.history_availability()?,
             channels: document.channels()?,
             sends: document.sends()?,
             assets: document.assets()?,
@@ -57,6 +69,24 @@ impl Snapshot {
 }
 
 pub enum Edit {
+    NoteGroups(std::collections::BTreeMap<String, heron_project_document::midi::MidiClipGesture>),
+    RemoveChannel(String),
+    AuxInput(String, u16, bool),
+    PasteAudio(String, heron_project_document::AudioPlacement),
+    CopyMidi(
+        heron_dsp_runtime::protocol::LiveMidiClip,
+        heron_project_document::midi::MidiPlacement,
+        bool,
+    ),
+    ProjectEnd(u64),
+    MoveTrack(String, usize),
+    StripSetting(String, heron_project_document::StripSetting),
+    Configuration(heron_project_document::StudioConfiguration, u8, u8),
+    Route(heron_project_document::RouteOwner, String, String, bool),
+    AddRoutedSend(heron_project_document::StudioSend, bool),
+    Note(String, String),
+    RenameChannel(String, String),
+    DeleteMidi(String),
     HardwareControl(heron_dsp_runtime::protocol::MixerParameterPreview),
     SplitRegion(String, i64),
     Input(String, heron_project_document::TrackInput),
@@ -67,13 +97,18 @@ pub enum Edit {
     },
     Unfreeze(String),
     Region(String, Option<heron_project_document::AudioPlacement>),
-    AddSend(heron_project_document::StudioSend),
     SetSend(String, Option<heron_project_document::SendSettings>),
     Plugin(heron_project_document::studio_plugins::PluginEdit),
+    MoveInsert {
+        id: String,
+        target: String,
+        before: Option<String>,
+    },
     ReserveAudioGroup {
         tracks: Vec<(String, u16)>,
         start: i64,
         rate: u32,
+        precision: heron_project_document::takes::RecordingPrecision,
     },
     FinishAudioGroup(Vec<String>),
     FinishTake {
@@ -117,10 +152,6 @@ pub enum Edit {
         id: String,
         enabled: bool,
     },
-    Output {
-        id: String,
-        target: String,
-    },
     AddChannel {
         id: String,
         name: String,
@@ -134,7 +165,11 @@ pub enum Edit {
         PathBuf,
         std::sync::Arc<heron_project_document::audio_import::ImportControl>,
     ),
-    ImportMidi(PathBuf, MidiImport),
+    ImportMidi(
+        heron_project_document::midi::MidiImportSource,
+        MidiImport,
+        Vec<heron_project_document::midi::NewMidiChannel>,
+    ),
     Tempo(Vec<TempoEvent>, Vec<TimeSignatureEvent>),
     Keys(Vec<heron_project_document::midi::KeySignature>),
     Place {
@@ -153,6 +188,17 @@ struct Command {
 }
 
 enum Request {
+    MidiPreview(
+        String,
+        oneshot::Sender<Result<heron_dsp_runtime::midi::MidiFilePreview, String>>,
+    ),
+    ImportAudio {
+        path: PathBuf,
+        operation: String,
+        expected: i64,
+        control: std::sync::Arc<heron_project_document::audio_import::ImportControl>,
+        reply: oneshot::Sender<Result<(Asset, Snapshot), String>>,
+    },
     Snapshot(oneshot::Sender<Result<Snapshot, String>>),
     PluginState {
         id: String,
@@ -220,6 +266,35 @@ impl Document {
                 }
                 for request in mailbox {
                     let command = match request {
+                        Request::MidiPreview(id, reply) => {
+                            let _ = reply.send(
+                                document
+                                    .read_midi_source(&id)
+                                    .map_err(|e| e.to_string())
+                                    .and_then(|bytes| {
+                                        heron_dsp_runtime::midi::preview_smf(&bytes)
+                                            .map_err(|e| e.to_string())
+                                    }),
+                            );
+                            continue;
+                        }
+                        Request::ImportAudio {
+                            path,
+                            operation,
+                            expected,
+                            control,
+                            reply,
+                        } => {
+                            let _ = reply.send(
+                                document
+                                    .import_audio_with_control(
+                                        &path, expected, &operation, &control,
+                                    )
+                                    .and_then(|a| Ok((a, Snapshot::read(&document)?)))
+                                    .map_err(|e| e.to_string()),
+                            );
+                            continue;
+                        }
                         Request::PluginState {
                             id,
                             expected,
@@ -250,6 +325,53 @@ impl Document {
                         }
                     };
                     let result = match command.edit {
+                        Edit::NoteGroups(groups) => document
+                            .edit_midi_note_groups(&groups, command.expected, &command.operation)
+                            .map(|_| ()),
+                        Edit::AuxInput(id, first, stereo) => document
+                            .set_aux_input(&id, first, stereo, command.expected, &command.operation)
+                            .map(|_| ()),
+                        Edit::RemoveChannel(id) => document
+                            .remove_channel(&id, command.expected, &command.operation)
+                            .map(|_| ()),
+                        Edit::PasteAudio(asset, p) => document
+                            .paste_audio_region(&asset, &p, command.expected, &command.operation)
+                            .map(|_| ()),
+                        Edit::CopyMidi(source, p, split) => document
+                            .copy_midi_region(
+                                &source,
+                                &p,
+                                split,
+                                command.expected,
+                                &command.operation,
+                            )
+                            .map(|_| ()),
+                        Edit::ProjectEnd(tick) => document
+                            .set_project_end(tick, command.expected, &command.operation)
+                            .map(|_| ()),
+                        Edit::MoveTrack(id, index) => document
+                            .move_track(&id, index, command.expected, &command.operation)
+                            .map(|_| ()),
+                        Edit::StripSetting(id, setting) => document
+                            .set_strip_setting(&id, setting, command.expected, &command.operation)
+                            .map(|_| ()),
+                        Edit::Note(scope, content) => document
+                            .set_workspace_note(
+                                &scope,
+                                &content,
+                                command.expected,
+                                &command.operation,
+                            )
+                            .map(|_| ()),
+                        Edit::Configuration(v, n, d) => document
+                            .set_configuration(&v, n, d, command.expected, &command.operation)
+                            .map(|_| ()),
+                        Edit::RenameChannel(id, name) => document
+                            .rename_channel(&id, &name, command.expected, &command.operation)
+                            .map(|_| ()),
+                        Edit::DeleteMidi(id) => document
+                            .remove_midi_clip(&id, command.expected, &command.operation)
+                            .map(|_| ()),
                         Edit::HardwareControl(preview) => document
                             .adjust_midi_control(&preview, command.expected, &command.operation)
                             .map(|_| ()),
@@ -284,11 +406,30 @@ impl Document {
                         Edit::Region(id, None) => document
                             .remove_audio_region(&id, command.expected, &command.operation)
                             .map(|_| ()),
-                        Edit::AddSend(send) => document
-                            .add_send(&send, command.expected, &command.operation)
+                        Edit::Route(owner, id, target, stereo) => document
+                            .route_mixer(
+                                owner,
+                                &id,
+                                &target,
+                                stereo,
+                                command.expected,
+                                &command.operation,
+                            )
+                            .map(|_| ()),
+                        Edit::AddRoutedSend(send, stereo) => document
+                            .add_routed_send(&send, stereo, command.expected, &command.operation)
                             .map(|_| ()),
                         Edit::SetSend(id, settings) => document
                             .set_send(&id, settings.as_ref(), command.expected, &command.operation)
+                            .map(|_| ()),
+                        Edit::MoveInsert { id, target, before } => document
+                            .move_insert(
+                                &id,
+                                &target,
+                                before.as_deref(),
+                                command.expected,
+                                &command.operation,
+                            )
                             .map(|_| ()),
                         Edit::Plugin(edit) => document
                             .edit_plugin(&edit, command.expected, &command.operation)
@@ -297,8 +438,15 @@ impl Document {
                             tracks,
                             start,
                             rate,
+                            precision,
                         } => document
-                            .reserve_audio_group(&tracks, start, rate, &command.operation)
+                            .reserve_audio_group_with_precision(
+                                &tracks,
+                                start,
+                                rate,
+                                precision,
+                                &command.operation,
+                            )
                             .map(|_| ()),
                         Edit::FinishAudioGroup(ids) => document.finish_audio_group(&ids),
                         Edit::FinishTake { id, repair } => document.finish_take(&id, repair),
@@ -340,8 +488,14 @@ impl Document {
                                 &command.operation,
                             )
                             .map(|_| ()),
-                        Edit::ImportMidi(path, plan) => document
-                            .import_midi(&path, &plan, command.expected, &command.operation)
+                        Edit::ImportMidi(source, plan, channels) => document
+                            .import_mapped_midi(
+                                &source,
+                                &plan,
+                                &channels,
+                                command.expected,
+                                &command.operation,
+                            )
                             .map(|_| ()),
                         Edit::Keys(keys) => document
                             .replace_key_signatures(&keys, command.expected, &command.operation)
@@ -357,9 +511,6 @@ impl Document {
                             .map(|_| ()),
                         Edit::Soloed { id, enabled } => document
                             .set_soloed(&id, enabled, command.expected, &command.operation)
-                            .map(|_| ()),
-                        Edit::Output { id, target } => document
-                            .set_output(&id, &target, command.expected, &command.operation)
                             .map(|_| ()),
                         Edit::AddChannel { id, name, kind } => document
                             .add_channel(&id, &name, &kind, command.expected, &command.operation)
@@ -445,6 +596,41 @@ impl Document {
         receive
             .await
             .map_err(|_| "Document stopped before closing")?
+    }
+
+    pub async fn midi_preview(
+        &self,
+        id: String,
+    ) -> Result<heron_dsp_runtime::midi::MidiFilePreview, String> {
+        let (reply, receive) = oneshot::channel();
+        self.sender
+            .try_send(Request::MidiPreview(id, reply))
+            .map_err(|_| "Document is busy or closed")?;
+        receive
+            .await
+            .map_err(|_| "Document stopped before reading MIDI")?
+    }
+
+    pub async fn import_audio(
+        &self,
+        path: PathBuf,
+        expected: i64,
+        operation: String,
+        control: std::sync::Arc<heron_project_document::audio_import::ImportControl>,
+    ) -> Result<(Asset, Snapshot), String> {
+        let (reply, receive) = oneshot::channel();
+        self.sender
+            .try_send(Request::ImportAudio {
+                path,
+                operation,
+                expected,
+                control,
+                reply,
+            })
+            .map_err(|_| "Document is busy or closed")?;
+        receive
+            .await
+            .map_err(|_| "Document stopped during import")?
     }
 
     pub async fn snapshot(&self) -> Result<Snapshot, String> {

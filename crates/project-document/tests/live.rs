@@ -206,3 +206,152 @@ fn live_rig_commits_routing_bindings_and_typed_overrides_as_one_edit() -> Result
     assert!(doc.channels()?.iter().all(|c| c.id != "aux"));
     Ok(())
 }
+
+#[test]
+fn copied_set_preserves_local_overrides_and_history_restores_deleted_tree()
+-> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("show.hrl");
+    let cache = dir.path().join("work");
+    let mut show = LiveDocument::create(&path, &cache)?;
+    let mut init = hierarchy();
+    init.push(set("set", Some(bytes(b"shared"))));
+    init.push(set("patch", Some(bytes(b""))));
+    show.edit(0, "init", &init)?;
+    let edits = [LiveEdit::CopyLayer {
+        source: "set".into(),
+        id: "copy".into(),
+        parent: "project".into(),
+        name: "Second Set".into(),
+        patches: [("patch".into(), "copy-patch".into())].into(),
+    }];
+    assert_eq!(show.edit(1, "copy", &edits)?, 2);
+    assert_eq!(show.edit(1, "copy", &edits)?, 2);
+    let layers = show.layers()?;
+    assert_eq!(
+        show.resolve("copy", &state())?.unwrap().value,
+        bytes(b"shared")
+    );
+    assert_eq!(
+        show.resolve("copy-patch", &state())?.unwrap().owner,
+        "copy-patch"
+    );
+    show.edit(2, "delete", &[LiveEdit::DeleteLayer { id: "set".into() }])?;
+    assert_eq!(show.layers()?.len() + 2, layers.len());
+    show.undo(3, "undo deletion")?;
+    assert_eq!(show.layers()?, layers);
+    assert_eq!(show.resolve("patch", &state())?.unwrap().value, bytes(b""));
+    show.redo(4, "redo deletion")?;
+    show.edit(
+        5,
+        "rename",
+        &[LiveEdit::RenameLayer {
+            id: "copy-patch".into(),
+            name: "Closer".into(),
+        }],
+    )?;
+    show.save()?;
+    drop(show);
+    let show = LiveDocument::open(&path, &cache, OpenMode::Ask)?;
+    assert_eq!(
+        show.layers()?
+            .iter()
+            .find(|l| l.id == "copy-patch")
+            .unwrap()
+            .name,
+        "Closer"
+    );
+    assert_eq!(
+        show.resolve("copy-patch", &state())?.unwrap().value,
+        bytes(b"")
+    );
+    Ok(())
+}
+
+#[test]
+fn removing_a_channel_restores_its_routes_slots_and_state_as_one_undo() -> Result<(), Box<dyn Error>>
+{
+    use heron_project_document::live::{ChannelKind, LiveChannel, LiveSend, RigEdit, SendTap};
+    let dir = tempfile::tempdir()?;
+    let mut show = LiveDocument::create(&dir.path().join("show.hrl"), &dir.path().join("cache"))?;
+    let mut edits = hierarchy();
+    edits.extend([
+        LiveEdit::Rig(RigEdit::AddChannel(LiveChannel {
+            id: "monitor".into(),
+            name: "Monitor".into(),
+            kind: ChannelKind::Output,
+            output: None,
+        })),
+        LiveEdit::Rig(RigEdit::AssignOutput {
+            channel: "monitor".into(),
+            ports: vec![3, 4],
+        }),
+        LiveEdit::Rig(RigEdit::RouteOutput {
+            channel: "audio-1".into(),
+            output: Some("monitor".into()),
+        }),
+        LiveEdit::Rig(RigEdit::SetChannelColor {
+            channel: "audio-1".into(),
+            rgb: Some(0x214c6e),
+        }),
+        LiveEdit::Rig(RigEdit::SetMonitoring {
+            channel: "audio-1".into(),
+            enabled: true,
+        }),
+        LiveEdit::Rig(RigEdit::AddSend(LiveSend {
+            id: "foldback".into(),
+            source: "audio-1".into(),
+            destination: "output-1-2".into(),
+            tap: SendTap::Pre,
+        })),
+        set("patch", Some(bytes(b"patch"))),
+    ]);
+    show.edit(0, "setup", &edits)?;
+    assert!(
+        show.edit(
+            1,
+            "overlap",
+            &[LiveEdit::Rig(RigEdit::AssignOutput {
+                channel: "monitor".into(),
+                ports: vec![1, 2]
+            })]
+        )
+        .is_err()
+    );
+    let delete = [LiveEdit::RemoveChannel {
+        id: "audio-1".into(),
+    }];
+    assert!(show.edit(1, "blocked", &delete).is_err());
+    show.edit(1, "inherit", &[set("patch", None)])?;
+    let before = show.activation("project")?;
+    assert_eq!(before.colors["audio-1"], 0x214c6e);
+    show.edit(2, "remove", &delete)?;
+    let after = show.activation("project")?;
+    assert!(
+        after.sends.is_empty() && after.plugins.is_empty() && !after.monitoring.contains("audio-1")
+    );
+    assert!(!after.colors.contains_key("audio-1"));
+    show.undo(3, "restore")?;
+    let mut restored = show.activation("project")?;
+    restored.revision = before.revision;
+    assert_eq!(restored, before);
+    show.edit(
+        4,
+        "remove-output",
+        &[LiveEdit::RemoveChannel {
+            id: "monitor".into(),
+        }],
+    )?;
+    assert_eq!(
+        show.channels()?
+            .into_iter()
+            .find(|c| c.id == "audio-1")
+            .unwrap()
+            .output
+            .as_deref(),
+        Some("output-1-2")
+    );
+    show.undo(5, "restore-output")?;
+    assert_eq!(show.activation("project")?.outputs["monitor"], [3, 4]);
+    Ok(())
+}

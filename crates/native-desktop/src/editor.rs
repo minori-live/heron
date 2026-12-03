@@ -409,11 +409,10 @@ pub fn panel(editor: Rc<Editor>) -> impl IntoElement {
                 )
             })
         }))
-        .child(editor_window(editor))
 }
 
 #[cfg(windows)]
-fn editor_window(editor: Rc<Editor>) -> impl IntoElement {
+pub(crate) fn editor_window(editor: Rc<Editor>) -> impl IntoElement {
     let active = editor.active;
     when(
         move || active.get().is_some(),
@@ -430,7 +429,7 @@ fn editor_window(editor: Rc<Editor>) -> impl IntoElement {
 }
 
 #[cfg(not(windows))]
-fn editor_window(editor: Rc<Editor>) -> impl IntoElement {
+pub(crate) fn editor_window(editor: Rc<Editor>) -> impl IntoElement {
     let close = editor.clone();
     let active = editor.active;
     let name = editor.name;

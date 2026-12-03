@@ -1,5 +1,4 @@
 use super::PluginAnalysisSettings;
-use crate::app::action;
 use nsh_core::{element::input, prelude::*};
 use std::rc::Rc;
 
@@ -13,8 +12,8 @@ struct Field {
 
 pub struct Settings {
     fields: Vec<Field>,
-    mid_side: Signal<bool>,
-    expanded: Signal<bool>,
+    pub(super) mid_side: Signal<bool>,
+    pub(super) expanded: Signal<bool>,
 }
 
 impl Settings {
@@ -108,48 +107,81 @@ impl Settings {
                 "Check measurement ranges, frequency limits and processing settings".into(),
             );
         }
-        self.expanded.set(false);
         Ok(settings)
     }
 
-    pub fn view(self: &Rc<Self>) -> impl IntoElement + use<> {
-        let settings = Rc::clone(self);
-        let opened = self.expanded;
+    pub fn track(&self) {
+        self.mid_side.get();
+        for field in &self.fields {
+            field.value.with(|_| ());
+        }
+    }
+    pub fn level_control(&self) -> impl IntoElement + use<> {
+        use nsh_base::{SliderValue, slider};
+        let level = self.fields[2].value;
+        let p = heron_native_ui::palette();
         view()
-            .gap_2()
-            .child(action("Measurement settings", move || {
-                opened.set(!opened.get_untracked())
-            }))
-            .child(when(
-                move || opened.get(),
-                move || {
-                    let mode = settings.mid_side;
-                    let mut form = view().gap_1().child(dynamic(move || {
-                        action(
-                            if mode.get() { "Mid/side" } else { "Left/right" },
-                            move || mode.set(!mode.get_untracked()),
-                        )
-                    }));
-                    for f in &settings.fields {
-                        let value = f.value;
-                        form = form.child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap_2()
-                                .child(text(f.label).w(px(360.)))
-                                .child(
-                                    input()
-                                        .w(px(150.))
-                                        .bg(rgb(0x344354))
-                                        .text_color(rgb(0xebeff3))
-                                        .value(value)
-                                        .on_change(move |v: &str| value.set(v.to_owned())),
-                                ),
-                        );
-                    }
-                    form
-                },
-            ))
+            .flex_row()
+            .items_center()
+            .gap_1()
+            .child(
+                text(crate::i18n::message("Level"))
+                    .text_size(px(10.))
+                    .text_color(rgb(p.muted)),
+            )
+            .child(
+                slider()
+                    .w(px(140.))
+                    .min(-60.)
+                    .max(12.)
+                    .step(0.5)
+                    .value(move || Some(SliderValue::Single(level.get().parse().unwrap_or(-12.))))
+                    .track_class("h-6 justify-center")
+                    .accessibility_label(crate::i18n::message("Input level"))
+                    .indicator_class(format!(
+                        "h-2 rounded-full border border-[#{:06x}] bg-[#{:06x}]",
+                        p.strong, p.hover
+                    ))
+                    .range_class(format!("rounded-full bg-[#{:06x}]", p.action))
+                    .thumb_class(format!("size-4 rounded-full bg-[#{:06x}]", p.action))
+                    .on_change_end(move |v: &SliderValue| {
+                        if let SliderValue::Single(v) = v {
+                            level.set(v.to_string());
+                        }
+                    }),
+            )
+            .child(
+                text(move || format!("{:.1} dBFS", level.get().parse::<f32>().unwrap_or(-18.)))
+                    .text_size(px(10.))
+                    .font_family("Cascadia Mono")
+                    .min_w(px(72.)),
+            )
+    }
+    pub fn view(&self) -> impl IntoElement + use<> {
+        let p = heron_native_ui::palette();
+        let mut form = view().p(px(12.)).gap_2();
+        for field in &self.fields {
+            let value = field.value;
+            form = form.child(
+                view()
+                    .gap_1()
+                    .child(
+                        text(crate::i18n::message(field.label))
+                            .text_xs()
+                            .text_color(rgb(p.muted)),
+                    )
+                    .child(
+                        input()
+                            .h(px(28.))
+                            .px(px(6.))
+                            .bg(rgb(p.sunken))
+                            .border_1()
+                            .border_color(rgb(p.border))
+                            .value(value)
+                            .on_change(move |v: &str| value.set(v.into())),
+                    ),
+            );
+        }
+        form
     }
 }

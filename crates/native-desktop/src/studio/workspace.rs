@@ -1,256 +1,275 @@
-use super::{
-    Edit, Session, Snapshot, action, arrangement, bounce, freeze, midi_record, mixer, musical,
-    piano_roll, plugins, record, timeline,
-};
-use heron_dsp_runtime::protocol::{ControlCommand, ControlResult};
-use heron_project_document::OpenMode;
-use nsh_base::button;
-use nsh_core::prelude::*;
-use std::{rc::Rc, sync::Arc};
+use super::{Session, mixer, piano_roll, timeline};
+use heron_native_ui::palette;
+use nsh_core::{prelude::*, storage::Storage};
+use std::rc::Rc;
+
+mod inspector;
+mod library;
+mod notes;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tab {
     Arrange,
-    Mixer,
-    Library,
     Settings,
+    ProjectSettings,
 }
 
-pub(crate) fn navigation(tab: Signal<Tab>, live: Signal<bool>) -> impl IntoElement {
-    dynamic(move || {
-        let mut row = view().flex_row().gap_1().items_center();
-        for (page, label) in [
-            (
-                Tab::Arrange,
-                if live.get() { "Live" } else { "Arrangement" },
-            ),
-            (Tab::Mixer, "Mixer"),
-            (Tab::Library, "Library"),
-            (Tab::Settings, "Settings"),
-        ] {
-            if live.get() && matches!(page, Tab::Mixer | Tab::Library) {
-                continue;
-            }
-            let active = page == tab.get();
-            row = row.child(
-                button()
-                    .px(px(12.))
-                    .py(px(7.))
-                    .rounded(px(4.))
-                    .bg(rgb(if active { 0x45646c } else { 0x26313a }))
-                    .on_press(move || tab.set(page))
-                    .child(crate::i18n::caption(label)),
-            );
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RightPanel {
+    Media,
+    Notes,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Dock {
+    Mixer,
+    PianoRoll,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct WorkspacePanels {
+    pub inspector: Signal<bool>,
+    pub right: Signal<Option<RightPanel>>,
+    pub dock: Signal<Option<Dock>>,
+    dock_height: Signal<f32>,
+    right_width: Signal<f32>,
+    pub(crate) markers: Signal<bool>,
+    pub(crate) export: Signal<bool>,
+}
+
+impl WorkspacePanels {
+    pub(super) fn new() -> Self {
+        Self {
+            inspector: signal(false),
+            right: signal(None),
+            dock: signal(Some(Dock::Mixer)),
+            dock_height: signal(284.),
+            right_width: signal(320.),
+            markers: signal(false),
+            export: signal(false),
         }
-        row
-    })
+    }
+    fn restore(self) {
+        self.inspector
+            .set(Storage::get_item("studio-inspector") == Some("open".into()));
+        self.right
+            .set(match Storage::get_item("studio-right-panel").as_deref() {
+                Some("media") => Some(RightPanel::Media),
+                Some("notes") => Some(RightPanel::Notes),
+                _ => None,
+            });
+        self.dock
+            .set(match Storage::get_item("studio-dock").as_deref() {
+                Some("closed") => None,
+                Some("piano") => Some(Dock::PianoRoll),
+                _ => Some(Dock::Mixer),
+            });
+        if let Some(h) = Storage::get_item("studio-dock-height")
+            .and_then(|s| s.parse::<f32>().ok())
+            .filter(|h| h.is_finite())
+        {
+            self.dock_height.set(h.clamp(190., 480.));
+        }
+        if let Some(w) = Storage::get_item("studio-panel-width")
+            .and_then(|s| s.parse::<f32>().ok())
+            .filter(|w| w.is_finite())
+        {
+            self.right_width.set(w.clamp(260., 480.));
+        }
+        effect(move || {
+            let _ = Storage::set_item(
+                "studio-inspector",
+                if self.inspector.get() {
+                    "open"
+                } else {
+                    "closed"
+                },
+            );
+            let _ = Storage::set_item(
+                "studio-right-panel",
+                match self.right.get() {
+                    None => "closed",
+                    Some(RightPanel::Media) => "media",
+                    Some(RightPanel::Notes) => "notes",
+                },
+            );
+            let _ = Storage::set_item(
+                "studio-dock",
+                match self.dock.get() {
+                    None => "closed",
+                    Some(Dock::Mixer) => "mixer",
+                    Some(Dock::PianoRoll) => "piano",
+                },
+            );
+        });
+    }
 }
 
-pub fn panel(session: Rc<Session>, tab: Signal<Tab>, choose: Rc<dyn Fn(bool)>) -> impl IntoElement {
-    let arrange = session.clone();
-    let tools = session.clone();
-    let channels = session.clone();
-    let library = session.clone();
-    let new = choose.clone();
-    let open = choose;
-    let recovery = session.clone();
-    let cancel = session.clone();
-    let cancel_bounce = session.cancel_bounce;
-    let bouncing = session.bouncing;
+pub(crate) fn panel(session: Rc<Session>) -> impl IntoElement {
+    let p = palette();
+    let panels = session.panels;
+    panels.restore();
+    let left = session.clone();
+    let mixer_session = session.clone();
+    let piano = session.clone();
+    let media = session.clone();
+    let notes = session.clone();
+    let extent = signal(600.);
     view()
-        .gap_2()
-        .child(dynamic(move || {
-            bouncing
-                .get()
-                .then(|| action("Cancel bounce", move || cancel_bounce.set(true)))
-        }))
-        .child(dynamic(move || {
-            let cancel = cancel.clone();
-            cancel.importing.get().then(|| {
-                action("Cancel import", move || {
-                    if let Some(control) = cancel.import_control.borrow().as_ref()
-                        && control.cancel()
-                    {
-                        cancel.status.set("Cancelling audio import".into());
-                    }
-                })
-            })
-        }))
+        .flex_1()
+        .min_h(px(0.))
+        .flex_row()
+        .overflow_hidden()
+        .on_layout(move |b: &Bounds<Points>| {
+            if extent.get_untracked() != b.size.height.0 {
+                extent.set(b.size.height.0);
+            }
+        })
+        .child(when(
+            move || panels.inspector.get(),
+            move || inspector::panel(left.clone()),
+        ))
         .child(
             view()
-                .flex_row()
-                .gap_2()
-                .items_center()
-                .child(crate::i18n::caption("Studio").text_lg())
-                .child(action("New project", move || new(true)))
-                .child(action("Open project", move || open(false))),
+                .flex_1()
+                .min_w(px(0.))
+                .overflow_hidden()
+                .child(timeline::panel(session.clone()))
+                .child(when(
+                    move || panels.dock.get().is_some(),
+                    move || {
+                        let mixer_session = mixer_session.clone();
+                        let piano = piano.clone();
+                        view()
+                            .flex_shrink_0()
+                            .bg(rgb(p.surface))
+                            .child(resize_handle(
+                                panels.dock_height,
+                                false,
+                                "Resize editor",
+                                190.,
+                                480.,
+                                284.,
+                            ))
+                            .child(
+                                view()
+                                    .h(move || {
+                                        px(panels
+                                            .dock_height
+                                            .get()
+                                            .min((extent.get() - 100.).max(90.)))
+                                    })
+                                    .overflow_hidden()
+                                    .child(when(
+                                        move || panels.dock.get() == Some(Dock::Mixer),
+                                        move || mixer::console(mixer_session.clone()),
+                                    ))
+                                    .child(when(
+                                        move || panels.dock.get() == Some(Dock::PianoRoll),
+                                        move || piano_roll::view(piano.clone()),
+                                    )),
+                            )
+                    },
+                )),
         )
-        .child(dynamic(move || {
-            recovery.recover.get().map(|_| {
-                let recover = recovery.clone();
-                let saved = recovery.clone();
-                let cancel = recovery.clone();
+        .child(when(
+            move || panels.right.get().is_some(),
+            move || {
+                let media = media.clone();
+                let notes = notes.clone();
                 view()
                     .flex_row()
-                    .gap_2()
-                    .items_center()
-                    .child(crate::i18n::caption("Unsaved edits were found"))
-                    .child(action("Recover edits", move || {
-                        recover.choose_recovery(OpenMode::Recover)
-                    }))
-                    .child(action("Discard edits and open saved", move || {
-                        saved.choose_recovery(OpenMode::Saved)
-                    }))
-                    .child(action("Cancel", move || {
-                        if !cancel.busy.get_untracked() {
-                            cancel.recover.set(None);
-                        }
-                    }))
-            })
-        }))
-        .child(dynamic(move || {
-            session.state.get().map(|state| {
-                let save = session.clone();
-                let undo = session.clone();
-                let redo = session.clone();
-                let copy = session.clone();
-                let import = session.clone();
-                let title = state.path.file_name().unwrap_or_default().to_string_lossy();
-                let dirty = if state.dirty {
-                    format!(" · {}", crate::i18n::message("unsaved"))
-                } else {
-                    String::new()
-                };
-                view().gap_2().child(
-                    view()
-                        .flex_row()
-                        .gap_2()
-                        .items_center()
-                        .child(text(format!("{title}{dirty}")).flex_1())
-                        .child(action("Undo", move || undo.edit(Edit::Undo)))
-                        .child(action("Redo", move || redo.edit(Edit::Redo)))
-                        .child(action("Import audio", move || import.file_edit(false)))
-                        .child(action("Save a copy", move || copy.file_edit(true)))
-                        .child(action("Save", move || save.edit(Edit::Save))),
-                )
-            })
-        }))
-        .child(when(
-            move || tab.get() == Tab::Arrange,
-            move || {
-                let tools = tools.clone();
-                view()
-                    .gap_2()
-                    .child(timeline::panel(arrange.clone()))
-                    .child(piano_roll::view(arrange.clone()))
-                    .child(dynamic(move || {
-                        let state = tools.state.get()?;
-                        Some(
-                            view()
-                                .gap_2()
-                                .child(record::panel(tools.clone(), &state))
-                                .child(midi_record::panel(tools.clone(), &state))
-                                .child(musical::panel(tools.clone(), &state))
-                                .child(freeze::panel(tools.clone()))
-                                .child(bounce::panel(tools.clone())),
-                        )
-                    }))
-            },
-        ))
-        .child(dynamic(move || {
-            if tab.get() != Tab::Mixer {
-                return None;
-            }
-            let state = channels.state.get()?;
-            Some(
-                view()
-                    .gap_2()
-                    .child(mixer::add_controls(channels.clone()))
-                    .child(plugins::panel(channels.clone(), &state))
-                    .child(
-                        state
-                            .channels
-                            .into_iter()
-                            .map(|ch| mixer::strip(ch, channels.clone()))
-                            .collect::<Vec<_>>(),
-                    ),
-            )
-        }))
-        .child(dynamic(move || {
-            if tab.get() != Tab::Library {
-                return None;
-            }
-            let state = library.state.get()?;
-            Some(assets(library.clone(), state))
-        }))
-}
-
-fn assets(session: Rc<Session>, state: Snapshot) -> impl IntoElement {
-    let status = session.status;
-    view().gap_2().child(
-        state
-            .assets
-            .into_iter()
-            .map(|asset| {
-                let audio = Arc::clone(&session.audio);
-                let tasks = session.tasks;
-                let path = state.path.clone();
-                let place = session.clone();
-                let asset_id = asset.id.clone();
-                let wave = session.clone();
-                let wave_file = path.clone();
-                let wave_asset = asset.clone();
-                let selected = asset.id.clone();
-                let waveform = session.waveform;
-                view()
-                    .gap_2()
+                    .flex_shrink_0()
+                    .child(resize_handle(
+                        panels.right_width,
+                        true,
+                        "Resize panel",
+                        260.,
+                        480.,
+                        320.,
+                    ))
                     .child(
                         view()
-                            .flex_row()
-                            .gap_2()
-                            .items_center()
-                            .child(text(asset.name.clone()))
-                            .child(action("Place at playhead", move || {
-                                if let Some(start_frame) = timeline::playhead(&place) {
-                                    place.edit(Edit::Place {
-                                        asset_id: asset_id.clone(),
-                                        channel_id: place.selected.get_untracked(),
-                                        start_frame,
-                                    });
-                                }
-                            }))
-                            .child(action("Waveform", move || {
-                                wave.waveform(wave_file.clone(), wave_asset.clone())
-                            }))
-                            .child(action("Audition", move || {
-                                let audio = Arc::clone(&audio);
-                                let path = path.to_string_lossy().into_owned();
-                                let media_range = Some(arrangement::media_range(&asset));
-                                tasks.spawn(async move {
-                                    match audio
-                                        .request(ControlCommand::StartAssetAudition {
-                                            path,
-                                            media_range,
-                                            hardware_outputs: [1, 2],
-                                        })
-                                        .await
-                                    {
-                                        Ok(ControlResult::Accepted) => status.set(String::new()),
-                                        Err(error) => status.set(error),
-                                        _ => status.set(crate::i18n::message(
-                                            "Unexpected audition response",
-                                        )),
-                                    }
-                                });
-                            })),
+                            .w(move || px(panels.right_width.get().min(window().width.0 * 0.42)))
+                            .overflow_hidden()
+                            .bg(rgb(p.surface))
+                            .child(when(
+                                move || panels.right.get() == Some(RightPanel::Media),
+                                move || library::panel(media.clone()),
+                            ))
+                            .child(when(
+                                move || panels.right.get() == Some(RightPanel::Notes),
+                                move || notes::panel(notes.clone()),
+                            )),
                     )
-                    .child(dynamic(move || {
-                        waveform
-                            .get()
-                            .filter(|(id, _)| *id == selected)
-                            .map(|(_, peaks)| crate::wave::draw(peaks))
-                    }))
-            })
-            .collect::<Vec<_>>(),
-    )
+            },
+        ))
+}
+fn resize_handle(
+    value: Signal<f32>,
+    horizontal: bool,
+    label: &'static str,
+    min: f32,
+    max: f32,
+    default: f32,
+) -> impl IntoElement {
+    let p = palette();
+    let start = signal((0f32, 0f32));
+    let storage_key = if horizontal {
+        "studio-panel-width"
+    } else {
+        "studio-dock-height"
+    };
+    let persist = move || {
+        let _ = Storage::set_item(storage_key, value.get_untracked().to_string());
+    };
+    let position = move |e: &ResponderEvent| if horizontal { e.page.x.0 } else { e.page.y.0 };
+    let apply = move |e: &ResponderEvent| {
+        let (v, at) = start.get_untracked();
+        value.set((v + at - position(e)).round().clamp(min, max));
+    };
+    let mut handle = view()
+        .flex_shrink_0()
+        .bg(rgb(p.border))
+        .items_center()
+        .justify_center()
+        .focusable(true)
+        .label(crate::i18n::message(label))
+        .claim_touches(TouchClaim::on_start())
+        .keep_touches(true)
+        .on_responder_grant(move |e: &ResponderEvent| {
+            start.set((value.get_untracked(), position(e)))
+        })
+        .on_responder_move(apply)
+        .on_responder_release(move |e: &ResponderEvent| {
+            apply(e);
+            persist();
+        })
+        .on_responder_terminate(move |_: &ResponderEvent| value.set(start.get_untracked().0))
+        .on_key_down(move |e: &KeyEvent| {
+            let increment = match e.key.as_ref() {
+                "ArrowLeft" if horizontal => 8.,
+                "ArrowRight" if horizontal => -8.,
+                "ArrowUp" if !horizontal => 8.,
+                "ArrowDown" if !horizontal => -8.,
+                "Home" => {
+                    value.set(default);
+                    persist();
+                    return;
+                }
+                _ => return,
+            };
+            value.set((value.get_untracked() + increment).clamp(min, max));
+            persist();
+        });
+    handle = if horizontal {
+        handle.w(px(4.))
+    } else {
+        handle
+            .h(px(5.))
+            .border_t_1()
+            .border_color(rgb(p.strong))
+            .child(view().w(px(32.)).h(px(1.)).bg(rgb(p.faint)))
+    };
+    handle
 }

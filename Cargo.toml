@@ -13,6 +13,7 @@ members = [
     "crates/project-document",
     "crates/project-storage",
     "crates/native-desktop",
+    "crates/native-ui",
     "crates/native-updater",
     "crates/rubberband-sys",
     "crates/vst3-host-sys",

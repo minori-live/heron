@@ -17,14 +17,23 @@ pub fn media_range(asset: &Asset) -> MediaFileRange {
     }
 }
 
-fn channel(channel: &Channel, channels: &[Channel]) -> Result<LiveMixerChannel, String> {
+fn channel(
+    channel: &Channel,
+    channels: &[Channel],
+    width: Option<bool>,
+) -> Result<LiveMixerChannel, String> {
     let kind = channel.kind.as_str();
     if !matches!(kind, "audio" | "instrument" | "aux" | "master" | "output") {
         return Err(format!("Unknown channel kind {kind}"));
     }
+    let lane = channel
+        .output_id
+        .as_deref()
+        .and_then(heron_project_document::bus_lane);
     let target = channel
         .output_id
         .as_ref()
+        .filter(|_| lane.is_none())
         .map(|id| {
             channels
                 .iter()
@@ -32,35 +41,48 @@ fn channel(channel: &Channel, channels: &[Channel]) -> Result<LiveMixerChannel, 
                 .ok_or("Missing channel route")
         })
         .transpose()?;
-    let output_bus = target.and_then(|c| c.input_bus).map(u32::from);
+    let output_bus = lane
+        .or_else(|| target.and_then(|c| c.input_bus))
+        .map(u32::from);
     let input_bus = channel.input_bus.map(u32::from);
     Ok(LiveMixerChannel {
         id: channel.id.clone(),
         name: channel.name.clone(),
         color: String::new(),
         kind: kind.into(),
-        system_role: None,
+        system_role: (channel.id == "metronome" && kind == "instrument")
+            .then_some(heron_dsp_runtime::protocol::LiveMixerSystemRole::Metronome),
         gain_db: channel.gain_db,
         pan: channel.pan,
         muted: channel.muted,
         soloed: channel.soloed,
         output_channel_id: target.filter(|c| c.kind == "output").map(|c| c.id.clone()),
         output_bus,
-        output_format: output_bus
-            .map(|_| heron_dsp_runtime::protocol::CompiledGraphSignalWidth::Stereo),
+        output_format: channel
+            .output_id
+            .as_ref()
+            .map(|_| route_width(width, target.is_some_and(|t| t.kind == "output"))),
         record_armed: false,
         input_monitoring: false,
         midi_input_port_id: None,
         midi_input_port_name: None,
         midi_input_channel: None,
         input_source: input_bus.map(|_| "bus".into()),
-        input_channels: input_bus.map(|b| vec![b, b + 1]).unwrap_or_default(),
+        input_channels: input_bus
+            .map(|b| {
+                if channel.bus_stereo {
+                    vec![b, b + 1]
+                } else {
+                    vec![b]
+                }
+            })
+            .unwrap_or_default(),
         application_capture: None,
         hardware_output_channels: if kind == "output" { vec![1, 2] } else { vec![] },
     })
 }
 
-fn rescale(value: u64, source: u32, target: u32) -> Result<i64, String> {
+pub(crate) fn rescale(value: u64, source: u32, target: u32) -> Result<i64, String> {
     if source == 0 || target == 0 {
         return Err("Audio sample rate is zero".into());
     }
@@ -68,12 +90,50 @@ fn rescale(value: u64, source: u32, target: u32) -> Result<i64, String> {
         .map_err(|_| "Arrangement exceeds the engine's frame range".into())
 }
 
+fn route_width(
+    width: Option<bool>,
+    output: bool,
+) -> heron_dsp_runtime::protocol::CompiledGraphSignalWidth {
+    use heron_dsp_runtime::protocol::CompiledGraphSignalWidth::{Mono, Stereo};
+    if width.unwrap_or(output) {
+        Stereo
+    } else {
+        Mono
+    }
+}
+
 pub fn graph(state: &Snapshot, sample_rate: u32) -> Result<LiveMixerGraph, String> {
     let mut channels = state
         .channels
         .iter()
-        .map(|c| channel(c, &state.channels))
+        .map(|c| {
+            channel(
+                c,
+                &state.channels,
+                state.route_formats.outputs.get(&c.id).copied(),
+            )
+        })
         .collect::<Result<Vec<_>, _>>()?;
+    for output in channels.iter_mut().filter(|c| c.kind == "output") {
+        let first = u32::from(
+            state
+                .mixer_settings
+                .hardware
+                .get(&output.id)
+                .copied()
+                .unwrap_or(1),
+        );
+        output.hardware_output_channels = vec![first, first + 1];
+    }
+    for (channel, color) in channels.iter_mut().filter_map(|c| {
+        state
+            .mixer_settings
+            .colors
+            .get(&c.id)
+            .map(|color| (c, color))
+    }) {
+        channel.color = format!("#{color:06x}");
+    }
     for channel in channels.iter_mut().filter(|c| c.kind == "audio") {
         let mut input = state.inputs.get(&channel.id).cloned().unwrap_or_default();
         if let Some((_, width)) = state.armed_audio.iter().find(|(id, _)| id == &channel.id) {
@@ -174,26 +234,29 @@ pub fn graph(state: &Snapshot, sample_rate: u32) -> Result<LiveMixerGraph, Strin
         .unwrap_or_default();
     Ok(LiveMixerGraph {
         sample_rate,
-        project_end_tick: audio_end.max(midi_end).max(61_440),
+        project_end_tick: audio_end.max(midi_end).max(music.project_end_tick),
         latency_policy: Default::default(),
         channels,
         sends: state
             .sends
             .iter()
             .map(|send| {
-                let target = state
-                    .channels
-                    .iter()
-                    .find(|c| c.id == send.target)
-                    .ok_or("Missing Send destination")?;
+                let target = state.channels.iter().find(|c| c.id == send.target);
+                let lane = heron_project_document::bus_lane(&send.target)
+                    .or_else(|| target.and_then(|c| c.input_bus));
+                let output = target.filter(|c| c.kind == "output");
+                if lane.is_none() && output.is_none() {
+                    return Err("Missing Send destination".into());
+                }
                 Ok::<_, String>(heron_dsp_runtime::protocol::LiveMixerSend {
                     id: send.id.clone(),
                     source_channel_id: send.source.clone(),
-                    target_channel_id: (target.kind == "output").then(|| target.id.clone()),
-                    target_bus: target.input_bus.map(u32::from),
-                    target_format: target
-                        .input_bus
-                        .map(|_| heron_dsp_runtime::protocol::CompiledGraphSignalWidth::Stereo),
+                    target_channel_id: output.map(|c| c.id.clone()),
+                    target_bus: lane.map(u32::from),
+                    target_format: Some(route_width(
+                        state.route_formats.sends.get(&send.id).copied(),
+                        output.is_some(),
+                    )),
                     enabled: send.settings.enabled,
                     tap: send.settings.tap,
                     level_db: send.settings.level_db,

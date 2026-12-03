@@ -116,7 +116,12 @@ async fn confirmed_device_patch_cut_and_selected_capture_reopen_from_single_file
             .unwrap();
         assert_eq!(
             state.preview,
-            [(field.clone(), FieldValue::Scalar(-10.0), "p".into())]
+            [super::worker::CaptureRow {
+                field: field.clone(),
+                stored: Some(FieldValue::Scalar(-6.0)),
+                observed: FieldValue::Scalar(-10.0),
+                owner: "p".into()
+            }]
         );
         let capture = CaptureSelection {
             field: field.clone(),

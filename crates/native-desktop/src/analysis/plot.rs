@@ -5,9 +5,7 @@ use std::sync::Arc;
 
 const COLS: usize = 96;
 const ROWS: usize = 64;
-const WIDTH: f32 = 480.0;
-const HEIGHT: f32 = 168.0;
-const FLOOR: f32 = -100.0;
+const FLOOR: f32 = -160.0;
 
 #[cfg(test)]
 mod tests;
@@ -83,41 +81,7 @@ impl Plots {
     }
 }
 
-pub(super) fn trace(hz: &[f64], series: &[(&[f64], u32)]) -> impl IntoElement + use<> {
-    let mut p = Painter::new()
-        .fill_color(rgb(0x17202a))
-        .fill_rect(0., 0., WIDTH, 80.)
-        .stroke_color(rgb(0x506574))
-        .line_width(1.)
-        .begin_path()
-        .move_to(0., 40.)
-        .line_to(WIDTH, 40.)
-        .stroke();
-    let low = hz.first().copied().unwrap_or(20.);
-    let high = hz.last().copied().unwrap_or(20000.);
-    let range = (high / low).ln();
-    for &(db, color) in series {
-        let mut started = false;
-        p = p.stroke_color(rgb(color)).line_width(1.5).begin_path();
-        for (&hz, &db) in hz.iter().zip(db) {
-            if !(low..=high).contains(&hz) || !db.is_finite() || range <= 0. {
-                continue;
-            }
-            let x = ((hz / low).ln() / range) as f32 * WIDTH;
-            let y = (0.5 - db.clamp(-24., 24.) / 48.) as f32 * 80.;
-            p = if started {
-                p.line_to(x, y)
-            } else {
-                p.move_to(x, y)
-            };
-            started = true;
-        }
-        p = p.stroke();
-    }
-    canvas(p).w(px(WIDTH)).h(px(80.))
-}
-
-fn color(db: f32) -> u32 {
+fn color(db: f32, minimum: f32, maximum: f32) -> u32 {
     let stops = [
         [21_u8, 28, 40],
         [46, 56, 96],
@@ -125,7 +89,7 @@ fn color(db: f32) -> u32 {
         [87, 202, 190],
         [252, 228, 137],
     ];
-    let level = ((db - FLOOR) / -FLOOR).clamp(0., 1.) * (stops.len() - 1) as f32;
+    let level = ((db - minimum) / (maximum - minimum)).clamp(0., 1.) * (stops.len() - 1) as f32;
     let low = (level as usize).min(stops.len() - 2);
     let blend = level - low as f32;
     let component = |i: usize| {
@@ -138,35 +102,54 @@ fn color(db: f32) -> u32 {
 }
 
 impl Heatmap {
-    pub fn view(&self) -> impl IntoElement {
-        let w = WIDTH / COLS as f32;
-        let h = HEIGHT / ROWS as f32;
-        let mut p = Painter::new();
-        for (x, column) in self.levels.as_chunks::<ROWS>().0.iter().enumerate() {
-            for (y, db) in column.iter().copied().enumerate() {
-                p = p.fill_color(rgb(color(db))).fill_rect(
-                    x as f32 * w,
-                    (ROWS - 1 - y) as f32 * h,
-                    w + 0.25,
-                    h + 0.25,
-                );
-            }
-        }
+    pub fn view(&self, minimum: f32, maximum: f32) -> impl IntoElement + use<> {
+        use super::chart::{Axes, chart};
+        let size = signal((0f32, 0f32));
+        let data = self.clone();
+        let frame = chart(
+            Axes {
+                title: "2D spectrum",
+                x: "s",
+                y: "Hz",
+                horizontal: (0., self.seconds),
+                vertical: (0., self.max_hz),
+                logarithmic: false,
+            },
+            vec![],
+            None,
+        );
         view()
-            .gap_1()
-            .child(text(crate::i18n::formatted(
-                "Sweep spectrum · 0 – {max} kHz",
-                &[("max", format!("{:.0}", self.max_hz / 1000.))],
-            )))
-            .child(canvas(p).w(px(WIDTH)).h(px(HEIGHT)))
-            .child(
+            .relative()
+            .flex_1()
+            .on_layout(move |b: &Bounds<Points>| {
+                let dims = (b.size.width.0, b.size.height.0);
+                if size.get_untracked() != dims {
+                    size.set(dims);
+                }
+            })
+            .child(frame)
+            .child(dynamic(move || {
+                let (width, height) = size.get();
+                let width = (width - 118.).max(1.);
+                let height = (height - 105.).max(1.);
+                let w = width / COLS as f32;
+                let h = height / ROWS as f32;
+                let mut p = Painter::new();
+                for (x, column) in data.levels.as_chunks::<ROWS>().0.iter().enumerate() {
+                    for (y, db) in column.iter().copied().enumerate() {
+                        p = p.fill_color(rgb(color(db, minimum, maximum))).fill_rect(
+                            x as f32 * w,
+                            (ROWS - 1 - y) as f32 * h,
+                            w + 0.25,
+                            h + 0.25,
+                        );
+                    }
+                }
                 view()
-                    .w(px(WIDTH))
-                    .flex_row()
-                    .justify_between()
-                    .child(crate::i18n::caption("0 s"))
-                    .child(crate::i18n::caption("−100 to 0 dBFS"))
-                    .child(text(format!("{:.2} s", self.seconds))),
-            )
+                    .absolute()
+                    .left(px(96.))
+                    .top(px(59.))
+                    .child(canvas(p).w(px(width)).h(px(height)))
+            }))
     }
 }

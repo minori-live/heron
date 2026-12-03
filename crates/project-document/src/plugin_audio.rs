@@ -135,8 +135,8 @@ pub(crate) fn connections(tx: &Tx<'_>, live: bool, excluding: Option<&str>) -> R
         )
     } else {
         (
-            "SELECT id,output_id FROM mixer_channel WHERE visible=1 AND output_id IS NOT NULL UNION ALL SELECT source_id,target_id FROM mixer_send WHERE visible=1",
-            "SELECT p.id,p.channel,a.routing FROM plugin_audio a JOIN studio_plugin p ON a.slot_id=p.id WHERE p.visible=1",
+            "SELECT source,target FROM studio_signal_edges",
+            "SELECT p.id,p.channel,a.routing FROM plugin_audio a JOIN studio_plugin p ON a.slot_id=p.id JOIN mixer_channel ch ON ch.id=p.channel WHERE p.visible=1 AND ch.visible=1",
         )
     };
     let mut graph = Connections::default();

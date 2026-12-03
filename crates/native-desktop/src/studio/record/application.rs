@@ -59,6 +59,15 @@ pub(super) async fn check_sources(
 }
 
 pub(super) fn panel(s: Rc<Session>, state: &Snapshot) -> impl IntoElement + use<> {
+    let selected = s.selected;
+    selected_panel(s, state, move || selected.get())
+}
+
+pub(in crate::studio) fn selected_panel<F: Fn() -> String + 'static>(
+    s: Rc<Session>,
+    state: &Snapshot,
+    selected: F,
+) -> impl IntoElement + use<F> {
     let tracks: Vec<_> = state
         .channels
         .iter()
@@ -72,7 +81,7 @@ pub(super) fn panel(s: Rc<Session>, state: &Snapshot) -> impl IntoElement + use<
         .collect();
     let choices = signal(None::<(String, Vec<ApplicationCaptureTargetDescriptor>)>);
     dynamic(move || {
-        let id = s.selected.get();
+        let id = selected();
         let (_, input) = tracks.iter().find(|(track, _)| *track == id)?;
         let mut controls = view().gap_1();
         let active = s.capture.get().is_some();

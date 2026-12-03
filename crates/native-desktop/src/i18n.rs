@@ -87,7 +87,7 @@ impl Label {
     }
 }
 
-pub fn message(source: &'static str) -> String {
+pub fn message(source: &str) -> String {
     if locale().as_str().starts_with("zh")
         && let Some(text) = CHINESE.get(&source.to_lowercase())
     {
@@ -123,28 +123,33 @@ pub fn caption(source: &'static str) -> Text {
 }
 
 pub fn preferences(status: Signal<String>) -> impl IntoElement {
+    let options = [
+        (EN, "English", "English (United States)"),
+        (ZH, "简体中文", "Chinese, Mandarin (Simplified, China)"),
+    ];
     view()
-        .flex_row()
-        .gap_2()
-        .items_center()
-        .child(caption("Language"))
+        .style_with(|s| {
+            if window().width.0 <= 1120. {
+                s
+            } else {
+                s.flex_row()
+            }
+        })
+        .gap(px(9.))
         .child(
-            [("English", EN), ("简体中文", ZH)]
-                .map(|(name, id)| {
-                    dynamic(move || {
-                        let selected = locale().as_str().starts_with("zh") == (id == ZH);
-                        crate::app::action(
-                            if selected {
-                                format!("✓ {name}")
-                            } else {
-                                name.to_owned()
-                            },
-                            move || match Storage::set_item(PREF, id) {
-                                Ok(()) => apply(id),
-                                Err(error) => status.set(error.to_string()),
-                            },
-                        )
-                    })
+            options
+                .map(|(id, label, description)| {
+                    heron_native_ui::option_card(
+                        move || message(label),
+                        move || message(description),
+                        heron_native_ui::icons::Icon::Languages,
+                        move || locale().as_str().starts_with("zh") == (id == ZH),
+                        None,
+                        move || match Storage::set_item(PREF, id) {
+                            Ok(()) => apply(id),
+                            Err(e) => status.set(e.to_string()),
+                        },
+                    )
                 })
                 .into_iter()
                 .collect::<Vec<_>>(),

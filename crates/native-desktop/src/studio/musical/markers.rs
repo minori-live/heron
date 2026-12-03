@@ -6,33 +6,33 @@ use nsh_core::{element::input, prelude::*};
 use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Lane {
+pub(in crate::studio) enum Lane {
     Tempo,
     Meter,
     Key,
 }
 #[derive(Clone, Copy)]
-enum Marker {
+pub(in crate::studio) enum Marker {
     Tempo(TempoEvent),
     Meter(TimeSignatureEvent),
     Key(KeySignature),
 }
 impl Marker {
-    fn tick(self) -> u64 {
+    pub(in crate::studio) fn tick(self) -> u64 {
         match self {
             Self::Tempo(e) => e.tick,
             Self::Meter(e) => e.tick,
             Self::Key(e) => e.tick,
         }
     }
-    fn value(self) -> String {
+    pub(in crate::studio) fn value(self) -> String {
         match self {
             Self::Tempo(e) => e.beats_per_minute.to_string(),
             Self::Meter(e) => format!("{}/{}", e.numerator, e.denominator),
             Self::Key(e) => e.fifths.to_string(),
         }
     }
-    fn label(self) -> String {
+    pub(in crate::studio) fn label(self) -> String {
         match self {
             Self::Tempo(e) => format!("{} BPM", e.beats_per_minute),
             Self::Meter(_) => self.value(),
@@ -57,7 +57,7 @@ impl Marker {
         }
     }
 }
-fn markers(lane: Lane, m: &MusicalArrangement) -> Vec<Marker> {
+pub(in crate::studio) fn markers(lane: Lane, m: &MusicalArrangement) -> Vec<Marker> {
     match lane {
         Lane::Tempo => m.tempo_events.iter().copied().map(Marker::Tempo).collect(),
         Lane::Meter => m
@@ -144,7 +144,7 @@ impl Editor {
         })
     }
 }
-fn edit(
+pub(in crate::studio) fn edit(
     lane: Lane,
     m: &MusicalArrangement,
     old: Option<u64>,
@@ -195,8 +195,8 @@ fn edit(
         )?),
     })
 }
-pub(super) fn panel(s: Rc<Session>, m: &MusicalArrangement) -> impl IntoElement + use<> {
-    let expanded = signal(false);
+pub(in crate::studio) fn panel(s: Rc<Session>, m: &MusicalArrangement) -> impl IntoElement + use<> {
+    let expanded = s.panels.markers;
     let lane = signal(Lane::Tempo);
     let original = signal(Some(0u64));
     let m = Rc::new(m.clone());

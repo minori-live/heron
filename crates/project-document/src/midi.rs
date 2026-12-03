@@ -7,8 +7,10 @@ use std::{
 };
 
 mod edit;
+mod names;
+pub(crate) use names::LegacyNames;
 pub mod takes;
-pub use edit::{MidiNoteChange, MidiPlacement};
+pub use edit::{MidiClipGesture, MidiNoteChange, MidiPlacement};
 
 use heron_dsp_runtime::{
     midi::{MidiFileFormat, NormalizedMidiTrack, NormalizedSmf, normalize_smf},
@@ -27,6 +29,14 @@ use crate::{
     catalog::{self, Operation, blob, commit, operation, query, record, request_digest, text},
 };
 
+#[derive(Clone, Debug, Serialize)]
+pub struct NewMidiChannel {
+    pub id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instrument: Option<crate::studio_plugins::PluginSlot>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MidiTrackTarget {
     pub source_track: usize,
@@ -42,8 +52,10 @@ pub struct MidiImport {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct MusicalArrangement {
+    pub project_end_tick: u64,
     pub key_signature_events: Vec<KeySignature>,
     pub midi_clips: Vec<LiveMidiClip>,
+    pub clip_names: BTreeMap<String, String>,
     /// Source or operation identities, in the same order as each runtime note batch.
     pub note_ids: BTreeMap<String, Vec<String>>,
     pub tempo_events: Vec<TempoEvent>,
@@ -64,8 +76,16 @@ pub struct MidiSource {
     pub name: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MidiImportSource {
+    File(std::path::PathBuf),
+    Embedded(MidiSource),
+}
+
 #[derive(Serialize, Deserialize)]
 struct ClipEvents {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     notes: Vec<LiveMidiNote>,
     events: Vec<LiveMidiEvent>,
 }
@@ -73,6 +93,7 @@ struct ClipEvents {
 impl From<NormalizedMidiTrack> for ClipEvents {
     fn from(track: NormalizedMidiTrack) -> Self {
         Self {
+            name: Some(names::track_name(track.name, track.source_track)),
             notes: track
                 .notes
                 .into_iter()
@@ -108,7 +129,7 @@ fn unpack<T: DeserializeOwned>(value: &Value) -> Result<T> {
         .map_err(|_| DocumentError::InvalidDocument)
 }
 
-fn tempo_map(tx: &StorageTransaction<'_>) -> Result<TempoMap> {
+pub(super) fn tempo_map(tx: &StorageTransaction<'_>) -> Result<TempoMap> {
     let rows = query(
         tx.connection(),
         "SELECT tempo_map FROM musical_edit WHERE visible=1 AND tempo_map IS NOT NULL ORDER BY revision DESC LIMIT 1",
@@ -123,7 +144,7 @@ fn tempo_map(tx: &StorageTransaction<'_>) -> Result<TempoMap> {
     }
 }
 
-fn insert_edit(
+pub(super) fn insert_edit(
     tx: &StorageTransaction<'_>,
     revision: i64,
     id: &str,
@@ -198,18 +219,24 @@ impl StudioDocument {
             None => vec![KeySignature::default()],
         };
         let mut midi_clips = Vec::new();
+        let mut clip_names = BTreeMap::new();
         for row in query(
             tx.connection(),
-            "SELECT c.id,c.channel_id,c.start_tick,c.length_ticks,c.events FROM midi_clip c JOIN musical_edit e ON e.id=c.edit_id WHERE e.visible=1 ORDER BY c.start_tick,c.id",
+            "SELECT c.id,c.channel_id,c.start_tick,c.length_ticks,c.events,coalesce(o.source_offset,0),c.rowid,c.source_id,c.source_track FROM midi_clip c JOIN musical_edit e ON e.id=c.edit_id LEFT JOIN midi_clip_origin o ON o.clip_id=c.id LEFT JOIN midi_clip_hidden h ON h.clip_id=c.id WHERE e.visible=1 AND coalesce(h.hidden,0)=0 ORDER BY c.start_tick,c.id",
             [],
         )? {
             let content: ClipEvents = unpack(&row[4])?;
+            let id = stored_string(&row[0])?;
+            let name =
+                self.legacy_midi_names
+                    .resolve(&tx, content.name, &row[6], &row[7], &row[8])?;
+            clip_names.insert(id.clone(), name);
             midi_clips.push(LiveMidiClip {
-                id: stored_string(&row[0])?,
+                id,
                 channel_id: stored_string(&row[1])?,
                 start_tick: stored_tick(&row[2])?,
                 length_ticks: stored_tick(&row[3])?,
-                source_offset_ticks: 0,
+                source_offset_ticks: stored_tick(&row[5])?,
                 notes: MidiNoteBatch::Inline {
                     notes: content.notes,
                 },
@@ -218,11 +245,28 @@ impl StudioDocument {
                 },
             });
         }
-        let note_ids = edit::apply_changes(&tx, &mut midi_clips)?;
+        let mut note_ids = edit::apply_changes(&tx, &mut midi_clips)?;
+        let channels = crate::mixer_settings::visible_channels(tx.connection())?;
+        midi_clips.retain(|clip| {
+            let visible = channels.contains(&clip.channel_id);
+            if !visible {
+                note_ids.remove(&clip.id);
+                clip_names.remove(&clip.id);
+            }
+            visible
+        });
         midi_clips.sort_by(|a, b| (a.start_tick, &a.id).cmp(&(b.start_tick, &b.id)));
         Ok(MusicalArrangement {
+            project_end_tick: stored_tick(
+                &query(
+                    tx.connection(),
+                    "SELECT end_tick FROM studio_timeline WHERE singleton=1",
+                    [],
+                )?[0][0],
+            )?,
             key_signature_events,
             midi_clips,
+            clip_names,
             note_ids,
             tempo_events: map.tempo_events().to_owned(),
             time_signature_events: map.time_signature_events().to_owned(),
@@ -275,8 +319,16 @@ impl StudioDocument {
         Ok(bytes)
     }
 
-    pub fn copy_midi_source(&self, id: &str, mut output: impl Write) -> Result<()> {
+    pub fn copy_midi_source(&self, id: &str, output: impl Write) -> Result<()> {
         let tx = self.working.db().read_transaction()?;
+        Self::copy_midi_source_from(&tx, id, output)
+    }
+
+    fn copy_midi_source_from(
+        tx: &StorageTransaction<'_>,
+        id: &str,
+        mut output: impl Write,
+    ) -> Result<()> {
         let rows = query(
             tx.connection(),
             "SELECT lo_open(media_oid,262144) FROM midi_source WHERE id=?1",
@@ -302,6 +354,11 @@ impl StudioDocument {
         if hex::encode(digest.finalize()) != id {
             return Err(DocumentError::InvalidDocument);
         }
+        query(
+            tx.connection(),
+            "SELECT lo_close(?1)",
+            [Value::from_i64(descriptor)],
+        )?;
         Ok(())
     }
 
@@ -317,25 +374,86 @@ impl StudioDocument {
             .ok_or(DocumentError::InvalidCommand)?
             .to_string_lossy();
         let bytes = fs::read(path)?;
-        let hash: [u8; 32] = Sha256::digest(&bytes).into();
+        self.import_midi_bytes(&name, &bytes, plan, &[], expected, op)
+    }
+
+    pub fn place_midi_source(
+        &mut self,
+        source: &MidiSource,
+        plan: &MidiImport,
+        expected: i64,
+        op: &str,
+    ) -> Result<i64> {
+        let bytes = self.read_midi_source(&source.id)?;
+        self.import_midi_bytes(&source.name, &bytes, plan, &[], expected, op)
+    }
+
+    pub fn import_mapped_midi(
+        &mut self,
+        source: &MidiImportSource,
+        plan: &MidiImport,
+        channels: &[NewMidiChannel],
+        expected: i64,
+        op: &str,
+    ) -> Result<i64> {
+        let (name, bytes) = match source {
+            MidiImportSource::File(path) => (
+                path.file_name()
+                    .ok_or(DocumentError::InvalidCommand)?
+                    .to_string_lossy()
+                    .into_owned(),
+                fs::read(path)?,
+            ),
+            MidiImportSource::Embedded(src) => (src.name.clone(), self.read_midi_source(&src.id)?),
+        };
+        self.import_midi_bytes(&name, &bytes, plan, channels, expected, op)
+    }
+
+    fn import_midi_bytes(
+        &mut self,
+        name: &str,
+        bytes: &[u8],
+        plan: &MidiImport,
+        channels: &[NewMidiChannel],
+        expected: i64,
+        op: &str,
+    ) -> Result<i64> {
+        let hash: [u8; 32] = Sha256::digest(bytes).into();
         let id = hex::encode(hash);
-        let digest = request_digest(
-            b"import-midi",
-            expected,
-            &[&hash, name.as_bytes(), &pack(plan)?],
-        );
+        let digest = if channels.is_empty() {
+            request_digest(
+                b"import-midi",
+                expected,
+                &[&hash, name.as_bytes(), &pack(plan)?],
+            )
+        } else {
+            request_digest(
+                b"mapped-midi",
+                expected,
+                &[&hash, name.as_bytes(), &pack(plan)?, &pack(&channels)?],
+            )
+        };
         self.working.edit(catalog::revision, |db| {
             let tx = db.transaction()?;
             let revision = match operation(&tx, op, expected, &digest)? {
                 Operation::Replay(revision) => return Ok(revision),
                 Operation::Apply(revision) => revision,
             };
-            let parsed = normalize_smf(&bytes, &tempo_map(&tx)?)
+            let parsed = normalize_smf(bytes, &tempo_map(&tx)?)
                 .map_err(|_| DocumentError::InvalidCommand)?;
-            let targets = track_targets(&tx, plan, &parsed)?;
             let map = imported_map(plan, &parsed)?;
             insert_edit(&tx, revision, op, map.as_ref())?;
-            store_source(&tx, &mut self.writer, &id, &name, &bytes)?;
+            for NewMidiChannel {id, name, instrument} in channels{
+                if name.trim().is_empty()||!plan.tracks.iter().any(|t|t.channel_id==*id){return Err(DocumentError::InvalidCommand);}
+                query(tx.connection(),"INSERT INTO mixer_channel(id,name,kind,sort_order,gain_db,output_id) VALUES (?1,?2,'instrument',(SELECT max(sort_order)+1 FROM mixer_channel),0,'output-1-2')",[text(id),text(name)])?;
+                if let Some(slot)=instrument {
+                    if !slot.instrument || slot.channel!=*id {return Err(DocumentError::InvalidCommand);}
+                    slot.insert(&tx)?;
+                }
+                query(tx.connection(),"INSERT INTO midi_import_channel(edit_id,channel_id) VALUES(?1,?2)",[text(op),text(id)])?;
+            }
+            let targets = track_targets(&tx, plan, &parsed)?;
+            store_source(&tx, &mut self.writer, &id, name, bytes)?;
             let start = if plan.import_tempo {
                 0
             } else {

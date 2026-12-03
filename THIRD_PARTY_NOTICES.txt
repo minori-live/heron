@@ -1,6 +1,14 @@
 Third-Party Notices
 ===================
 
+Native desktop fonts and icons
+------------------------------
+
+The native desktop embeds Inter and Cascadia Mono under the SIL Open Font
+License 1.1 and includes icons from Lucide. The accompanying licenses are
+distributed as licenses/LICENSE-Inter, licenses/LICENSE-Cascadia, and
+licenses/LICENSE-Lucide in the native desktop package.
+
 Vue agent skills
 ----------------
 

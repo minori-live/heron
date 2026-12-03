@@ -67,12 +67,13 @@ fn track_fingerprint(
             .map_err(|e| e.to_string())
     };
     let own = content(channel, mode)?;
-    let sources = heron_project_document::freeze::sidechain_sources(
+    let sources = heron_project_document::freeze::sidechain_sources_with_routes(
         channel,
         mode,
         &state.channels,
         &state.sends,
         &state.plugins,
+        &state.route_formats,
     );
     if sources.is_empty() {
         return Ok(own);
@@ -83,7 +84,9 @@ fn track_fingerprint(
         let bytes = serde_json::to_vec(&(
             &ch.id,
             &ch.output_id,
+            state.route_formats.outputs.get(&ch.id),
             ch.input_bus,
+            ch.bus_stereo,
             ch.gain_db,
             ch.pan,
             ch.muted,
@@ -92,12 +95,25 @@ fn track_fingerprint(
         .map_err(|e| e.to_string())?;
         hash.update(bytes);
     }
-    for send in state
-        .sends
-        .iter()
-        .filter(|s| sources.contains(&s.source) && sources.contains(&s.target))
-    {
-        hash.update(serde_json::to_vec(send).map_err(|e| e.to_string())?);
+    for send in state.sends.iter().filter(|s| {
+        sources.contains(&s.source)
+            && heron_project_document::route_consumers(
+                &s.target,
+                state
+                    .route_formats
+                    .sends
+                    .get(&s.id)
+                    .copied()
+                    .unwrap_or(false),
+                &state.channels,
+            )
+            .iter()
+            .any(|c| sources.contains(&c.id))
+    }) {
+        hash.update(
+            serde_json::to_vec(&(send, state.route_formats.sends.get(&send.id)))
+                .map_err(|e| e.to_string())?,
+        );
     }
     Ok(hash.finalize().into())
 }
@@ -217,12 +233,13 @@ async fn freeze(
         )
         .await?;
     let mut graph = arrangement::graph(&state, arrangement::PROJECT_SAMPLE_RATE)?;
-    let keys = heron_project_document::freeze::sidechain_sources(
+    let keys = heron_project_document::freeze::sidechain_sources_with_routes(
         &channel,
         mode,
         &state.channels,
         &state.sends,
         &state.plugins,
+        &state.route_formats,
     );
     let (first, last) = source_range(&graph, &channel)?;
     graph
@@ -303,10 +320,46 @@ async fn freeze(
     Ok(())
 }
 
+#[derive(Clone)]
+pub(super) struct Job {
+    active: Signal<bool>,
+    cancelled: Signal<bool>,
+    control: Rc<std::cell::RefCell<Option<Arc<ImportControl>>>>,
+}
+impl Job {
+    pub(super) fn new() -> Self {
+        Self {
+            active: signal(false),
+            cancelled: signal(false),
+            control: Default::default(),
+        }
+    }
+    pub(super) fn start(&self, session: Rc<Session>, channel: String, mode: TrackFreezeMode) {
+        if !session.update_idle() {
+            return;
+        }
+        let control = Arc::new(ImportControl::default());
+        self.control.replace(Some(control.clone()));
+        self.cancelled.set(false);
+        self.active.set(true);
+        session.busy.set(true);
+        let job = self.clone();
+        session.tasks.spawn(async move {
+            let result = freeze(&session, channel, mode, job.cancelled, control).await;
+            session.status.set(result.err().unwrap_or_default());
+            job.control.replace(None);
+            job.active.set(false);
+            session.busy.set(false);
+        });
+    }
+    pub(super) fn cancel(&self) {
+        self.cancelled.set(true);
+        if let Some(control) = self.control.borrow().as_ref() {
+            control.cancel();
+        }
+    }
+}
 pub(super) fn panel(session: Rc<Session>) -> impl IntoElement {
-    let cancelled = signal(false);
-    let active = signal(false);
-    let import = Rc::new(std::cell::RefCell::new(None::<Arc<ImportControl>>));
     dynamic(move || {
         let channel = session.selected.get();
         let frozen = session.state.with(|s| {
@@ -314,47 +367,24 @@ pub(super) fn panel(session: Rc<Session>) -> impl IntoElement {
                 .is_some_and(|s| s.freezes.iter().any(|f| f.source.channel == channel))
         });
         let mut row = view().flex_row().gap_2();
-        if active.get() {
-            let import = import.clone();
-            return row.child(action("Cancel freeze", move || {
-                cancelled.set(true);
-                if let Some(control) = import.borrow().as_ref() {
-                    control.cancel();
-                }
-            }));
+        if session.freeze_job.active.get() {
+            let job = session.freeze_job.clone();
+            return row.child(action("Cancel freeze", move || job.cancel()));
         }
         for (label, mode) in [
             ("Freeze pre-fader", TrackFreezeMode::PreFader),
             ("Freeze source only", TrackFreezeMode::SourceOnly),
         ] {
-            let session = session.clone();
-            let channel = channel.clone();
-            let import = import.clone();
+            let s = session.clone();
+            let id = channel.clone();
             row = row.child(action(label, move || {
-                if !session.update_idle() {
-                    return;
-                }
-                let control = Arc::new(ImportControl::default());
-                import.replace(Some(control.clone()));
-                cancelled.set(false);
-                active.set(true);
-                session.busy.set(true);
-                let task = session.clone();
-                let channel = channel.clone();
-                let import = import.clone();
-                session.tasks.spawn(async move {
-                    let result = freeze(&task, channel, mode, cancelled, control).await;
-                    task.status.set(result.err().unwrap_or_default());
-                    import.replace(None);
-                    active.set(false);
-                    task.busy.set(false);
-                });
+                s.freeze_job.start(s.clone(), id.clone(), mode)
             }));
         }
         if frozen {
-            let session = session.clone();
+            let s = session.clone();
             row = row.child(action("Unfreeze track", move || {
-                session.edit(Edit::Unfreeze(channel.clone()))
+                s.edit(Edit::Unfreeze(channel.clone()))
             }));
         }
         row

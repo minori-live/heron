@@ -21,6 +21,9 @@ pub struct LiveActivation {
     pub revision: i64,
     pub config: RigConfiguration,
     pub channels: Vec<LiveChannel>,
+    pub colors: BTreeMap<String, u32>,
+    pub monitoring: std::collections::BTreeSet<String>,
+    pub outputs: BTreeMap<String, Vec<u32>>,
     pub inputs: BTreeMap<String, Vec<u32>>,
     pub midi: BTreeMap<String, super::MidiRoute>,
     pub bindings: Vec<super::MidiBinding>,
@@ -37,6 +40,8 @@ impl LiveDocument {
         let channels = rig::channels(&tx)?;
         let sends = rig::sends(&tx)?;
         let mut fields = BTreeMap::new();
+        let mut monitoring = std::collections::BTreeSet::new();
+        let mut outputs = BTreeMap::new();
         let mut inputs = BTreeMap::new();
         let mut midi = BTreeMap::new();
         let mut add = |field| -> Result<()> {
@@ -46,6 +51,12 @@ impl LiveDocument {
             Ok(())
         };
         for c in &channels {
+            if rig::monitoring(&tx, &c.id)? {
+                monitoring.insert(c.id.clone());
+            }
+            if c.kind == super::ChannelKind::Output {
+                outputs.insert(c.id.clone(), rig::output_ports(&tx, &c.id)?);
+            }
             if let Some(route) = rig::midi_route(&tx, &c.id)? {
                 midi.insert(c.id.clone(), route);
             }
@@ -111,10 +122,13 @@ impl LiveDocument {
             }
         }
         Ok(LiveActivation {
+            colors: rig::colors(&tx)?,
             revision: repository::revision(&tx)?,
             config: rig::configuration(&tx)?,
             channels,
             inputs,
+            outputs,
+            monitoring,
             midi,
             bindings: rig::bindings(&tx)?,
             sends,

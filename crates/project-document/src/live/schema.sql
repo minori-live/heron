@@ -16,11 +16,17 @@ CREATE TABLE plugin_audio(slot_id TEXT PRIMARY KEY, routing BLOB NOT NULL);
 CREATE TABLE live_send(id TEXT PRIMARY KEY, source TEXT NOT NULL, destination TEXT NOT NULL, tap TEXT NOT NULL);
 CREATE TABLE live_hardware_input(channel TEXT PRIMARY KEY, inputs BLOB NOT NULL);
 CREATE TABLE live_midi_route(channel TEXT PRIMARY KEY, route BLOB NOT NULL);
+CREATE TABLE live_channel_color(channel TEXT PRIMARY KEY,rgb INTEGER NOT NULL CHECK(rgb BETWEEN 0 AND 16777215));
+CREATE TABLE live_monitor(channel TEXT PRIMARY KEY,enabled INTEGER NOT NULL);
+INSERT INTO live_monitor VALUES('audio-1',0);
+CREATE TABLE live_output(channel TEXT PRIMARY KEY, ports BLOB NOT NULL);
+INSERT INTO live_output VALUES('output-1-2',X'920102');
 CREATE TABLE live_configuration(singleton INTEGER PRIMARY KEY CHECK(singleton=1), settings BLOB NOT NULL);
 CREATE TABLE live_midi_binding(id TEXT PRIMARY KEY, data BLOB NOT NULL);
 INSERT INTO live_channel VALUES('master','Master','master',NULL);
 INSERT INTO live_channel VALUES('output-1-2','Output 1-2','output',NULL);
 INSERT INTO live_channel VALUES('audio-1','Audio 1','audio','output-1-2');
+INSERT INTO live_hardware_input VALUES('audio-1',X'920102');
 CREATE TABLE live_field (
     layer TEXT NOT NULL, target BLOB NOT NULL,
     scalar REAL, state_oid INTEGER,
@@ -33,5 +39,5 @@ CREATE TABLE live_history (
     undone INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE live_history_state (revision INTEGER NOT NULL, oid INTEGER NOT NULL, PRIMARY KEY(revision,oid));
-INSERT INTO live_document VALUES(1,2,randomblob(16),0);
+INSERT INTO live_document VALUES(1,4,randomblob(16),0);
 INSERT INTO live_layer VALUES ('project',NULL,'Project','project');

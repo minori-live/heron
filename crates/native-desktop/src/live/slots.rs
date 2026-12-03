@@ -9,35 +9,14 @@ use heron_project_document::live::*;
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
-pub(super) fn rack(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
+pub(super) fn rack(s: Rc<Session>, state: &State, selected: String) -> impl IntoElement + use<> {
     let mut rows = Vec::new();
-    if !state.running {
-        let choices = [
-            ("Audio", ChannelKind::Audio),
-            ("Instrument", ChannelKind::Instrument),
-            ("Aux", ChannelKind::Aux),
-        ]
-        .into_iter()
-        .map(|(name, kind)| {
-            let s = s.clone();
-            let number = state.rig.channels.iter().filter(|c| c.kind == kind).count() + 1;
-            let name = message(name);
-            action(message("Add {kind}").replace("{kind}", &name), move || {
-                s.edit(vec![LiveEdit::Rig(RigEdit::AddChannel(LiveChannel {
-                    id: s.operation(),
-                    kind: kind.clone(),
-                    name: format!("{name} {number}"),
-                    output: Some("output-1-2".into()),
-                }))])
-            })
-        })
-        .collect::<Vec<_>>();
-        rows.push(view().flex_row().gap_2().child(choices).into_element());
+    if !state.running && state.layer == "project" {
         for c in state
             .rig
             .channels
             .iter()
-            .filter(|c| !matches!(c.kind, ChannelKind::Output | ChannelKind::Master))
+            .filter(|c| c.id == selected && c.kind != ChannelKind::Master)
         {
             let channel = c.id.clone();
             let slot = state
@@ -49,7 +28,15 @@ pub(super) fn rack(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
                 .max()
                 .map_or(0, |n| n.saturating_add(1));
             let options = signal(None::<Vec<Choice>>);
+            let replace = signal(None::<Choice>);
+            let existing = state
+                .rig
+                .plugins
+                .iter()
+                .find(|p| p.instrument && p.channel == channel)
+                .map(|p| p.id.clone());
             let mut row = view()
+                .app_class("flex-wrap")
                 .flex_row()
                 .gap_2()
                 .items_center()
@@ -69,37 +56,46 @@ pub(super) fn rack(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
                     })
                 }));
             }
-            for dst in state
-                .rig
-                .channels
-                .iter()
-                .filter(|d| d.kind == ChannelKind::Aux && d.id != c.id)
-            {
-                if state
-                    .rig
-                    .sends
-                    .iter()
-                    .any(|send| send.source == c.id && send.destination == dst.id)
-                {
-                    continue;
-                }
-                let bus = dst.id.clone();
-                let source = c.id.clone();
-                let s = s.clone();
-                row = row.child(action(
-                    message("Send to {channel}").replace("{channel}", &dst.name),
-                    move || {
-                        s.edit(vec![LiveEdit::Rig(RigEdit::AddSend(LiveSend {
-                            id: s.operation(),
-                            source: source.clone(),
-                            destination: bus.clone(),
-                            tap: SendTap::Post,
-                        }))])
-                    },
-                ));
-            }
-            let s = s.clone();
             let is_instrument = c.kind == ChannelKind::Instrument;
+            let select = s.clone();
+            let append = std::rc::Rc::new(move |class: Choice| {
+                let mut locator = class.locator;
+                if let Some(key) = class.builtin {
+                    locator.artifact_path = format!("builtin:{key}");
+                }
+                let id = select.operation();
+                let mut edits = Vec::new();
+                if class.instrument {
+                    if let Some(prior) = &existing {
+                        edits.push(LiveEdit::RemovePlugin { id: prior.clone() });
+                    }
+                    edits.push(LiveEdit::AddInstrument {
+                        id: id.clone(),
+                        channel: channel.clone(),
+                        locator,
+                    });
+                } else {
+                    edits.push(LiveEdit::AddPlugin {
+                        id: id.clone(),
+                        channel: channel.clone(),
+                        slot,
+                        locator,
+                    });
+                }
+                if !class.audio.is_default() {
+                    edits.push(LiveEdit::ConfigurePlugin {
+                        id,
+                        audio: class.audio,
+                    });
+                }
+                select.edit(edits);
+            });
+            let replacing = state
+                .rig
+                .plugins
+                .iter()
+                .any(|plugin| plugin.instrument && plugin.channel == selected);
+            let stage = append.clone();
             rows.push(
                 row.child(dynamic(move || {
                     options.get().map(|classes| {
@@ -109,51 +105,42 @@ pub(super) fn rack(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
                             if instrument && !is_instrument {
                                 continue;
                             }
-                            let s = s.clone();
-                            let channel = channel.clone();
+                            let append = stage.clone();
                             list.push(
-                                action(class.name, move || {
-                                    let mut locator = class.locator.clone();
-                                    if let Some(id) = &class.builtin {
-                                        locator.artifact_path = format!("builtin:{id}");
-                                    }
-                                    let id = s.operation();
-                                    let edit = if instrument {
-                                        LiveEdit::AddInstrument {
-                                            id: id.clone(),
-                                            channel: channel.clone(),
-                                            locator,
-                                        }
-                                    } else {
-                                        LiveEdit::AddPlugin {
-                                            id: id.clone(),
-                                            channel: channel.clone(),
-                                            slot,
-                                            locator,
-                                        }
-                                    };
+                                action(class.name.clone(), move || {
                                     options.set(None);
-                                    let mut edits = vec![edit];
-                                    if !class.audio.is_default() {
-                                        edits.push(LiveEdit::ConfigurePlugin {
-                                            id,
-                                            audio: class.audio.clone(),
-                                        });
+                                    if instrument && replacing {
+                                        replace.set(Some(class.clone()));
+                                    } else {
+                                        append(class.clone());
                                     }
-                                    s.edit(edits)
                                 })
                                 .into_element(),
                             );
                         }
                         list.push(action("Cancel", move || options.set(None)).into_element());
-                        view().flex_row().gap_2().child(list)
+                        view().gap_1().child(list)
                     })
+                }))
+                .child(dynamic(move || {
+                    let class = replace.get()?;
+                    let append = append.clone();
+                    Some(
+                        view()
+                            .gap_1()
+                            .child(text(message("Replace the current instrument?")))
+                            .child(action("Replace instrument", move || {
+                                replace.set(None);
+                                append(class.clone());
+                            }))
+                            .child(action("Cancel", move || replace.set(None))),
+                    )
                 }))
                 .into_element(),
             );
         }
         let sources = crate::plugin_routing::Sources::live(&state.rig);
-        for p in &state.rig.plugins {
+        for p in state.rig.plugins.iter().filter(|p| p.channel == selected) {
             let id = p.id.clone();
             let edit = s.clone();
             let controls = crate::plugin_routing::panel(
@@ -172,16 +159,52 @@ pub(super) fn rack(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
                     }])
                 },
             );
+            let edit = s.clone();
+            let id = p.id.clone();
+            let mut menu = view()
+                .flex_row()
+                .gap_1()
+                .child(action("Remove plug-in", move || {
+                    edit.edit(vec![LiveEdit::RemovePlugin { id: id.clone() }])
+                }));
+            if !p.instrument {
+                let mut effects: Vec<_> = state
+                    .rig
+                    .plugins
+                    .iter()
+                    .filter(|pl| pl.channel == selected && !pl.instrument)
+                    .collect();
+                effects.sort_by_key(|pl| pl.slot);
+                if let Some(i) = effects.iter().position(|pl| pl.id == p.id) {
+                    for (label, index) in [
+                        ("Move up", i.checked_sub(1)),
+                        ("Move down", i.checked_add(1)),
+                    ] {
+                        if let Some(peer) = index.and_then(|i| effects.get(i)) {
+                            let id = p.id.clone();
+                            let other = peer.id.clone();
+                            let edit = s.clone();
+                            menu = menu.child(action(label, move || {
+                                edit.edit(vec![LiveEdit::MovePlugin {
+                                    id: id.clone(),
+                                    other: other.clone(),
+                                }])
+                            }));
+                        }
+                    }
+                }
+            }
             rows.push(
                 view()
                     .gap_1()
-                    .child(text(format!("{} · {}", p.channel, p.locator.native_id)))
+                    .child(text(p.locator.native_id.clone()))
+                    .child(menu)
                     .child(controls)
                     .into_element(),
             );
         }
-    } else {
-        for plugin in &state.rig.plugins {
+    } else if state.running {
+        for plugin in state.rig.plugins.iter().filter(|p| p.channel == selected) {
             let s = s.clone();
             let id = plugin.id.clone();
             rows.push(

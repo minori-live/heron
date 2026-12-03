@@ -2,7 +2,7 @@ use super::{Session, runtime, worker::State};
 use crate::i18n::message;
 use crate::{app::action, audio::AudioSession};
 use heron_dsp_runtime::protocol::{
-    ControlCommand, ControlResult, MidiControlEvent, MidiControlEventKind, MidiSyncPreferences,
+    ControlCommand, ControlResult, MidiControlEvent, MidiControlEventKind,
 };
 use heron_project_document::live::*;
 use nsh_core::prelude::*;
@@ -13,21 +13,9 @@ use std::{
 };
 
 pub(super) async fn configure(audio: &AudioSession, ports: &[String]) -> Result<(), String> {
-    let prefs = MidiSyncPreferences {
-        enabled: false,
-        source_port_id: None,
-        source_port_name: None,
-        input_offsets_ms: BTreeMap::new(),
-        control_port_ids: ports.iter().cloned().collect(),
-        capture_all_controls: false,
-    };
-    match audio
-        .request(ControlCommand::ConfigureMidiInput { preferences: prefs })
-        .await?
-    {
-        ControlResult::MidiInputSnapshot { .. } => Ok(()),
-        _ => Err("Could not configure MIDI input".into()),
-    }
+    crate::midi_preferences::subscribe(audio, ports.iter().cloned().collect(), false)
+        .await
+        .map(|_| ())
 }
 
 fn address(event: &MidiControlEvent) -> (MidiMessage, u8, u8) {
@@ -348,6 +336,34 @@ pub(super) fn panel(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
         .into_element(),
     );
     for (ch, route) in &state.rig.midi {
+        let mut filters = view().flex_row().app_class("flex-wrap").gap_1();
+        for value in std::iter::once(None).chain((0_u8..16).map(Some)) {
+            let edit = s.clone();
+            let channel = ch.clone();
+            let mut updated = route.clone();
+            updated.channel = value;
+            let name = value.map_or_else(|| message("All channels"), |n| (n + 1).to_string());
+            filters = filters.child(action(
+                format!("{}{}", if route.channel == value { "✓ " } else { "" }, name),
+                move || {
+                    edit.edit(vec![LiveEdit::Rig(RigEdit::SetMidiRoute {
+                        channel: channel.clone(),
+                        route: Some(updated.clone()),
+                    })])
+                },
+            ));
+        }
+        rows.push(
+            view()
+                .gap_1()
+                .child(text(format!(
+                    "{} · {}",
+                    super::labels::channel(&state.rig, ch),
+                    route.port_name
+                )))
+                .child(filters)
+                .into_element(),
+        );
         let id = ch.clone();
         let s = s.clone();
         rows.push(
@@ -407,6 +423,61 @@ pub(super) fn panel(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
         }
     }
     for b in &state.rig.bindings {
+        let mut modes = view().flex_row().app_class("flex-wrap").gap_1();
+        if b.switch.is_some() {
+            for (label, mode) in [
+                ("Toggle", MidiSwitch::Toggle),
+                ("Absolute", MidiSwitch::Absolute),
+            ] {
+                let mut next = b.clone();
+                let active = b.switch.as_ref() == Some(&mode);
+                next.switch = Some(mode);
+                let edit = s.clone();
+                modes = modes.child(action(
+                    format!("{}{}", if active { "✓ " } else { "" }, message(label)),
+                    move || {
+                        edit.edit(vec![LiveEdit::Rig(RigEdit::SetBinding {
+                            id: next.id.clone(),
+                            binding: Some(next.clone()),
+                        })])
+                    },
+                ));
+            }
+        } else if b.message == MidiMessage::ControlChange {
+            for (label, mode) in [
+                ("Absolute", MidiInput::Absolute),
+                ("1 / 127", MidiInput::Relative(RelativeEncoding::One127)),
+                (
+                    "Two’s complement",
+                    MidiInput::Relative(RelativeEncoding::TwosComplement),
+                ),
+                (
+                    "Binary offset",
+                    MidiInput::Relative(RelativeEncoding::BinaryOffset),
+                ),
+            ] {
+                let mut next = b.clone();
+                let active = b.input == mode;
+                next.input = mode;
+                let edit = s.clone();
+                modes = modes.child(action(
+                    format!("{}{}", if active { "✓ " } else { "" }, message(label)),
+                    move || {
+                        edit.edit(vec![LiveEdit::Rig(RigEdit::SetBinding {
+                            id: next.id.clone(),
+                            binding: Some(next.clone()),
+                        })])
+                    },
+                ));
+            }
+        }
+        rows.push(
+            view()
+                .gap_1()
+                .child(text(super::labels::field(&state.rig, &b.target)).text_xs())
+                .child(modes)
+                .into_element(),
+        );
         let id = b.id.clone();
         let s = s.clone();
         rows.push(

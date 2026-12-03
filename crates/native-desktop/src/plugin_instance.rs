@@ -20,7 +20,7 @@ pub async fn controllable_parameters(
         _ => Err("The plug-in did not return its parameters".into()),
     }
 }
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Choice {
     pub name: String,
     pub instrument: bool,
@@ -30,10 +30,40 @@ pub struct Choice {
     pub audio: heron_project_document::plugin_audio::PluginAudio,
 }
 
+impl Choice {
+    pub fn into_slot(
+        self,
+        id: String,
+        channel: String,
+        index: u32,
+    ) -> heron_project_document::studio_plugins::PluginSlot {
+        heron_project_document::studio_plugins::PluginSlot {
+            id,
+            channel,
+            slot: index,
+            instrument: self.instrument,
+            name: self.name,
+            locator: self.locator,
+            builtin: self.builtin,
+            ara_factory_class_id: self.ara_factory_class_id,
+            audio: self.audio,
+        }
+    }
+}
+
 pub async fn bundled() -> Result<Vec<Choice>, String> {
-    let entries = nsh_core::prelude::blocking(crate::builtin::inventory)
+    let external = crate::app::catalog::cached();
+    let entries = match nsh_core::prelude::blocking(crate::builtin::inventory)
         .await
-        .map_err(|e| e.to_string())??;
+        .map_err(|e| e.to_string())?
+    {
+        Ok(entries) => entries,
+        Err(error) if external.is_empty() => return Err(error),
+        Err(error) => {
+            eprintln!("Built-in plug-in inventory: {error}");
+            return Ok(external);
+        }
+    };
     Ok(entries
         .into_iter()
         .map(|e| Choice {
@@ -44,6 +74,7 @@ pub async fn bundled() -> Result<Vec<Choice>, String> {
             ara_factory_class_id: None,
             audio: Default::default(),
         })
+        .chain(external)
         .collect())
 }
 
@@ -70,29 +101,33 @@ pub async fn choices() -> Result<Option<Vec<Choice>>, String> {
     let Some((path, classes)) = pick().await? else {
         return Ok(None);
     };
-    let format = crate::editor::format(&path)?;
+    from_classes(&path, classes).map(Some)
+}
+pub(crate) fn from_classes(
+    path: &std::path::Path,
+    classes: Vec<crate::editor::Class>,
+) -> Result<Vec<Choice>, String> {
+    let format = crate::editor::format(path)?;
     let path = path.to_str().ok_or("Invalid plug-in path")?;
-    Ok(Some(
-        classes
-            .into_iter()
-            .filter(|c| !c.supported_audio_modes.is_empty())
-            .map(|class| Choice {
-                audio: crate::plugin_routing::preferred(&class),
-                name: class.name,
-                instrument: class
-                    .categories
-                    .iter()
-                    .any(|c| c.eq_ignore_ascii_case("instrument")),
-                locator: PluginLocator {
-                    format,
-                    artifact_path: path.into(),
-                    native_id: class.class_id,
-                },
-                builtin: None,
-                ara_factory_class_id: class.ara.map(|a| a.factory_class_id),
-            })
-            .collect(),
-    ))
+    Ok(classes
+        .into_iter()
+        .filter(|c| !c.supported_audio_modes.is_empty())
+        .map(|class| Choice {
+            audio: crate::plugin_routing::preferred(&class),
+            name: class.name,
+            instrument: class
+                .categories
+                .iter()
+                .any(|c| c.eq_ignore_ascii_case("instrument")),
+            locator: PluginLocator {
+                format,
+                artifact_path: path.into(),
+                native_id: class.class_id,
+            },
+            builtin: None,
+            ara_factory_class_id: class.ara.map(|a| a.factory_class_id),
+        })
+        .collect())
 }
 
 pub struct Load<'a> {

@@ -40,7 +40,7 @@ fn validate_placement(tx: &StorageTransaction<'_>, p: &MidiPlacement) -> Result<
 fn original_count(tx: &StorageTransaction<'_>, clip: &str) -> Result<i64> {
     let rows = query(
         tx.connection(),
-        "SELECT c.note_count FROM midi_clip c JOIN musical_edit e ON e.id=c.edit_id WHERE c.id=?1 AND e.visible=1",
+        "SELECT c.note_count FROM midi_clip c JOIN musical_edit e ON e.id=c.edit_id LEFT JOIN midi_clip_hidden h ON h.clip_id=c.id WHERE c.id=?1 AND e.visible=1 AND coalesce(h.hidden,0)=0",
         [text(clip)],
     )?;
     rows.first().ok_or(DocumentError::InvalidCommand)?[0]
@@ -56,7 +56,7 @@ fn note_exists(
 ) -> Result<bool> {
     let rows = query(
         tx.connection(),
-        "SELECT n.note IS NOT NULL FROM midi_note_edit n JOIN musical_edit e ON e.id=n.edit_id
+        "SELECT n.note IS NOT NULL FROM midi_all_note_edits n JOIN musical_edit e ON e.id=n.edit_id
          WHERE n.clip_id=?1 AND n.note_id=?2 AND e.visible=1 ORDER BY e.revision DESC LIMIT 1",
         [text(clip), text(id)],
     )?;
@@ -105,13 +105,36 @@ impl StudioDocument {
             length_ticks,
         };
         let digest = request_digest(b"create-midi-clip", expected, &[&pack(&p)?]);
-        self.musical_edit(digest,expected,op,|tx| {
-            validate_placement(tx,&p)?;
-            let events=pack(&ClipEvents{notes:Vec::new(),events:Vec::new()})?;
-            query(tx.connection(),
+        self.musical_edit(digest, expected, op, |tx| {
+            validate_placement(tx, &p)?;
+            let channels = crate::mixer_settings::visible_channels(tx.connection())?;
+            let placements = current_placements(tx)?;
+            let regions = query(
+                tx.connection(),
+                "SELECT c.id,c.channel_id FROM midi_clip c JOIN musical_edit e ON e.id=c.edit_id
+                 LEFT JOIN midi_clip_hidden h ON h.clip_id=c.id WHERE e.visible=1 AND coalesce(h.hidden,0)=0",
+                [],
+            )?;
+            let mut index = 1;
+            for region in regions {
+                let id = region[0].to_text().ok_or(DocumentError::InvalidDocument)?;
+                let original = region[1].to_text().ok_or(DocumentError::InvalidDocument)?;
+                let channel = placements.get(id).map_or(original, |p| &p.channel_id);
+                if channels.contains(channel) {
+                    index += 1;
+                }
+            }
+            let events = pack(&ClipEvents {
+                name: Some(format!("MIDI Clip {index}")),
+                notes: Vec::new(),
+                events: Vec::new(),
+            })?;
+            query(
+                tx.connection(),
                 "INSERT INTO midi_clip(id,edit_id,channel_id,start_tick,length_ticks,note_count,events)
                  VALUES(?1,?1,?2,?3,?4,0,?5)",
-                [text(op),text(channel),Value::from_i64(start_tick as i64),Value::from_i64(length_ticks as i64),blob(&events)?])?;
+                [text(op), text(channel), Value::from_i64(start_tick as i64), Value::from_i64(length_ticks as i64), blob(&events)?],
+            )?;
             Ok(())
         })
     }
@@ -144,46 +167,118 @@ impl StudioDocument {
         op: &str,
     ) -> Result<i64> {
         let digest = request_digest(b"midi-note", expected, &[clip.as_bytes(), &pack(change)?]);
+        self.note_gesture(clip, std::slice::from_ref(change), digest, expected, op)
+    }
+
+    /// A multi-note gesture has one history entry, including when it is replayed.
+    pub fn edit_midi_notes(
+        &mut self,
+        clip: &str,
+        changes: &[MidiNoteChange],
+        expected: i64,
+        op: &str,
+    ) -> Result<i64> {
+        if changes.is_empty() {
+            return Err(DocumentError::InvalidCommand);
+        }
+        let digest = request_digest(
+            b"midi-notes",
+            expected,
+            &[clip.as_bytes(), &pack(&changes)?],
+        );
+        self.note_gesture(clip, changes, digest, expected, op)
+    }
+
+    fn note_gesture(
+        &mut self,
+        clip: &str,
+        changes: &[MidiNoteChange],
+        digest: [u8; 32],
+        expected: i64,
+        op: &str,
+    ) -> Result<i64> {
         self.musical_edit(digest, expected, op, |tx| {
-            let count = original_count(tx, clip)?;
-            let (id, note) = match change {
-                MidiNoteChange::Insert(note) => (format!("edit/{op}"), Some(note)),
-                MidiNoteChange::Replace { id, note } => (id.clone(), Some(note)),
-                MidiNoteChange::Delete { id } => (id.clone(), None),
-            };
-            if !matches!(change, MidiNoteChange::Insert(_)) && !note_exists(tx, clip, &id, count)? {
-                return Err(DocumentError::InvalidCommand);
-            }
-            let value = match note {
-                Some(note)
-                    if interval(note.start_tick, note.duration_ticks)
-                        && note.channel < 16
-                        && note.key < 128
-                        && (1..128).contains(&note.velocity)
-                        && note.release_velocity < 128 =>
-                {
-                    blob(&pack(note)?)?
+            apply_note_changes(tx, clip, changes, op)
+        })
+    }
+
+    pub fn edit_midi_note_groups(
+        &mut self,
+        groups: &BTreeMap<String, MidiClipGesture>,
+        expected: i64,
+        op: &str,
+    ) -> Result<i64> {
+        if groups.is_empty() {
+            return Err(DocumentError::InvalidCommand);
+        }
+        let digest = request_digest(b"midi-note-groups", expected, &[&pack(groups)?]);
+        self.musical_edit(digest,expected,op,|tx|{
+            for(clip,gesture)in groups{
+                if let Some(p)=&gesture.placement{
+                    validate_placement(tx,p)?;
+                    query(tx.connection(),"INSERT INTO midi_gesture_placement(edit_id,clip_id,channel_id,start_tick,source_offset,length_ticks,event_shift) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+                        [text(op),text(clip),text(&p.channel_id),Value::from_i64(p.start_tick as i64),Value::from_i64(p.source_offset_ticks as i64),Value::from_i64(p.length_ticks as i64),Value::from_i64(i64::try_from(gesture.event_shift).map_err(|_|DocumentError::InvalidCommand)?)])?;
                 }
-                Some(_) => return Err(DocumentError::InvalidCommand),
-                None => Value::Null,
-            };
-            query(
-                tx.connection(),
-                "INSERT INTO midi_note_edit(edit_id,clip_id,note_id,note) VALUES(?1,?2,?3,?4)",
-                [text(op), text(clip), text(&id), value],
-            )?;
+                apply_note_changes(tx,clip,&gesture.changes,op)?;
+            }
             Ok(())
         })
     }
 }
-
-pub(super) fn apply_changes(
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct MidiClipGesture {
+    pub changes: Vec<MidiNoteChange>,
+    pub placement: Option<MidiPlacement>,
+    pub event_shift: u64,
+}
+fn apply_note_changes(
     tx: &StorageTransaction<'_>,
-    clips: &mut [LiveMidiClip],
-) -> Result<BTreeMap<String, Vec<String>>> {
+    clip: &str,
+    changes: &[MidiNoteChange],
+    op: &str,
+) -> Result<()> {
+    let count = original_count(tx, clip)?;
+    for (i, change) in changes.iter().enumerate() {
+        let (id, note) = match change {
+            MidiNoteChange::Insert(note) => (
+                if i == 0 {
+                    format!("edit/{op}")
+                } else {
+                    format!("edit/{op}/{i}")
+                },
+                Some(note),
+            ),
+            MidiNoteChange::Replace { id, note } => (id.clone(), Some(note)),
+            MidiNoteChange::Delete { id } => (id.clone(), None),
+        };
+        if !matches!(change, MidiNoteChange::Insert(_)) && !note_exists(tx, clip, &id, count)? {
+            return Err(DocumentError::InvalidCommand);
+        }
+        let value = match note {
+            Some(note)
+                if interval(note.start_tick, note.duration_ticks)
+                    && note.channel < 16
+                    && note.key < 128
+                    && (1..128).contains(&note.velocity)
+                    && note.release_velocity < 128 =>
+            {
+                blob(&pack(note)?)?
+            }
+            Some(_) => return Err(DocumentError::InvalidCommand),
+            None => Value::Null,
+        };
+        query(
+            tx.connection(),
+            "INSERT INTO midi_note_batch_edit(edit_id,clip_id,note_id,note) VALUES(?1,?2,?3,?4)",
+            [text(op), text(clip), text(&id), value],
+        )?;
+    }
+    Ok(())
+}
+fn current_placements(tx: &StorageTransaction<'_>) -> Result<HashMap<String, MidiPlacement>> {
     let placements=query(tx.connection(),
         "SELECT p.clip_id,p.channel_id,p.start_tick,p.source_offset,p.length_ticks
-         FROM midi_placement_edit p JOIN musical_edit e ON p.edit_id=e.id WHERE e.visible=1 ORDER BY e.revision",[])?;
+         FROM (SELECT edit_id,clip_id,channel_id,start_tick,source_offset,length_ticks FROM midi_placement_edit UNION ALL SELECT edit_id,clip_id,channel_id,start_tick,source_offset,length_ticks FROM midi_gesture_placement) p JOIN musical_edit e ON p.edit_id=e.id WHERE e.visible=1 ORDER BY e.revision",[])?;
     let mut current = HashMap::new();
     for row in placements {
         current.insert(
@@ -196,8 +291,35 @@ pub(super) fn apply_changes(
             },
         );
     }
+    Ok(current)
+}
+
+pub(super) fn apply_changes(
+    tx: &StorageTransaction<'_>,
+    clips: &mut [LiveMidiClip],
+) -> Result<BTreeMap<String, Vec<String>>> {
+    let mut current = current_placements(tx)?;
+    let shifts = query(
+        tx.connection(),
+        "SELECT g.clip_id,sum(g.event_shift) FROM midi_gesture_placement g JOIN musical_edit e ON e.id=g.edit_id WHERE e.visible=1 AND g.event_shift<>0 GROUP BY g.clip_id",
+        [],
+    )?;
+    for change in shifts {
+        let id = stored_string(&change[0])?;
+        let shift = stored_tick(&change[1])?;
+        if let Some(c) = clips.iter_mut().find(|c| c.id == id)
+            && let MidiEventBatch::Inline { events } = &mut c.events
+        {
+            for e in events {
+                e.tick = e
+                    .tick
+                    .checked_add(shift)
+                    .ok_or(DocumentError::InvalidDocument)?;
+            }
+        }
+    }
     let rows=query(tx.connection(),
-        "SELECT n.clip_id,n.note_id,n.note FROM midi_note_edit n JOIN musical_edit e ON n.edit_id=e.id
+        "SELECT n.clip_id,n.note_id,n.note FROM midi_all_note_edits n JOIN musical_edit e ON n.edit_id=e.id
          WHERE e.visible=1 ORDER BY e.revision",[])?;
     let mut changes: HashMap<String, BTreeMap<String, Option<LiveMidiNote>>> = HashMap::new();
     for row in rows {
@@ -249,4 +371,39 @@ pub(super) fn apply_changes(
         *notes = values;
     }
     Ok(ids)
+}
+
+impl StudioDocument {
+    pub fn copy_midi_region(
+        &mut self,
+        source: &LiveMidiClip,
+        destination: &MidiPlacement,
+        split: bool,
+        expected: i64,
+        op: &str,
+    ) -> Result<i64> {
+        let digest = request_digest(
+            b"copy-midi-region",
+            expected,
+            &[&pack(source)?, &pack(destination)?, &[u8::from(split)]],
+        );
+        let (source_id, source_track, name) = self.midi_copy_origin(&source.id)?;
+        self.musical_edit(digest,expected,op,|tx|{
+            validate_placement(tx,destination)?;
+            if split{
+                original_count(tx,&source.id)?;
+                let left=destination.start_tick.checked_sub(source.start_tick).filter(|n|*n>0&&*n<source.length_ticks).ok_or(DocumentError::InvalidCommand)?;
+                query(tx.connection(),"INSERT INTO midi_placement_edit(edit_id,clip_id,channel_id,start_tick,source_offset,length_ticks) VALUES(?1,?2,?3,?4,?5,?6)",
+                    [text(op),text(&source.id),text(&source.channel_id),Value::from_i64(source.start_tick as i64),Value::from_i64(source.source_offset_ticks as i64),Value::from_i64(left as i64)])?;
+            }
+            let MidiNoteBatch::Inline{notes}=&source.notes else{return Err(DocumentError::InvalidCommand)};
+            let MidiEventBatch::Inline{events}=&source.events else{return Err(DocumentError::InvalidCommand)};
+            // The new note identities derive from this copy. Source offsets remain musical ticks.
+            let content=ClipEvents{name:Some(name),notes:notes.clone(),events:events.clone()};
+            query(tx.connection(),"INSERT INTO midi_clip(id,edit_id,source_id,source_track,channel_id,start_tick,length_ticks,note_count,events)
+               VALUES(?1,?1,?2,?3,?4,?5,?6,?7,?8)",[text(op),source_id,source_track,text(&destination.channel_id),Value::from_i64(destination.start_tick as i64),Value::from_i64(destination.length_ticks as i64),Value::from_i64(content.notes.len() as i64),blob(&pack(&content)?)?])?;
+            query(tx.connection(),"INSERT INTO midi_clip_origin(clip_id,source_offset) VALUES(?1,?2)",[text(op),Value::from_i64(destination.source_offset_ticks as i64)])?;
+            Ok(())
+        })
+    }
 }

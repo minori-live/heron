@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use heron_project_storage::{StorageTransaction, Value};
 
 use crate::catalog::{self, Operation, query, record, record_values, text};
@@ -64,7 +62,7 @@ impl StudioDocument {
     ) -> Result<i64> {
         if name.trim().is_empty()
             || id.is_empty()
-            || !matches!(kind, "audio" | "instrument" | "aux")
+            || !matches!(kind, "audio" | "instrument" | "aux" | "output")
         {
             return Err(DocumentError::InvalidCommand);
         }
@@ -78,8 +76,13 @@ impl StudioDocument {
                 if bus>255{return Err(DocumentError::InvalidCommand)}
                 Value::from_i64(bus)
             }else{Value::Null};
-            query(tx.connection(),"INSERT INTO mixer_channel(id,name,kind,sort_order,gain_db,output_id,input_bus) VALUES (?1,?2,?3,(SELECT MAX(sort_order)+1 FROM mixer_channel),0,'output-1-2',?4)",
+            query(tx.connection(),"INSERT INTO mixer_channel(id,name,kind,sort_order,gain_db,output_id,input_bus) VALUES (?1,?2,?3,(SELECT MAX(sort_order)+1 FROM mixer_channel),0,CASE WHEN ?3='output' THEN NULL ELSE (SELECT id FROM mixer_channel WHERE kind='output' AND visible=1 ORDER BY sort_order LIMIT 1) END,?4)",
                 [text(id),text(name),text(kind),input_bus])?;
+            if kind=="output"{
+                let used=crate::mixer_settings::occupied_outputs(tx.connection(),id)?;
+                let first=(1..32).step_by(2).find(|lane|!used.contains(lane)).ok_or(DocumentError::InvalidCommand)?;
+                crate::mixer_settings::restore(tx.connection(),&text("strip-hardware"),&text(id),&Value::from_i64(first))?;
+            }
             record(tx.connection(),revision,"channel",id,0.0,1.0)
         })
     }
@@ -156,54 +159,21 @@ impl StudioDocument {
     }
 
     pub fn set_output(&mut self, id: &str, target: &str, expected: i64, op: &str) -> Result<i64> {
+        // Keep the v1 command digest so existing operation receipts remain replayable.
         self.mixer_edit(
             "route",
             &[id.as_bytes(), target.as_bytes()],
             expected,
             op,
-            |tx, revision| {
-                let rows = query(
-                    tx.connection(),
-                    "SELECT id,kind,output_id FROM mixer_channel WHERE visible=1",
-                    [],
-                )?;
-                let mut routes = HashMap::with_capacity(rows.len());
-                for row in &rows {
-                    let [id, kind, out] = row.as_slice() else {
-                        return Err(DocumentError::InvalidDocument);
-                    };
-                    routes.insert(
-                        id.to_text().ok_or(DocumentError::InvalidDocument)?,
-                        (
-                            kind.to_text().ok_or(DocumentError::InvalidDocument)?,
-                            out.to_text(),
-                        ),
-                    );
-                }
-                let &(kind, old) = routes.get(id).ok_or(DocumentError::InvalidCommand)?;
-                let &(target_kind, _) = routes.get(target).ok_or(DocumentError::InvalidCommand)?;
-                let permitted = match kind {
-                    "audio" | "instrument" | "aux" => matches!(target_kind, "aux" | "output"),
-                    _ => false,
-                };
-                if !permitted {
-                    return Err(DocumentError::InvalidCommand);
-                }
-                crate::sends::check_connection(tx, id, target)?;
-                record_values(
-                    tx.connection(),
-                    revision,
-                    "route",
+            |tx, rev| {
+                crate::mixer_routes::apply_route(
+                    tx,
+                    rev,
+                    crate::RouteOwner::Channel,
                     id,
-                    text(old.ok_or(DocumentError::InvalidDocument)?),
-                    text(target),
-                )?;
-                query(
-                    tx.connection(),
-                    "UPDATE mixer_channel SET output_id=?1 WHERE id=?2",
-                    [text(target), text(id)],
-                )?;
-                Ok(())
+                    target,
+                    None,
+                )
             },
         )
     }
