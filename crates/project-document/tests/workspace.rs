@@ -2,6 +2,46 @@ use heron_dsp_runtime::protocol::{LiveMidiNote, MidiNoteBatch};
 use heron_project_document::{OpenMode, StudioDocument, midi::MidiNoteChange};
 
 #[test]
+fn new_arrangement_tracks_keep_their_tie_order_across_undo_and_reopen() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("Order.hrs");
+    let mut doc = StudioDocument::create(&path, temp.path()).unwrap();
+    doc.add_channel("keys", "Keys", "instrument", 0, "instrument-one")
+        .unwrap();
+    assert_eq!(doc.timeline_channel_ids().unwrap(), ["keys", "audio-1"]);
+    doc.add_channel("vocal", "Vocal", "audio", 1, "audio-two")
+        .unwrap();
+    doc.add_channel("bass", "Bass", "instrument", 2, "instrument-two")
+        .unwrap();
+    doc.add_channel("bass", "Bass", "instrument", 2, "instrument-two")
+        .unwrap();
+    let order = doc.timeline_channel_ids().unwrap();
+    assert_eq!(&order[..2], ["keys", "audio-1"]);
+    let mut tied = order[2..].to_vec();
+    tied.sort();
+    assert_eq!(tied, ["bass", "vocal"]);
+    let mixer_order = doc
+        .channels()
+        .unwrap()
+        .into_iter()
+        .filter(|ch| ch.kind == "audio" || (ch.kind == "instrument" && ch.id != "metronome"))
+        .map(|ch| ch.id)
+        .collect::<Vec<_>>();
+    assert_eq!(mixer_order, ["audio-1", "keys", "vocal", "bass"]);
+    doc.undo(3, "undo-create").unwrap();
+    assert_eq!(
+        doc.timeline_channel_ids().unwrap(),
+        ["keys", "audio-1", "vocal"]
+    );
+    doc.redo(4, "redo-create").unwrap();
+    assert_eq!(doc.timeline_channel_ids().unwrap(), order);
+    doc.save().unwrap();
+    drop(doc);
+    let reopened = StudioDocument::open(&path, temp.path(), OpenMode::Saved).unwrap();
+    assert_eq!(reopened.timeline_channel_ids().unwrap(), order);
+}
+
+#[test]
 fn track_order_notes_and_region_gestures_survive_undo_and_reopen() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("Composition.hrs");
@@ -9,19 +49,13 @@ fn track_order_notes_and_region_gestures_survive_undo_and_reopen() {
     let mut doc = StudioDocument::create(&path, &work).unwrap();
     doc.add_channel("keys", "Keys", "instrument", 0, "track")
         .unwrap();
-    doc.move_track("keys", 0, 1, "reorder").unwrap();
-    doc.move_track("keys", 0, 1, "reorder").unwrap();
-    let ids = |doc: &StudioDocument| {
-        doc.channels()
-            .unwrap()
-            .into_iter()
-            .filter(|c| c.id == "keys" || c.id == "audio-1")
-            .map(|c| c.id)
-            .collect::<Vec<_>>()
-    };
+    let ids = |doc: &StudioDocument| doc.timeline_channel_ids().unwrap();
     assert_eq!(ids(&doc), ["keys", "audio-1"]);
-    doc.undo(2, "undo-order").unwrap();
+    doc.move_track("keys", 1, 1, "reorder").unwrap();
+    doc.move_track("keys", 1, 1, "reorder").unwrap();
     assert_eq!(ids(&doc), ["audio-1", "keys"]);
+    doc.undo(2, "undo-order").unwrap();
+    assert_eq!(ids(&doc), ["keys", "audio-1"]);
     doc.redo(3, "redo-order").unwrap();
     doc.rename_channel("keys", "Electric piano", 4, "rename")
         .unwrap();
@@ -64,7 +98,7 @@ fn track_order_notes_and_region_gestures_survive_undo_and_reopen() {
     doc.save().unwrap();
     drop(doc);
     let reopened = StudioDocument::open(&path, &work, OpenMode::Ask).unwrap();
-    assert_eq!(ids(&reopened), ["keys", "audio-1"]);
+    assert_eq!(ids(&reopened), ["audio-1", "keys"]);
     assert_eq!(
         reopened
             .channels()

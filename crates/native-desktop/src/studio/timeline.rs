@@ -112,13 +112,7 @@ pub(super) fn panel(session: Rc<Session>) -> impl IntoElement {
                     map.clone(),
                 ));
             }
-            let tracks: Vec<_> = state
-                .channels
-                .iter()
-                .filter(|c| {
-                    c.id != "metronome" && matches!(c.kind.as_str(), "audio" | "instrument")
-                })
-                .collect();
+            let tracks: Vec<_> = state.timeline_tracks().collect();
             let targets: Rc<Vec<_>> = Rc::new(
                 tracks
                     .iter()

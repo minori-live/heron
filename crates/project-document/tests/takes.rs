@@ -268,6 +268,7 @@ fn armed_midi_routes_survive_reopen_and_commit_all_takes_in_one_revision() {
             port_id: Some(format!("port-{i}")),
             port_name: Some(id.clone()),
             channel: Some(i as u8),
+            ..Default::default()
         };
         doc.set_midi_track_input(id, &input, doc.revision().unwrap(), &format!("route-{id}"))
             .unwrap();

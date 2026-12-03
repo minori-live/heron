@@ -40,7 +40,7 @@ pub(super) fn header(
     let name_id = id.clone();
     let mut row = view().flex_row().gap(px(2.)).items_center();
     let input = state.inputs.get(&id).cloned().unwrap_or_default();
-    let midi = state.midi_inputs.get(&id).cloned().unwrap_or_default();
+    let midi = state.midi_input(&id);
     let audio = ch.kind == "audio";
     let mut flags = vec![
         ("M", "Mute", ch.muted, p.mute),
@@ -54,6 +54,8 @@ pub(super) fn header(
     ];
     if audio {
         flags.push(("I", "Input monitoring", input.monitoring, p.input));
+    } else if ch.kind == "instrument" && ch.id != "metronome" {
+        flags.push(("I", "Input monitoring", midi.monitoring, p.input));
     }
     for (symbol, label, on, color) in flags {
         let s = session.clone();
@@ -84,10 +86,15 @@ pub(super) fn header(
                             v.armed = !on;
                             Edit::MidiInput(key.clone(), v)
                         }
-                        "I" => {
+                        "I" if audio => {
                             let mut v = input.clone();
                             v.monitoring = !on;
                             Edit::Input(key.clone(), v)
+                        }
+                        "I" => {
+                            let mut v = midi.clone();
+                            v.monitoring = !on;
+                            Edit::MidiInput(key.clone(), v)
                         }
                         "M" => Edit::Muted {
                             id: key.clone(),
@@ -143,11 +150,7 @@ pub(super) fn header(
     let keyboard = session.clone();
     let kid = id.clone();
     let instrument = ch.kind == "instrument";
-    let count = state
-        .channels
-        .iter()
-        .filter(|c| c.id != "metronome" && matches!(c.kind.as_str(), "audio" | "instrument"))
-        .count();
+    let count = state.timeline_tracks().len();
     let pan = level(session, ch, true);
     view()
         .relative()

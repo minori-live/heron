@@ -11,6 +11,76 @@ use nsh_core::prelude::signal;
 use std::{collections::BTreeSet, time::Duration};
 
 #[test]
+fn instrument_monitoring_is_independent_of_recording_and_survives_reopen() {
+    use crate::document::Snapshot;
+    use heron_project_document::StudioDocument;
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("monitoring.hrs");
+    let recovery = root.path().join("working");
+    let mut doc = StudioDocument::create(&path, &recovery).unwrap();
+    let revision = doc
+        .add_channel("keys", "Keys", "instrument", doc.revision().unwrap(), "new")
+        .unwrap();
+    let playback = |doc: &StudioDocument, recording: bool| {
+        let mut state = Snapshot::read(doc).unwrap();
+        if recording {
+            state.armed_midi.push("keys".into());
+        }
+        let graph = arrangement::graph(&state, 48_000).unwrap();
+        assert!(
+            !graph
+                .channels
+                .iter()
+                .find(|c| c.id == "metronome")
+                .unwrap()
+                .input_monitoring
+        );
+        graph.channels.into_iter().find(|c| c.id == "keys").unwrap()
+    };
+    let defaults = Snapshot::read(&doc).unwrap().midi_input("keys");
+    assert!(defaults.monitoring && !defaults.armed);
+    let channel = playback(&doc, false);
+    assert!(channel.input_monitoring && !channel.record_armed);
+
+    let armed = MidiTrackInput {
+        armed: true,
+        port_id: Some("stage-keys".into()),
+        port_name: Some("Keys".into()),
+        channel: Some(3),
+        ..defaults
+    };
+    let revision = doc
+        .set_midi_track_input("keys", &armed, revision, "arm")
+        .unwrap();
+    let monitoring_off = MidiTrackInput {
+        monitoring: false,
+        ..armed.clone()
+    };
+    let revision = doc
+        .set_midi_track_input("keys", &monitoring_off, revision, "monitor-off")
+        .unwrap();
+    let capturing = playback(&doc, true);
+    assert!(capturing.record_armed && !capturing.input_monitoring);
+    let revision = doc.undo(revision, "undo-monitor").unwrap();
+    assert_eq!(Snapshot::read(&doc).unwrap().midi_input("keys"), armed);
+    assert!(playback(&doc, false).input_monitoring);
+    doc.redo(revision, "redo-monitor").unwrap();
+    doc.save().unwrap();
+    drop(doc);
+
+    let reopened = StudioDocument::open(&path, &recovery, OpenMode::Saved).unwrap();
+    assert_eq!(
+        Snapshot::read(&reopened).unwrap().midi_input("keys"),
+        monitoring_off
+    );
+    let channel = playback(&reopened, false);
+    assert!(!channel.input_monitoring);
+    assert_eq!(channel.midi_input_port_id.as_deref(), Some("stage-keys"));
+    assert_eq!(channel.midi_input_channel, Some(3));
+}
+
+#[test]
 fn mixed_recording_uses_one_transport_for_audio_and_two_filtered_midi_tracks() {
     crate::tasks::run_ui_test(run_mixed);
 }
@@ -54,6 +124,7 @@ async fn run_mixed() {
             port_id: Some(format!("test-{id}")),
             port_name: Some(id.into()),
             channel: Some(ch),
+            ..Default::default()
         };
         state = doc
             .edit(

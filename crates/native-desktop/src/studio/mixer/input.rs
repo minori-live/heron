@@ -1,5 +1,5 @@
 use super::*;
-use heron_project_document::TrackInput;
+use heron_project_document::{MidiTrackInput, TrackInput};
 
 fn input_label(input: &TrackInput) -> String {
     if let Some(app) = &input.application {
@@ -201,16 +201,33 @@ pub(super) fn controls(s: Rc<Session>, state: &Snapshot, ch: &Channel) -> AnyEle
             move || s.edit(Edit::Input(id.clone(), new_monitor.clone())),
         ))
     } else if ch.kind == "instrument" && ch.id != "metronome" {
-        let mut input = state.midi_inputs.get(&ch.id).cloned().unwrap_or_default();
+        let input = state.midi_input(&ch.id);
+        let arm = s.clone();
         let id = ch.id.clone();
         let armed = input.armed;
-        input.armed = !armed;
+        let new_arm = MidiTrackInput {
+            armed: !armed,
+            ..input.clone()
+        };
         inputs = inputs.child(surface::state_button(
             message("Record arm"),
             "R",
             armed,
             p.record,
-            move || s.edit(Edit::MidiInput(id.clone(), input.clone())),
+            move || arm.edit(Edit::MidiInput(id.clone(), new_arm.clone())),
+        ));
+        let id = ch.id.clone();
+        let monitoring = input.monitoring;
+        let new_monitor = MidiTrackInput {
+            monitoring: !monitoring,
+            ..input
+        };
+        inputs = inputs.child(surface::state_button(
+            message("Input monitoring"),
+            "I",
+            monitoring,
+            p.input,
+            move || s.edit(Edit::MidiInput(id.clone(), new_monitor.clone())),
         ))
     }
     view().gap(px(4.)).child(inputs).child(row).into_element()

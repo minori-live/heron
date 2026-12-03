@@ -5,6 +5,16 @@ use std::fs::{self, File};
 use std::io::{Seek, Write};
 
 #[test]
+fn older_midi_input_settings_preserve_the_route_and_default_to_monitoring() {
+    let old = rmp_serde::to_vec(&(false, Some("port-1"), Some("Keys"), Some(3_u8))).unwrap();
+    let input: heron_project_document::MidiTrackInput = rmp_serde::from_slice(&old).unwrap();
+    assert!(input.monitoring && !input.armed);
+    assert_eq!(input.port_id.as_deref(), Some("port-1"));
+    assert_eq!(input.port_name.as_deref(), Some("Keys"));
+    assert_eq!(input.channel, Some(3));
+}
+
+#[test]
 fn version_one_live_adds_sidechain_storage_in_the_private_copy() {
     check_live_upgrade(1);
 }
@@ -73,6 +83,10 @@ fn version_one_studio_gains_native_tables_without_rewriting_its_saved_generation
 fn version_seven_studio_gains_bus_lanes_in_its_private_copy() {
     check_studio_upgrade(7);
 }
+#[test]
+fn version_eight_studio_keeps_its_existing_arrangement_order() {
+    check_studio_upgrade(8);
+}
 fn check_studio_upgrade(version: u8) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(format!("v{version}.hrs"));
@@ -89,7 +103,19 @@ fn check_studio_upgrade(version: u8) {
     let mut db = ProjectStorage::open_working(&image).unwrap();
     let schema = db.schema_transaction().unwrap();
     let c = schema.connection();
-    c.execute("DROP VIEW studio_signal_edges; DROP VIEW studio_signal_routes; DROP VIEW studio_bus_inputs; DROP TABLE mixer_route_lane; DROP TABLE mixer_bus_input; DROP TABLE mixer_strip_setting").unwrap();
+    c.execute("DROP VIEW studio_arrangement_tracks; DROP TABLE studio_track_order")
+        .unwrap();
+    if version < 8 {
+        c.execute("DROP VIEW studio_signal_edges; DROP VIEW studio_signal_routes; DROP VIEW studio_bus_inputs; DROP TABLE mixer_route_lane; DROP TABLE mixer_bus_input; DROP TABLE mixer_strip_setting").unwrap();
+    } else {
+        // A saved v8 project can put its first instrument after the default audio track.
+        c.execute(
+            "INSERT INTO mixer_channel(id,name,kind,sort_order,gain_db,output_id)
+                   VALUES('legacy-keys','Keys','instrument',7,0,'output-1-2'),
+                         ('legacy-audio','Vocal','audio',9,0,'output-1-2')",
+        )
+        .unwrap();
+    }
     if version == 1 {
         c.execute("DROP TABLE plugin_audio; DROP TABLE studio_plugin_alias; DROP TABLE studio_plugin_chunk; DROP TABLE studio_plugin; DROP TABLE mixer_send; DROP TABLE audio_clip_region").unwrap();
     }
@@ -113,6 +139,28 @@ fn check_studio_upgrade(version: u8) {
     assert_eq!(upgraded.channels().unwrap()[0].gain_db, -8.);
     assert_eq!(upgraded.revision().unwrap(), 1);
     assert_eq!(fs::read(&path).unwrap(), original);
+    if version == 8 {
+        assert_eq!(
+            upgraded.timeline_channel_ids().unwrap(),
+            ["audio-1", "legacy-keys", "legacy-audio"]
+        );
+        upgraded
+            .add_channel("new-keys", "Bass", "instrument", 1, "new-track")
+            .unwrap();
+        let expected = ["audio-1", "new-keys", "legacy-keys", "legacy-audio"];
+        assert_eq!(upgraded.timeline_channel_ids().unwrap(), expected);
+        upgraded.undo(2, "undo-new").unwrap();
+        assert_eq!(
+            upgraded.timeline_channel_ids().unwrap(),
+            ["audio-1", "legacy-keys", "legacy-audio"]
+        );
+        upgraded.redo(3, "redo-new").unwrap();
+        upgraded.save().unwrap();
+        drop(upgraded);
+        let reopened = StudioDocument::open(&path, &work, OpenMode::Saved).unwrap();
+        assert_eq!(reopened.timeline_channel_ids().unwrap(), expected);
+        return;
+    }
     upgraded.set_pan("audio-1", 0.5, 1, "pan").unwrap();
     upgraded.save().unwrap();
     drop(upgraded);

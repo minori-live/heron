@@ -152,18 +152,22 @@ pub fn graph(state: &Snapshot, sample_rate: u32) -> Result<LiveMixerGraph, Strin
         channel.application_capture = input.application;
         channel.input_monitoring = input.monitoring;
     }
+    for channel in channels
+        .iter_mut()
+        .filter(|c| c.kind == "instrument" && c.system_role.is_none())
+    {
+        let input = state.midi_input(&channel.id);
+        channel.input_monitoring = input.monitoring;
+        channel.midi_input_port_id = input.port_id;
+        channel.midi_input_port_name = input.port_name;
+        channel.midi_input_channel = input.channel;
+    }
     for id in &state.armed_midi {
-        let channel = channels
+        channels
             .iter_mut()
             .find(|c| c.kind == "instrument" && c.id == *id)
-            .ok_or("Select an instrument track for recording")?;
-        channel.record_armed = true;
-        channel.input_monitoring = true;
-        if let Some(input) = state.midi_inputs.get(id) {
-            channel.midi_input_port_id = input.port_id.clone();
-            channel.midi_input_port_name = input.port_name.clone();
-            channel.midi_input_channel = input.channel;
-        }
+            .ok_or("Select an instrument track for recording")?
+            .record_armed = true;
     }
     if !["audio-1", "master", "output-1-2"]
         .iter()

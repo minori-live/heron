@@ -110,27 +110,7 @@ impl StudioDocument {
     }
 }
 
-impl StudioDocument {
-    pub fn move_track(
-        &mut self,
-        id: &str,
-        destination: usize,
-        expected: i64,
-        op: &str,
-    ) -> Result<i64> {
-        self.mixer_edit("track-order",&[id.as_bytes(),&(destination as u64).to_be_bytes()],expected,op,|tx,rev|{
-            let conn=tx.connection();let rows=query(conn,"SELECT id,sort_order FROM mixer_channel WHERE visible=1 AND kind IN ('audio','instrument') AND id<>'metronome' ORDER BY sort_order",[])?;
-            let before:Vec<(String,i64)>=rows.iter().map(|row|Ok((row[0].to_text().ok_or(DocumentError::InvalidDocument)?.into(),row[1].as_int().ok_or(DocumentError::InvalidDocument)?))).collect::<Result<_>>()?;
-            let start=before.iter().position(|(i,_)|i==id).ok_or(DocumentError::InvalidCommand)?;
-            if destination>=before.len()||destination==start{return Err(DocumentError::InvalidCommand);}
-            let mut ids:Vec<_>=before.iter().map(|(id,_)|id.clone()).collect();let track=ids.remove(start);ids.insert(destination,track);
-            let after:Vec<_>=ids.into_iter().zip(before.iter().map(|(_,n)|*n)).collect();
-            let old=crate::catalog::blob(&rmp_serde::to_vec(&before).map_err(|_|DocumentError::InvalidDocument)?)?;
-            let value=crate::catalog::blob(&rmp_serde::to_vec(&after).map_err(|_|DocumentError::InvalidDocument)?)?;
-            restore_order(conn,&value)?;record_values(conn,rev,"track-order",id,old,value)
-        })
-    }
-}
+// History written before arrangement positions were stored separately used mixer positions.
 pub(crate) fn restore_order(
     conn: &std::sync::Arc<heron_project_storage::Connection>,
     value: &Value,

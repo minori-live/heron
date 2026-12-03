@@ -446,6 +446,7 @@ impl StudioDocument {
             for NewMidiChannel {id, name, instrument} in channels{
                 if name.trim().is_empty()||!plan.tracks.iter().any(|t|t.channel_id==*id){return Err(DocumentError::InvalidCommand);}
                 query(tx.connection(),"INSERT INTO mixer_channel(id,name,kind,sort_order,gain_db,output_id) VALUES (?1,?2,'instrument',(SELECT max(sort_order)+1 FROM mixer_channel),0,'output-1-2')",[text(id),text(name)])?;
+                crate::track_order::insert(&tx, id, "instrument")?;
                 if let Some(slot)=instrument {
                     if !slot.instrument || slot.channel!=*id {return Err(DocumentError::InvalidCommand);}
                     slot.insert(&tx)?;

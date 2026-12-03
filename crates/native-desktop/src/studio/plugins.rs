@@ -311,7 +311,7 @@ impl Rack {
         let mut graph = arrangement::graph(state, rate)?;
         let options = crate::preferences::options::Options::read().map_err(|e| e.to_string())?;
         if options.software_monitoring == Some(false) {
-            for c in &mut graph.channels {
+            for c in graph.channels.iter_mut().filter(|c| c.kind != "instrument") {
                 c.input_monitoring = false;
             }
         }

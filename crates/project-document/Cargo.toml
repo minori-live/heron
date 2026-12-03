@@ -20,6 +20,7 @@ rmp-serde.workspace = true
 serde.workspace = true
 same-file = "1"
 turso_core = { version = "=0.8.4", default-features = false, features = ["fs"] }
+uuid = { version = "1", features = ["v4"] }
 
 [lints]
 workspace = true

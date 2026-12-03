@@ -78,6 +78,9 @@ impl StudioDocument {
             }else{Value::Null};
             query(tx.connection(),"INSERT INTO mixer_channel(id,name,kind,sort_order,gain_db,output_id,input_bus) VALUES (?1,?2,?3,(SELECT MAX(sort_order)+1 FROM mixer_channel),0,CASE WHEN ?3='output' THEN NULL ELSE (SELECT id FROM mixer_channel WHERE kind='output' AND visible=1 ORDER BY sort_order LIMIT 1) END,?4)",
                 [text(id),text(name),text(kind),input_bus])?;
+            if matches!(kind, "audio" | "instrument") {
+                crate::track_order::insert(tx, id, kind)?;
+            }
             if kind=="output"{
                 let used=crate::mixer_settings::occupied_outputs(tx.connection(),id)?;
                 let first=(1..32).step_by(2).find(|lane|!used.contains(lane)).ok_or(DocumentError::InvalidCommand)?;

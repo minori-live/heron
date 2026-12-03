@@ -54,13 +54,7 @@ pub(in crate::studio) fn place(s: Rc<Session>, media: Vec<Media>, point: Option<
                 if lane_y < 0. {
                     return Ok(());
                 }
-                let tracks: Vec<_> = state
-                    .channels
-                    .iter()
-                    .filter(|c| {
-                        c.id != "metronome" && matches!(c.kind.as_str(), "audio" | "instrument")
-                    })
-                    .collect();
+                let tracks: Vec<_> = state.timeline_tracks().collect();
                 channel =
                     super::row_at_offset(tracks.iter().map(|ch| v.track_height(&ch.id)), lane_y)
                         .map(|i| tracks[i].id.clone());

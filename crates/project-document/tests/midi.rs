@@ -430,11 +430,16 @@ fn mapped_midi_import_tracks_rollback_replay_and_reuse_embedded_source() {
     doc.import_mapped_midi(&source, &plan, &channels, 0, "map")
         .unwrap();
     let imported = doc.musical_arrangement().unwrap();
+    assert_eq!(
+        doc.timeline_channel_ids().unwrap(),
+        ["part1", "audio-1", "part2"]
+    );
     assert_eq!(imported.midi_clips.len(), 2);
     assert_eq!(imported.clip_names["map/0"], "Keys");
     assert_eq!(imported.clip_names["map/1"], "MIDI Track 2");
     assert!(doc.plugins().unwrap().iter().any(|p| p.slot.id == "piano"));
     doc.undo(1, "undo-map").unwrap();
+    assert_eq!(doc.timeline_channel_ids().unwrap(), ["audio-1"]);
     assert!(!doc.plugins().unwrap().iter().any(|p| p.slot.id == "piano"));
     assert!(doc.musical_arrangement().unwrap().midi_clips.is_empty());
     assert!(
@@ -444,6 +449,10 @@ fn mapped_midi_import_tracks_rollback_replay_and_reuse_embedded_source() {
             .any(|c| c.id == "part1" || c.id == "part2")
     );
     doc.redo(2, "redo-map").unwrap();
+    assert_eq!(
+        doc.timeline_channel_ids().unwrap(),
+        ["part1", "audio-1", "part2"]
+    );
     assert!(doc.plugins().unwrap().iter().any(|p| p.slot.id == "piano"));
     fs::remove_file(&file).unwrap();
     let saved = doc.midi_sources().unwrap().pop().unwrap();

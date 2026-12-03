@@ -269,7 +269,7 @@ fn import(
             s.selected.set(selected);
             s.selected_midi.set(clip);
             pending.set(None);
-            if s.deployed.get() {
+            if s.needs_playback_graph(&next) {
                 s.deploy(&doc, &next).await?;
             }
             Ok::<(), String>(())

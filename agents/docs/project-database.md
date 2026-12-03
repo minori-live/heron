@@ -9,7 +9,17 @@ output routing and Sends share a cycle check. Send destination, tap, gain,
 bypass and removal participate in document history. The Studio timeline and
 Mixer commit those edits through the same document worker as Save and Bounce.
 
-Native Studio catalog version 8 stores a BUS route as its first lane and a
+Native Studio catalog version 9 stores the arrangement track order separately
+from the mixer channel order. New audio and instrument tracks use the same
+per-kind numbering and track-ID tie break as the Electron Studio. An existing
+project retains its visible track order when opened. Reordering tracks,
+undoing, and saving operate on the arrangement order.
+
+An instrument track's MIDI input settings include its port, channel, recording
+arm and input monitoring. New instruments start with monitoring on and recording
+arm off. Earlier settings without a monitoring field retain that default.
+
+Since version 8 the native Studio catalog stores a BUS route as its first lane and a
 mono or stereo width. An Aux listens to one lane or two adjacent lanes.
 Feedback validation includes every Aux receiving either lane, including routes
 through Sends and processor sidechains. A route can address an unoccupied lane.

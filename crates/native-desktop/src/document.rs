@@ -24,6 +24,7 @@ pub struct Snapshot {
     pub revision: i64,
     pub history: (bool, bool),
     pub channels: Vec<Channel>,
+    timeline_indices: Vec<usize>,
     pub sends: Vec<heron_project_document::StudioSend>,
     pub assets: Vec<Asset>,
     pub clips: Vec<AudioClip>,
@@ -36,9 +37,35 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    pub fn midi_input(&self, channel: &str) -> heron_project_document::MidiTrackInput {
+        self.midi_inputs.get(channel).cloned().unwrap_or_default()
+    }
+
+    pub fn timeline_tracks(&self) -> impl ExactSizeIterator<Item = &Channel> {
+        self.timeline_indices
+            .iter()
+            .map(|index| &self.channels[*index])
+    }
+
     pub fn read(document: &StudioDocument) -> Result<Self, DocumentError> {
         let (takes, take_issues) = document.take_inventory()?;
         let (midi_takes, midi_take_issues) = document.midi_take_inventory()?;
+        let channels = document.channels()?;
+        let indices: std::collections::HashMap<_, _> = channels
+            .iter()
+            .enumerate()
+            .map(|(i, ch)| (ch.id.as_str(), i))
+            .collect();
+        let timeline_indices = document
+            .timeline_channel_ids()?
+            .iter()
+            .map(|id| {
+                indices
+                    .get(id.as_str())
+                    .copied()
+                    .ok_or(DocumentError::InvalidDocument)
+            })
+            .collect::<Result<_, _>>()?;
         Ok(Self {
             configuration: document.configuration()?,
             mixer_settings: document.mixer_settings()?,
@@ -54,7 +81,8 @@ impl Snapshot {
             path: document.path().to_owned(),
             revision: document.revision()?,
             history: document.history_availability()?,
-            channels: document.channels()?,
+            channels,
+            timeline_indices,
             sends: document.sends()?,
             assets: document.assets()?,
             clips: document.clips()?,

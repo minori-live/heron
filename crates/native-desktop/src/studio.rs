@@ -133,6 +133,18 @@ impl Session {
         }
         Ok(())
     }
+    fn needs_playback_graph(&self, state: &Snapshot) -> bool {
+        self.deployed.get()
+            || (self.audio.host.telemetry().sample_rate != 0
+                && state.channels.iter().any(|ch| {
+                    ch.kind == "instrument"
+                        && ch.id != "metronome"
+                        && state
+                            .midi_inputs
+                            .get(&ch.id)
+                            .is_none_or(|input| input.monitoring)
+                }))
+    }
     pub(crate) async fn refresh_active_graph(&self) -> Result<(), String> {
         if self.busy.get_untracked() {
             return Err(crate::i18n::message(
@@ -613,7 +625,7 @@ impl Session {
                 self.cycle_defined.set(false);
                 self.pending_cycle.set(None);
                 self.clear_waveform();
-                self.document.replace(Some(document));
+                self.document.replace(Some(document.clone()));
                 let slots = state.plugins.clone();
                 match blocking(move || plugins::missing_sources(&slots)).await {
                     Ok(unavailable) => {
@@ -624,6 +636,11 @@ impl Session {
                         self.unavailable_plugins.set(Default::default());
                         self.status.set(error.to_string());
                     }
+                }
+                if self.needs_playback_graph(&state)
+                    && let Err(error) = self.deploy(&document, &state).await
+                {
+                    self.status.set(error);
                 }
                 self.state.set(Some(state));
                 self.recover.set(None);
@@ -672,7 +689,7 @@ impl Session {
             Edit::Gain { .. } | Edit::Pan { .. } | Edit::SetSend(_, Some(_))
         );
         let monitor =
-            matches!(&command, Edit::Input(_, _)) && self.audio.host.telemetry().sample_rate != 0;
+            matches!(&command, Edit::Input(..)) && self.audio.host.telemetry().sample_rate != 0;
         let graph_changed = !matches!(
             &command,
             Edit::Save
@@ -721,16 +738,17 @@ impl Session {
                     if let Some(id) = new_midi {
                         session.selected_midi.set(id);
                     }
-                    let result = if graph_changed && (monitor || session.deployed.get()) {
-                        session.deploy(&document, &updated).await
-                    } else if graph_changed {
-                        session
-                            .rack
-                            .prune_editors(&session.audio, &updated, &session.editor)
-                            .await
-                    } else {
-                        Ok(())
-                    };
+                    let result =
+                        if graph_changed && (monitor || session.needs_playback_graph(&updated)) {
+                            session.deploy(&document, &updated).await
+                        } else if graph_changed {
+                            session
+                                .rack
+                                .prune_editors(&session.audio, &updated, &session.editor)
+                                .await
+                        } else {
+                            Ok(())
+                        };
                     session.status.set(result.err().unwrap_or_default());
                 }
                 Err(error) => {

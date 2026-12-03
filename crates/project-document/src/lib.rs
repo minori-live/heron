@@ -21,6 +21,7 @@ mod regions;
 mod sends;
 pub mod studio_plugins;
 pub mod takes;
+mod track_order;
 mod working;
 mod workspace;
 

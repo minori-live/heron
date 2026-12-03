@@ -75,7 +75,7 @@ fn revision_of(tx: &StorageTransaction<'_>) -> Result<i64> {
     match rows.as_slice() {
         [row] => {
             let version = row[0].as_int().ok_or(DocumentError::InvalidDocument)?;
-            if !(1..=8).contains(&version) {
+            if !(1..=9).contains(&version) {
                 return Err(DocumentError::UnsupportedVersion(version));
             }
             row[1]
@@ -94,6 +94,7 @@ pub fn initialize(db: &mut ProjectStorage) -> Result<()> {
         .execute(include_str!("studio_plugins.sql"))?;
     tx.connection().execute(include_str!("midi.sql"))?;
     tx.connection().execute(include_str!("arrangement.sql"))?;
+    tx.connection().execute(include_str!("track_order.sql"))?;
     crate::studio_plugins::initialize_metronome(tx.connection())?;
     Ok(tx.commit()?)
 }
@@ -111,8 +112,8 @@ pub(super) fn upgrade(db: &mut ProjectStorage) -> Result<()> {
         .and_then(Value::as_int)
         .ok_or(DocumentError::InvalidDocument)?;
     match version {
-        8 => return Ok(()),
-        1..=7 => {}
+        9 => return Ok(()),
+        1..=8 => {}
         other => return Err(DocumentError::UnsupportedVersion(other)),
     }
     let columns = query(tx.connection(), "PRAGMA table_info(mixer_channel)", [])?;
@@ -139,12 +140,15 @@ pub(super) fn upgrade(db: &mut ProjectStorage) -> Result<()> {
     drop(tx);
     let schema = db.schema_transaction()?;
     let conn = schema.connection();
-    conn.execute(include_str!("studio_plugins.sql"))?;
-    conn.execute(include_str!("midi.sql"))?;
-    conn.execute("DROP VIEW IF EXISTS studio_signal_edges; DROP VIEW IF EXISTS studio_signal_routes; DROP VIEW IF EXISTS studio_bus_inputs")?;
-    conn.execute(include_str!("arrangement.sql"))?;
-    crate::studio_plugins::initialize_metronome(conn)?;
-    conn.execute("UPDATE studio SET format_version=8 WHERE singleton=1")?;
+    if version < 8 {
+        conn.execute(include_str!("studio_plugins.sql"))?;
+        conn.execute(include_str!("midi.sql"))?;
+        conn.execute("DROP VIEW IF EXISTS studio_signal_edges; DROP VIEW IF EXISTS studio_signal_routes; DROP VIEW IF EXISTS studio_bus_inputs")?;
+        conn.execute(include_str!("arrangement.sql"))?;
+        crate::studio_plugins::initialize_metronome(conn)?;
+    }
+    conn.execute(include_str!("track_order.sql"))?;
+    conn.execute("UPDATE studio SET format_version=9 WHERE singleton=1")?;
     Ok(schema.commit()?)
 }
 
@@ -435,6 +439,7 @@ fn apply_history_value(
             return Ok(());
         }
         Some("track-order") => return crate::workspace::restore_order(conn, value),
+        Some("arrangement-order") => return crate::track_order::restore(conn, value),
         Some("channel-output") => {
             return crate::mixer_routes::restore(conn, crate::RouteOwner::Channel, id, value);
         }
