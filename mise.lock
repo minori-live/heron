@@ -3,51 +3,51 @@
 lockfile_version = 2
 
 [[tools.apm]]
-version = "0.39.2"
+version = "0.42.0"
 backend = "github:microsoft/apm"
 specifiers = ["latest"]
 
 [tools.apm."platforms.linux-arm64"]
-checksum = "sha256:98ad08992e958653480fec2eccb813b56b6282b218b424a63ec9a4b355f9c3f2"
+checksum = "sha256:0c9205f73039757874ee4106e21290c46e4d4fd2b3d8f11869ef630d0e93f9d7"
 checksum_source = "mise-versions"
-url = "https://github.com/microsoft/apm/releases/download/v0.39.2/apm-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/microsoft/apm/releases/assets/812009996"
+url = "https://github.com/microsoft/apm/releases/download/v0.42.0/apm-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/microsoft/apm/releases/assets/887617240"
 
 [tools.apm."platforms.linux-arm64-musl"]
-checksum = "sha256:98ad08992e958653480fec2eccb813b56b6282b218b424a63ec9a4b355f9c3f2"
+checksum = "sha256:0c9205f73039757874ee4106e21290c46e4d4fd2b3d8f11869ef630d0e93f9d7"
 checksum_source = "mise-versions"
-url = "https://github.com/microsoft/apm/releases/download/v0.39.2/apm-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/microsoft/apm/releases/assets/812009996"
+url = "https://github.com/microsoft/apm/releases/download/v0.42.0/apm-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/microsoft/apm/releases/assets/887617240"
 
 [tools.apm."platforms.linux-x64"]
-checksum = "sha256:52987cfb93bfccaedb41079572899eb56937c3526e61b8cc4e6c475e5c1114a0"
+checksum = "sha256:2e120f01c00aef6b7874faad05574c5db248698b958ff3121ce94fbd93935124"
 checksum_source = "mise-versions"
-url = "https://github.com/microsoft/apm/releases/download/v0.39.2/apm-linux-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/microsoft/apm/releases/assets/812009993"
+url = "https://github.com/microsoft/apm/releases/download/v0.42.0/apm-linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/microsoft/apm/releases/assets/887617245"
 
 [tools.apm."platforms.linux-x64-musl"]
-checksum = "sha256:52987cfb93bfccaedb41079572899eb56937c3526e61b8cc4e6c475e5c1114a0"
+checksum = "sha256:2e120f01c00aef6b7874faad05574c5db248698b958ff3121ce94fbd93935124"
 checksum_source = "mise-versions"
-url = "https://github.com/microsoft/apm/releases/download/v0.39.2/apm-linux-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/microsoft/apm/releases/assets/812009993"
+url = "https://github.com/microsoft/apm/releases/download/v0.42.0/apm-linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/microsoft/apm/releases/assets/887617245"
 
 [tools.apm."platforms.macos-arm64"]
-checksum = "sha256:a74d30d9c7c008fce1cf6cedd5ad486146e95b669a717e96a693f3d67a884f1d"
+checksum = "sha256:1ca50c031f82ea86f9e0ee5b6328fce6613296f5a5861b50f16741480501a361"
 checksum_source = "mise-versions"
-url = "https://github.com/microsoft/apm/releases/download/v0.39.2/apm-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/microsoft/apm/releases/assets/812010004"
+url = "https://github.com/microsoft/apm/releases/download/v0.42.0/apm-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/microsoft/apm/releases/assets/887617244"
 
 [tools.apm."platforms.macos-x64"]
-checksum = "sha256:062060ee1241b5fc220f97ddf0d181f907573a4aaf366ecd2d4b30ef29068fe0"
+checksum = "sha256:93214487e3ad51fa7765ec22ec363fbc2a9807e239e0eada83fcd78bbc9cdcbf"
 checksum_source = "mise-versions"
-url = "https://github.com/microsoft/apm/releases/download/v0.39.2/apm-darwin-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/microsoft/apm/releases/assets/812009999"
+url = "https://github.com/microsoft/apm/releases/download/v0.42.0/apm-darwin-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/microsoft/apm/releases/assets/887617242"
 
 [tools.apm."platforms.windows-x64"]
-checksum = "sha256:9cc6fc15bf8c3b0418bb088071f6c637b407282a8f7935c222282f709271e897"
+checksum = "sha256:7b244e01d37ccbe4752802e9bde63718068283c9f35a6c7fd9384e74f67fe842"
 checksum_source = "mise-versions"
-url = "https://github.com/microsoft/apm/releases/download/v0.39.2/apm-windows-x86_64.zip"
-url_api = "https://api.github.com/repos/microsoft/apm/releases/assets/812009998"
+url = "https://github.com/microsoft/apm/releases/download/v0.42.0/apm-windows-x86_64.zip"
+url_api = "https://api.github.com/repos/microsoft/apm/releases/assets/887617246"
 
 [[tools."cargo:cargo-llvm-cov"]]
 version = "0.8.7"
@@ -60,51 +60,51 @@ backend = "cargo:cargo-shear"
 specifiers = ["1.13"]
 
 [[tools.cmake]]
-version = "4.3.6"
+version = "4.3.7"
 backend = "aqua:Kitware/CMake"
 specifiers = ["4.3"]
 
 [tools.cmake."platforms.linux-arm64"]
-checksum = "sha256:310df7369f818779e269d900ae5a3ef02c6089fb7b1a49fc1a2aaf7e7275a2dc"
+checksum = "sha256:9dda0644e228b00ab6c5b7f421242107cecb6fce7a8f9ca35111f47c99c50c4e"
 checksum_source = "mise-versions"
-url = "https://github.com/Kitware/CMake/releases/download/v4.3.6/cmake-4.3.6-linux-aarch64.tar.gz"
-url_api = "https://api.github.com/repos/Kitware/CMake/releases/assets/682695759"
+url = "https://github.com/Kitware/CMake/releases/download/v4.3.7/cmake-4.3.7-linux-aarch64.tar.gz"
+url_api = "https://api.github.com/repos/Kitware/CMake/releases/assets/892070154"
 
 [tools.cmake."platforms.linux-arm64-musl"]
-checksum = "sha256:310df7369f818779e269d900ae5a3ef02c6089fb7b1a49fc1a2aaf7e7275a2dc"
+checksum = "sha256:9dda0644e228b00ab6c5b7f421242107cecb6fce7a8f9ca35111f47c99c50c4e"
 checksum_source = "mise-versions"
-url = "https://github.com/Kitware/CMake/releases/download/v4.3.6/cmake-4.3.6-linux-aarch64.tar.gz"
-url_api = "https://api.github.com/repos/Kitware/CMake/releases/assets/682695759"
+url = "https://github.com/Kitware/CMake/releases/download/v4.3.7/cmake-4.3.7-linux-aarch64.tar.gz"
+url_api = "https://api.github.com/repos/Kitware/CMake/releases/assets/892070154"
 
 [tools.cmake."platforms.linux-x64"]
-checksum = "sha256:fba967b44c7b40f155f9492dacb5477aab8333699986e1e07a7d90803aba7219"
+checksum = "sha256:86016affd6c4ce1dde66ebcc343d30f5575091a1ae34b7370c024e3d3103e889"
 checksum_source = "mise-versions"
-url = "https://github.com/Kitware/CMake/releases/download/v4.3.6/cmake-4.3.6-linux-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/Kitware/CMake/releases/assets/682696014"
+url = "https://github.com/Kitware/CMake/releases/download/v4.3.7/cmake-4.3.7-linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/Kitware/CMake/releases/assets/892071108"
 
 [tools.cmake."platforms.linux-x64-musl"]
-checksum = "sha256:fba967b44c7b40f155f9492dacb5477aab8333699986e1e07a7d90803aba7219"
+checksum = "sha256:86016affd6c4ce1dde66ebcc343d30f5575091a1ae34b7370c024e3d3103e889"
 checksum_source = "mise-versions"
-url = "https://github.com/Kitware/CMake/releases/download/v4.3.6/cmake-4.3.6-linux-x86_64.tar.gz"
-url_api = "https://api.github.com/repos/Kitware/CMake/releases/assets/682696014"
+url = "https://github.com/Kitware/CMake/releases/download/v4.3.7/cmake-4.3.7-linux-x86_64.tar.gz"
+url_api = "https://api.github.com/repos/Kitware/CMake/releases/assets/892071108"
 
 [tools.cmake."platforms.macos-arm64"]
-checksum = "sha256:b9864989cea0546f2482e0d645c92402a0fc5b254f1d745f06a823b8fb400aa0"
+checksum = "sha256:351682bb60ded768f8668d06d7c4c6fae4178c1d6ebf019a54f9739113c92aff"
 checksum_source = "mise-versions"
-url = "https://github.com/Kitware/CMake/releases/download/v4.3.6/cmake-4.3.6-macos-universal.tar.gz"
-url_api = "https://api.github.com/repos/Kitware/CMake/releases/assets/682696289"
+url = "https://github.com/Kitware/CMake/releases/download/v4.3.7/cmake-4.3.7-macos-universal.tar.gz"
+url_api = "https://api.github.com/repos/Kitware/CMake/releases/assets/892071729"
 
 [tools.cmake."platforms.macos-x64"]
-checksum = "sha256:b9864989cea0546f2482e0d645c92402a0fc5b254f1d745f06a823b8fb400aa0"
+checksum = "sha256:351682bb60ded768f8668d06d7c4c6fae4178c1d6ebf019a54f9739113c92aff"
 checksum_source = "mise-versions"
-url = "https://github.com/Kitware/CMake/releases/download/v4.3.6/cmake-4.3.6-macos-universal.tar.gz"
-url_api = "https://api.github.com/repos/Kitware/CMake/releases/assets/682696289"
+url = "https://github.com/Kitware/CMake/releases/download/v4.3.7/cmake-4.3.7-macos-universal.tar.gz"
+url_api = "https://api.github.com/repos/Kitware/CMake/releases/assets/892071729"
 
 [tools.cmake."platforms.windows-x64"]
-checksum = "sha256:570a0d6e1f84fda24b8cb5bb96465b164726c7c066ba44cdadd136ebcb8bf7bd"
+checksum = "sha256:d2f778a0df40e4bbad7dc23d367bcdac0d9b8c23d6ecb5bd3ccf9702cb2125cf"
 checksum_source = "mise-versions"
-url = "https://github.com/Kitware/CMake/releases/download/v4.3.6/cmake-4.3.6-windows-x86_64.zip"
-url_api = "https://api.github.com/repos/Kitware/CMake/releases/assets/682698049"
+url = "https://github.com/Kitware/CMake/releases/download/v4.3.7/cmake-4.3.7-windows-x86_64.zip"
+url_api = "https://api.github.com/repos/Kitware/CMake/releases/assets/892077801"
 
 [[tools."http:llvm"]]
 version = "22.1.8"
@@ -119,39 +119,37 @@ checksum = "sha256:d96c2cc1736f4eb7fa43cb9bbdf56d93551a9ae0a9aadb9c99c3c3b2b712a
 url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/clang%2Bllvm-22.1.8-x86_64-pc-windows-msvc.tar.xz"
 
 [[tools.node]]
-version = "26.14.0"
+version = "26.15.0"
 backend = "core:node"
 specifiers = ["26"]
 
 [tools.node."platforms.linux-arm64"]
-checksum = "sha256:206121672327663b8b41d73a3a72bd412f4e5d336aad55cbdb3abe4af06787c7"
-url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-arm64.tar.gz"
+checksum = "sha256:7fee839b2ac4e5f1ed4cf56c2e484b317e9ca8e06b7829fa10ba465a98251e67"
+url = "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-arm64.tar.gz"
 
 [tools.node."platforms.linux-arm64-musl"]
-checksum = "sha256:1e922b2dfe8f04a58e8af7c1f77caf0e346a5095a9f84a928c8a10cbfcb91c0e"
-url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0.tar.gz"
-install = "source"
+checksum = "sha256:0627d69272f0f6a5e039ab6181886a58fb61c2a4f01f7988c04393551133008c"
+url = "https://unofficial-builds.nodejs.org/download/release/v26.15.0/node-v26.15.0-linux-arm64-musl.tar.gz"
 
 [tools.node."platforms.linux-x64"]
-checksum = "sha256:a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c"
-url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.gz"
+checksum = "sha256:a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0"
+url = "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-x64.tar.gz"
 
 [tools.node."platforms.linux-x64-musl"]
-checksum = "sha256:1e922b2dfe8f04a58e8af7c1f77caf0e346a5095a9f84a928c8a10cbfcb91c0e"
-url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0.tar.gz"
-install = "source"
+checksum = "sha256:533401eda25d4f517d668d1f93bc586eca1e120ca9d68f966518fd4268cfa352"
+url = "https://unofficial-builds.nodejs.org/download/release/v26.15.0/node-v26.15.0-linux-x64-musl.tar.gz"
 
 [tools.node."platforms.macos-arm64"]
-checksum = "sha256:1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a1fe"
-url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz"
+checksum = "sha256:6de622de10ad1bd66a25d6d5d9cef09aafc9b9985a79e83dfa0d52f0c93be406"
+url = "https://nodejs.org/dist/v26.15.0/node-v26.15.0-darwin-arm64.tar.gz"
 
 [tools.node."platforms.macos-x64"]
-checksum = "sha256:beb83702da2b17cef03a9b714ece776ccdc4cc424c21d6403e4f5d12d9a74ce8"
-url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-x64.tar.gz"
+checksum = "sha256:4cb7bb2d4757f21159359588d340a77df31c6055af4948e0891de910474f7f06"
+url = "https://nodejs.org/dist/v26.15.0/node-v26.15.0-darwin-x64.tar.gz"
 
 [tools.node."platforms.windows-x64"]
-checksum = "sha256:3a86e25cddbf8d669289f91130c59ba6b0d4a0f4726a5a1d85f26ea50806920c"
-url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-win-x64.zip"
+checksum = "sha256:879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53"
+url = "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip"
 
 [[tools.pnpm]]
 version = "12.24.0"
