@@ -28,7 +28,7 @@
     "@storybook/addon-vitest": "catalog:",
     "@storybook/vue3": "catalog:",
     "@storybook/vue3-vite": "catalog:",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@unhead/vue": "catalog:",
     "@vitejs/plugin-vue": "catalog:",
     "@vitest/browser-playwright": "catalog:storybook",
@@ -41,7 +41,7 @@
     "unplugin-fonts": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:storybook",
-    "vue-component-meta": "3.3.14",
+    "vue-component-meta": "3.4.4",
     "vue-tsc": "catalog:"
   }
 }
