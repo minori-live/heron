@@ -91,7 +91,6 @@ impl Session {
             let saved = s.clone();
             let pending = s.recover;
             Some(crate::app::dialog::recovery(
-                "Unsaved edits were found",
                 path,
                 s.busy,
                 s.status,

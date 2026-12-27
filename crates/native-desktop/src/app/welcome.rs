@@ -47,32 +47,39 @@ pub(super) fn setup(
                 .gap(px(16.))
                 .items_center()
                 .pb(px(20.))
-                .border_b_1()
+                .border_b(px(2.))
                 .border_color(|| rgb(palette().border))
                 .child(
                     view()
                         .flex_row()
-                        .gap(px(5.))
+                        .gap(px(7.))
                         .items_center()
-                        .child(logo(18.))
+                        .child(logo(16.))
                         .child(
                             text("Heron")
-                                .font_weight(FontWeight::BOLD)
-                                .text_size(px(13.)),
+                                .font_weight(FontWeight(750))
+                                .text_size(px(11.)),
                         ),
                 )
                 .child(
                     view()
-                        .gap(px(9.))
+                        .flex_1()
+                        .min_w(px(0.))
+                        .gap(px(8.))
                         .child(
                             text(|| message("Welcome to Heron"))
                                 .text_size(px(22.))
-                                .font_weight(FontWeight::BOLD),
+                                .line_height(px(33.))
+                                .letter_spacing(px(-0.66))
+                                .font_weight(FontWeight(750)),
                         )
-                        .child(copy(
-                            "Make yourself at home before starting your first session.",
-                            9.,
-                        )),
+                        .child(
+                            copy(
+                                "Make yourself at home before starting your first session.",
+                                9.,
+                            )
+                            .line_height(px(13.5)),
+                        ),
                 ),
         )
         .child(super::appearance::section(
@@ -93,15 +100,19 @@ pub(super) fn setup(
         .child(
             view()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .justify_between()
                 .pt(px(20.))
-                .gap(px(12.))
+                .gap(px(16.))
                 .child(
                     copy(
                         "You can change these choices anytime in System settings.",
                         9.,
                     )
+                    .mt(px(8.))
+                    .line_height(px(13.5))
+                    .min_w(px(200.))
                     .flex_1(),
                 )
                 .child(dynamic(move || {
@@ -112,10 +123,12 @@ pub(super) fn setup(
                         "Continue"
                     });
                     button()
-                        .h(px(26.))
+                        .h(px(24.))
                         .px(px(20.))
                         .rounded(px(16.))
-                        .bg(|| rgb(palette().text))
+                        .bg(|| rgb(palette().emphasis))
+                        .hover(|s| s.bg(rgb(palette().emphasis_hover)))
+                        .app_class("active:opacity-75 disabled:opacity-45 focus-visible:outline-2")
                         .items_center()
                         .justify_center()
                         .disabled(move || busy.get() || consent.get().is_err())
@@ -134,9 +147,9 @@ pub(super) fn setup(
                         )
                         .child(
                             text(caption)
-                                .text_size(px(13.))
+                                .text_size(px(14.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(|| rgb(palette().canvas)),
+                                .text_color(|| rgb(palette().emphasis_text)),
                         )
                 })),
         );
@@ -164,7 +177,7 @@ pub(super) fn atmosphere(illustrated: bool) -> impl IntoElement {
                 &format!(
                     r#"<svg x="{}" y="{}" preserveAspectRatio="none" "#,
                     -w * 0.03,
-                    h * 0.69
+                    if w <= 900. { 335. } else { h * 0.68 }
                 ),
             )
             .replace(
@@ -176,9 +189,12 @@ pub(super) fn atmosphere(illustrated: bool) -> impl IntoElement {
                 ),
             );
         let illustration = if illustrated {
+            let playhead = if w <= 900. { 346. } else { h * 0.7 };
             format!(
-                r##"<g fill="none" stroke="#{edge:06x}" opacity=".14" transform="translate({cx},{cy})"><circle r="55"/><circle r="147"/><circle r="230"/></g>{wave}"##,
+                r##"<g fill="none" stroke="#{edge:06x}" opacity=".14" transform="translate({cx},{cy})"><circle r="48"/><circle r="128"/><circle r="202"/></g>{wave}<g fill="#{ink:06x}" opacity=".52" transform="translate({x},{playhead})"><circle r="4"/><rect width="1" height="190"/></g>"##,
                 edge = p.strong,
+                ink = p.action,
+                x = w * 0.046,
                 cx = w * 0.34,
                 cy = h * 0.08
             )
@@ -207,13 +223,19 @@ pub(super) fn recent(shell: Rc<Shell>) -> impl IntoElement {
         if paths.is_empty() {
             return view()
                 .w_full()
-                .rounded(px(12.))
-                .bg(|| rgb(palette().sunken))
+                .rounded(px(16.))
+                .border_1()
+                .border_color(|| rgb(palette().border))
+                .bg(|| rgb(palette().raised))
                 .p(px(18.))
-                .child(copy(
-                    "Your recent projects will appear here when you start creating.",
-                    14.,
-                ))
+                .child(
+                    copy(
+                        "Your recent projects will appear here when you start creating.",
+                        14.,
+                    )
+                    .line_height(px(22.))
+                    .text_color(|| rgb(palette().subtle)),
+                )
                 .into_element();
         }
         view()

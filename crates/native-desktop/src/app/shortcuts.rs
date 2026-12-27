@@ -1,4 +1,4 @@
-use super::dialog;
+use super::settings::small_action;
 use crate::i18n::{caption, message};
 use heron_native_ui::palette;
 use nsh_core::{
@@ -133,78 +133,120 @@ impl Bindings {
         self.0.with(|m| key_for(m, id, default).to_owned())
     }
     pub fn settings(self, status: Signal<String>) -> impl IntoElement {
-        let mut buttons = view().gap(px(8.)).child(
-            caption("Use mod for Command or Ctrl. Leave a shortcut blank to clear it.")
-                .text_size(px(13.))
-                .line_height(px(20.))
-                .text_color(|| rgb(palette().muted))
-                .mb(px(6.)),
-        );
+        let mut groups = view();
         let mut entries = Vec::new();
-        for &(id, label, default) in COMMANDS {
-            let draft = signal(self.get(id, default));
-            entries.push((id, default, draft));
-            buttons = buttons.child(
-                view()
-                    .flex_row()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        caption(label)
-                            .text_size(px(13.))
-                            .flex_1()
-                            .min_w(px(0.))
-                            .max_w(px(244.)),
-                    )
-                    .child(
-                        input()
-                            .label(message(label))
-                            .value(draft)
-                            .flex_1()
-                            .min_w(px(0.))
-                            .max_w(px(340.))
-                            .h(px(32.))
-                            .px(px(10.))
-                            .rounded(px(5.))
-                            .text_size(px(13.))
-                            .border_1()
-                            .border_color(|| rgb(palette().strong))
-                            .bg(|| rgb(palette().sunken))
-                            .text_color(|| rgb(palette().text))
-                            .caret_color(|| rgb(palette().action))
-                            .app_class("focus-visible:outline-2")
-                            .on_change(move |s: &str| draft.set(s.into())),
-                    ),
-            );
+        for (group, prefixes) in [
+            ("Project", &["project."][..]),
+            ("Edit", &["edit."][..]),
+            ("Transport", &["transport.", "recording."][..]),
+            (
+                "Application",
+                &["application.", "window.", "view.", "help."][..],
+            ),
+        ] {
+            let mut rows = view()
+                .gap(px(1.))
+                .rounded(px(10.))
+                .border_1()
+                .border_color(|| rgb(palette().border))
+                .bg(|| rgb(palette().border))
+                .overflow_hidden();
+            for &(id, label, default) in COMMANDS {
+                if !prefixes.iter().any(|prefix| id.starts_with(*prefix)) {
+                    continue;
+                }
+                let draft = signal(self.get(id, default));
+                entries.push((id, default, draft));
+                rows = rows.child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(10.))
+                        .py(px(9.))
+                        .px(px(10.))
+                        .bg(|| rgb(palette().daw_surface))
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .gap(px(2.))
+                                .child(
+                                    caption(label)
+                                        .text_size(px(9.))
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                )
+                                .child(
+                                    text(id)
+                                        .truncate()
+                                        .text_size(px(7.))
+                                        .text_color(|| rgb(palette().muted)),
+                                ),
+                        )
+                        .child(
+                            input()
+                                .label(message(label))
+                                .value(draft)
+                                .flex_1()
+                                .min_w(px(0.))
+                                .max_w(px(196.))
+                                .h(px(32.))
+                                .px(px(9.))
+                                .rounded(px(6.))
+                                .text_size(px(9.))
+                                .border_1()
+                                .border_color(|| rgb(palette().strong))
+                                .bg(|| rgb(palette().daw_hover))
+                                .text_color(|| rgb(palette().daw_text))
+                                .caret_color(|| rgb(palette().action))
+                                .app_class("focus-visible:outline-2")
+                                .on_change(move |s: &str| draft.set(s.into())),
+                        ),
+                );
+            }
+            groups = groups.child(super::settings::form_row(
+                group,
+                "Keyboard and MIDI bindings are stored for this device.",
+                rows,
+            ));
         }
         let defaults = entries.clone();
-        buttons.child(
-            dialog::actions()
-                .justify_start()
-                .child(dialog::secondary("Restore defaults", move || {
-                    for &(_, default, draft) in &defaults {
-                        draft.set(default.into());
+        let toolbar = view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(16.))
+            .py(px(10.))
+            .child(
+                caption("Use mod for Command or Ctrl. Leave a shortcut blank to clear it.")
+                    .flex_1()
+                    .min_w(px(122.))
+                    .text_size(px(9.))
+                    .text_color(|| rgb(palette().muted)),
+            )
+            .child(small_action("Reset all", false, move || {
+                for &(_, default, draft) in &defaults {
+                    draft.set(default.into());
+                }
+            }))
+            .child(small_action("Apply shortcuts", true, move || {
+                let values = entries
+                    .iter()
+                    .filter_map(|&(id, default, draft)| {
+                        let v = draft.get_untracked().trim().to_lowercase();
+                        (v != default).then(|| (id.to_owned(), v))
+                    })
+                    .collect::<Overrides>();
+                let result = validate(&values)
+                    .and_then(|()| serde_json::to_string(&values).map_err(|e| e.to_string()))
+                    .and_then(|json| Storage::set_item(KEY, &json).map_err(|e| e.to_string()));
+                match result {
+                    Ok(()) => {
+                        self.0.set(values);
+                        status.set(String::new());
                     }
-                }))
-                .child(dialog::primary("Apply shortcuts", move || {
-                    let values = entries
-                        .iter()
-                        .filter_map(|&(id, default, draft)| {
-                            let v = draft.get_untracked().trim().to_lowercase();
-                            (v != default).then(|| (id.to_owned(), v))
-                        })
-                        .collect::<Overrides>();
-                    let result = validate(&values)
-                        .and_then(|()| serde_json::to_string(&values).map_err(|e| e.to_string()))
-                        .and_then(|json| Storage::set_item(KEY, &json).map_err(|e| e.to_string()));
-                    match result {
-                        Ok(()) => {
-                            self.0.set(values);
-                            status.set(String::new());
-                        }
-                        Err(e) => status.set(e),
-                    }
-                })),
-        )
+                    Err(e) => status.set(e),
+                }
+            }));
+        view().child(toolbar).child(groups)
     }
 }

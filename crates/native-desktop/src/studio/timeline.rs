@@ -271,6 +271,7 @@ pub(super) fn panel(session: Rc<Session>) -> impl IntoElement {
                     .child(
                         scroll()
                             .element_ref(&v.canvas)
+                            .scrollbar(heron_native_ui::vertical_scrollbar())
                             .content_offset(point(px(0.), px(v.offset.get_untracked())))
                             .flex_1()
                             .min_h(px(0.))

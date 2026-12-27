@@ -69,6 +69,7 @@ fn create_from_welcome(path: &Path) -> Result<(), String> {
     if path.extension().is_some_and(|ext| ext == "hrs") {
         app.press("label:New Studio")?;
         app.wait_for_within("label:Piano roll", WAIT)?;
+        app.press("label:Global Tracks")?;
         app.wait_for_within("text:Audio 1", WAIT)?;
         // A single empty format-0 track is enough to preview a mapping.
         let midi = path.with_extension("mid");
@@ -81,12 +82,12 @@ fn create_from_welcome(path: &Path) -> Result<(), String> {
         app.press("label:Media browser")?;
         app.wait_for_within("label:Import MIDI", WAIT)?;
         app.press("label:Import MIDI")?;
-        app.wait_for_within("text:No instrument", WAIT)?;
+        app.wait_for_within("text:No instrument assigned", WAIT)?;
         app.press("label:MIDI Track 1 target")?;
         app.press("text:Ignore")?;
-        app.wait_for_gone("text:No instrument", WAIT)?;
+        app.wait_for_gone("text:New Instrument track", WAIT)?;
         app.press_key("escape")?;
-        app.wait_for_gone("label:Import tempo and meter", WAIT)?;
+        app.wait_for_gone("label:MIDI Track 1 target", WAIT)?;
         app.press("label:Media browser")?;
         // Opening the list must focus its query. Enter commits the filtered
         // source to the channel and dismisses the entire picker.
@@ -118,23 +119,30 @@ fn create_from_welcome(path: &Path) -> Result<(), String> {
         app.wait_for_within("label:Track name", WAIT)?;
         app.press_key("escape")?;
         app.press_window_close("workspace")?;
-        app.wait_for_within("label:Save and continue", WAIT)?;
+        app.wait_for_within("label:Don't save", WAIT)?;
         app.press_key("escape")?;
-        app.wait_for_gone("label:Save and continue", WAIT)?;
+        app.wait_for_gone("label:Don't save", WAIT)?;
         app.press_window_close("workspace")?;
-        app.wait_for_within("label:Save and continue", WAIT)?;
+        app.wait_for_within("label:Don't save", WAIT)?;
         app.press("label:Cancel")?;
-        app.wait_for_gone("label:Save and continue", WAIT)?;
+        app.wait_for_gone("label:Don't save", WAIT)?;
         app.press("text:File")?;
         app.press("text:Bounce output")?;
-        app.wait_for_within("label:File format · MP3", WAIT)?;
-        app.press("label:File format · MP3")?;
-        app.wait_for_within("label:Bitrate mode · VBR", WAIT)?;
-        app.press("label:Bitrate mode · VBR")?;
-        app.wait_for_within("label:VBR quality (0–9)", WAIT)?;
-        app.wait_for_within("label:Export audio", WAIT)?;
+        app.wait_for_within("label:File format", WAIT)?;
+        // A new Studio timeline ends at bar 16 even without any clips.
+        app.wait_for_within(
+            "text:Bars are 1-based and inclusive; the end is the bar line after bar 16 at most.",
+            WAIT,
+        )?;
+        app.press("label:File format")?;
+        app.press("text:MP3")?;
+        app.wait_for_within("label:Bitrate mode", WAIT)?;
+        app.press("label:Bitrate mode")?;
+        app.press("text:VBR")?;
+        app.wait_for_within("label:VBR quality", WAIT)?;
+        app.wait_for_within("label:Choose location & bounce", WAIT)?;
         app.press_key("escape")?;
-        app.wait_for_gone("label:Export audio", WAIT)?;
+        app.wait_for_gone("label:Choose location & bounce", WAIT)?;
         app.wait_for_within("label:Piano roll", WAIT)?;
         app.press("label:Piano roll")?;
         app.wait_for_within("text:Velocity lane", WAIT)?;
@@ -153,14 +161,14 @@ fn create_from_welcome(path: &Path) -> Result<(), String> {
         app.press("text:Audio & MIDI devices")?;
         app.wait_for_within("label:Sample rate", WAIT)?;
         app.press("label:Sample rate")?;
-        app.press("text:96 kHz")?;
+        app.press("text:96000 Hz")?;
         app.press("label:MIDI inputs and mappings")?;
         app.wait_for_within("label:Refresh MIDI ports", WAIT)?;
         app.press_key("escape")?;
-        app.wait_for_within("label:Apply to show", WAIT)?;
-        app.wait_for_within("text:96 kHz", WAIT)?;
+        app.wait_for_within("label:Save device setup", WAIT)?;
+        app.wait_for_within("text:96000 Hz", WAIT)?;
         app.press_key("escape")?;
-        app.wait_for_gone("label:Apply to show", WAIT)?;
+        app.wait_for_gone("label:Save device setup", WAIT)?;
     }
     drop(app);
     audio.host.close_and_wait().map_err(|e| e.to_string())

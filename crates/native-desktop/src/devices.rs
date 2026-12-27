@@ -1,13 +1,16 @@
 mod latency;
 use std::{io, path::PathBuf, sync::Arc};
 
+use crate::i18n::{caption, formatted, message};
 use heron_dsp_runtime::protocol::{
-    AudioBackend, AudioDevice, AudioDeviceList, AudioEngineConfig, ControlCommand, ControlResult,
+    AudioBackend, AudioDevice, AudioDeviceList, AudioEngineConfig, AudioRuntime, ControlCommand,
+    ControlResult,
 };
+use heron_native_ui::palette;
 use nsh_core::prelude::*;
 
 use crate::{
-    app::{action, form_row as row},
+    app::{action, form_row as row, settings_choice},
     audio::AudioSession,
 };
 
@@ -123,8 +126,10 @@ pub(crate) async fn save_replacement(config: AudioEngineConfig) -> Result<(), St
 pub fn panel(
     apply: Signal<u64>,
     can_apply: Signal<bool>,
+    starting: Signal<bool>,
     session: Arc<AudioSession>,
     studio: std::rc::Rc<crate::studio::Session>,
+    runtime: Signal<Option<AudioRuntime>>,
     status: Signal<String>,
 ) -> impl IntoElement {
     let selection = Selection {
@@ -209,6 +214,7 @@ pub fn panel(
             return;
         }
         selection.changing.set(true);
+        starting.set(true);
         let path = preference_file();
         selection.tasks.spawn(async move {
                         let reply=session.request(ControlCommand::StartAudioEngine {config:config.clone()}).await;
@@ -224,6 +230,7 @@ pub fn panel(
                                 }
                             }
                         }
+                        starting.set(false);
                         selection.changing.set(false);
                     });
     });
@@ -232,23 +239,160 @@ pub fn panel(
     let inspect = Arc::clone(&session);
     let measure = session.clone();
     let refresh = session.clone();
-    view().gap(px(1.))
-        .child(crate::i18n::caption("Choose the host API, audio devices, and real-time I/O buffer.").text_size(px(13.)))
-        .child(row("Backend","Select the host API used by the native audio engine.",dynamic(move||{
-            let selected=selection.backend.get();let choose=choose.clone();
-            view().gap(px(6.)).child(crate::i18n::caption("Audio backend").text_size(px(12.)).font_weight(FontWeight::SEMIBOLD)).child(selection.backends.get().into_iter().map(|b|{
-                let choose=choose.clone();let current=b.id==selected;
-                nsh_base::button().min_h(px(28.)).on_press(move||selection.query(choose.clone(),b.id.clone(),status))
-                    .child(view().flex_row().gap(px(9.)).items_center().child(view().w(px(13.)).h(px(13.)).rounded(px(7.)).border_1().border_color(||rgb(heron_native_ui::palette().strong)).items_center().justify_center().child(current.then(||view().w(px(7.)).h(px(7.)).rounded(px(4.)).bg(||rgb(heron_native_ui::palette().action))))).child(view().gap(px(2.)).child(text(b.label.clone()).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD)).child(text(crate::i18n::message(if b.label.contains("ASIO"){"Low-latency Windows audio drivers"}else if b.label.contains("Mock"){"Use the mock engine for routing and tests."}else{"System devices and hardware audio"})).text_size(px(10.)).text_color(||rgb(heron_native_ui::palette().subtle)))))
-            }).collect::<Vec<_>>()).child(asio_notice())
-        })))
-        .child(row("Output device","Select the CPAL device used for monitoring and playback.",view().gap(px(10.)).child(action("Refresh devices",move||selection.query(refresh.clone(),selection.backend.get_untracked(),status))).child(device_list(selection,false))))
-        .child(row("Input device","Select the CPAL device used for recording.",device_list(selection,true)))
-
-        .child(row("I/O buffer size","Samples",dynamic(move||heron_native_ui::choice(crate::i18n::message("I/O buffer size"),
-            [32,64,128,256,512,1024,2048].map(|size|(format!("{size}"),format!("{size}"))).to_vec(),selection.buffer.get().to_string(),move|n|if let Ok(v)=n.parse(){selection.buffer.set(v)}))))
-        .child(latency::panel(measure,selection,status))
-
+    let backends = dynamic(move || {
+        let selected = selection.backend.get();
+        let options = selection.backends.get();
+        let asio = options.iter().any(|b| b.id.eq_ignore_ascii_case("asio"));
+        let rows = options
+            .into_iter()
+            .map(|b| {
+                let choose = choose.clone();
+                let current = b.id == selected;
+                let (label, platform, hint) = match b.id.as_str() {
+                    "wasapi" => ("WASAPI", "Windows", "Windows shared and exclusive audio"),
+                    "asio" => ("ASIO®", "Windows", "Low-latency professional audio drivers"),
+                    "coreaudio" => ("CoreAudio", "macOS", "Native macOS audio device layer"),
+                    "alsa" => ("ALSA", "Linux", "Native Linux audio device layer"),
+                    "mock" => (
+                        "Mock",
+                        "No hardware",
+                        "Runs the engine without real audio devices",
+                    ),
+                    _ => (b.label.as_str(), "", "System devices and hardware audio"),
+                };
+                let title = if platform.is_empty() {
+                    label.to_owned()
+                } else {
+                    format!("{} · {}", message(label), message(platform))
+                };
+                nsh_base::button()
+                    .min_h(px(24.))
+                    .selected(current)
+                    .accessibility_label(title.clone())
+                    .app_class("focus-visible:outline-2 hover:opacity-80")
+                    .on_press(move || selection.query(choose.clone(), b.id.clone(), status))
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap(px(8.))
+                            .child(
+                                view()
+                                    .mt(px(1.))
+                                    .w(px(12.))
+                                    .h(px(12.))
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(|| rgb(palette().strong))
+                                    .items_center()
+                                    .justify_center()
+                                    .child(current.then(|| {
+                                        view()
+                                            .w(px(6.))
+                                            .h(px(6.))
+                                            .rounded(px(3.))
+                                            .bg(|| rgb(palette().action))
+                                    })),
+                            )
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .child(
+                                        text(title)
+                                            .text_size(px(9.))
+                                            .line_height(px(13.5))
+                                            .font_weight(FontWeight::MEDIUM),
+                                    )
+                                    .child(
+                                        caption(hint)
+                                            .text_size(px(7.))
+                                            .line_height(px(10.5))
+                                            .text_color(|| rgb(palette().muted)),
+                                    ),
+                            ),
+                    )
+            })
+            .collect::<Vec<_>>();
+        view()
+            .child(
+                caption("Audio backend")
+                    .mb(px(8.))
+                    .text_size(px(9.))
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(view().gap(px(12.)).child(rows))
+            .child(asio.then(asio_notice))
+    });
+    let refresh_devices = nsh_base::button()
+        .self_start()
+        .min_h(px(24.))
+        .justify_center()
+        .accessibility_label(message("Refresh devices"))
+        .app_class("focus-visible:outline-2 hover:opacity-80")
+        .on_press(move || {
+            selection.query(refresh.clone(), selection.backend.get_untracked(), status)
+        })
+        .child(
+            view()
+                .flex_row()
+                .gap(px(5.))
+                .items_center()
+                .child(dynamic(refresh_icon))
+                .child(
+                    caption("Refresh devices")
+                        .text_size(px(8.))
+                        .text_color(|| rgb(palette().action)),
+                ),
+        );
+    let device = move |input| {
+        view()
+            .mt(px(12.))
+            .gap(px(7.))
+            .child(field_label("Device"))
+            .child(device_list(selection, input))
+    };
+    let buffer = dynamic(move || {
+        settings_choice(
+            false,
+            message("I/O buffer size"),
+            [32, 64, 128, 256, 512, 1024, 2048]
+                .map(|size| {
+                    (
+                        size.to_string(),
+                        formatted("{size} samples", &[("size", size.to_string())]),
+                    )
+                })
+                .to_vec(),
+            selection.buffer.get().to_string(),
+            move |n| {
+                if let Ok(v) = n.parse() {
+                    selection.buffer.set(v)
+                }
+            },
+        )
+    });
+    view()
+        .child(row(
+            "Backend",
+            "Select the host API used by the native audio engine.",
+            backends,
+        ))
+        .child(row(
+            "Output device",
+            "Select the CPAL device used for monitoring and playback.",
+            view().child(refresh_devices).child(device(false)),
+        ))
+        .child(row(
+            "Input device",
+            "Select the CPAL device used for recording.",
+            device(true),
+        ))
+        .child(row(
+            "I/O buffer size",
+            "Smaller buffers reduce latency but require more CPU headroom.",
+            view().max_w(px(220.)).gap(px(7.)).child(field_label("Samples")).child(buffer),
+        ))
+        .child(latency::readout(runtime))
+        .child(latency::panel(measure, selection, status))
         .child(
             view()
                 .flex_row()
@@ -296,6 +440,24 @@ pub fn panel(
         )
 }
 
+fn refresh_icon() -> impl IntoElement {
+    let data = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#{:06x}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6l3 3m0-6v6h-6m6 3a9 9 0 0 1-15 6l-3-3m0 6v-6h6"/></svg>"##,
+        palette().action,
+    );
+    nsh_core::element::svg(nsh_core::element::ImageSrc::svg_markup(&data))
+        .w(px(12.))
+        .h(px(12.))
+}
+
+fn field_label(label: &'static str) -> impl IntoElement {
+    text(move || message(label).to_uppercase())
+        .text_size(px(7.))
+        .letter_spacing(px(0.56))
+        .line_height(px(8.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(|| rgb(palette().muted))
+}
 fn device_list(selection: Selection, input: bool) -> impl IntoElement {
     dynamic(move || {
         let list = selection
@@ -309,17 +471,40 @@ fn device_list(selection: Selection, input: bool) -> impl IntoElement {
             selection.output
         };
         if list.is_empty() {
-            return crate::i18n::caption("No devices available")
-                .text_size(px(12.))
+            return view()
+                .h(px(32.))
+                .px(px(12.))
+                .rounded(px(10.))
+                .bg(|| rgb(palette().daw_hover))
+                .justify_center()
+                .child(
+                    caption(if input {
+                        "No CPAL input devices"
+                    } else {
+                        "No CPAL output devices"
+                    })
+                    .text_size(px(9.))
+                    .text_color(|| rgb(palette().muted)),
+                )
                 .into_element();
         }
-        heron_native_ui::choice(
+        settings_choice(
+            false,
             crate::i18n::message(if input {
                 "Input device"
             } else {
                 "Output device"
             }),
-            list.into_iter().map(|d| (d.id, d.name)).collect(),
+            list.into_iter()
+                .map(|d| {
+                    let label = if d.is_default {
+                        format!("{} · {}", d.name, message("Default"))
+                    } else {
+                        d.name
+                    };
+                    (d.id, label)
+                })
+                .collect(),
             target.get(),
             move |id| {
                 target.set(id.clone());
@@ -359,37 +544,55 @@ fn audio_status(reply: Result<ControlResult, String>, status: Signal<String>) {
     status.set(message);
 }
 
-fn asio_notice() -> impl IntoElement {
+pub(crate) fn asio_notice() -> impl IntoElement {
     view().child(cfg!(windows).then(|| {
         view()
             .mt(px(12.))
-            .p(px(14.))
-            .flex_row()
+            .px(px(14.))
+            .py(px(13.))
+            .style_with(|s| {
+                if window().width.0 <= 680. {
+                    s
+                } else {
+                    s.flex_row().items_center()
+                }
+            })
             .gap(px(14.))
-            .items_center()
-            .rounded(px(8.))
-            .bg(|| rgb(heron_native_ui::palette().sunken))
+            .rounded(px(16.))
+            .border_1()
+            .border_color(|| rgb(palette().border))
+            .border_l(px(3.))
+            .border_l_color(|| rgb(palette().action))
+            .bg(|| rgba(if dark() { 0xffffff0f } else { 0x1b1d230d }))
             .child(
                 nsh_core::element::svg(nsh_core::element::ImageSrc::svg_markup(include_str!(
-                    "../../../assets/branding/ASIO_Compatible_Logo_Steinberg_BW.svg"
+                    "../../../assets/branding/ASIO_Compatible_Logo_Steinberg.svg"
                 )))
-                .w(px(96.))
-                .h(px(62.)),
+                .w(px(91.))
+                .h(px(58.))
+                .bg(rgb(0x101114)),
             )
             .child(
                 view()
-                    .flex_1()
-                    .gap(px(4.))
+                    .style_with(|s| {
+                        if window().width.0 <= 680. {
+                            s
+                        } else {
+                            s.flex_1()
+                        }
+                    })
+                    .gap(px(5.))
                     .child(
                         crate::i18n::caption("ASIO® compatibility")
-                            .text_size(px(12.))
+                            .text_size(px(9.))
                             .font_weight(FontWeight::BOLD),
                     )
                     .child(
                         text(
                             "ASIO is a registered trademark of Steinberg Media Technologies GmbH.",
                         )
-                        .text_size(px(10.))
+                        .text_size(px(8.))
+                        .line_height(px(12.))
                         .text_color(|| rgb(heron_native_ui::palette().muted)),
                     ),
             )

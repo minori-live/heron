@@ -25,7 +25,7 @@ fn components() -> Registry {
     let mut registry = Registry::ui_set("heron");
     registry
         .register::<HeronFrame>()
-        .register::<HeronDialog>()
+        .register::<HeronAlert>()
         .register::<HeronDialogAction>()
         .register::<HeronSession>()
         .register::<HeronPane>()
@@ -150,14 +150,14 @@ impl Workspace {
 pub struct Colors {
     pub text: String,
     pub muted: String,
-    pub canvas: String,
     pub surface: String,
     pub raised: String,
     pub border: String,
-    pub action_text: String,
+    pub emphasis_hover: String,
+    pub emphasis_text: String,
     pub action: String,
     pub accent: String,
-    pub midi: String,
+    pub highlight: String,
     pub warning: String,
 }
 
@@ -167,14 +167,14 @@ fn colors() -> Colors {
     Colors {
         text: hex(p.text),
         muted: hex(p.muted),
-        canvas: hex(p.canvas),
         surface: hex(p.surface),
         raised: hex(p.raised),
         border: hex(p.border),
-        action_text: hex(p.action_text),
+        emphasis_hover: hex(p.emphasis_hover),
+        emphasis_text: hex(p.emphasis_text),
         action: hex(p.action),
-        accent: hex(p.action_hover),
-        midi: hex(p.midi),
+        accent: hex(p.accent),
+        highlight: hex(p.action_hover),
         warning: hex(p.warning),
     }
 }
@@ -223,9 +223,6 @@ impl WorkspaceApi {
     }
     pub fn discard(&self) {
         self.resolve(CloseChoice::Discard);
-    }
-    pub fn recover(&self) {
-        self.resolve(CloseChoice::Recover);
     }
     pub fn request_quit(&self) {
         self.workspace.shell.request(Destination::Quit);
@@ -398,6 +395,7 @@ pub fn HeronSession(props: SessionProps, cx: Scope<SessionEvent>) -> impl IntoEl
 pub enum PaneKind {
     #[default]
     Logo,
+    WelcomeLogo,
     Menu,
     WindowControls,
     Atmosphere,
@@ -426,6 +424,7 @@ pub fn HeronPane(props: PaneProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     let shell = w.shell.clone();
     match props.kind {
         PaneKind::Logo => heron_native_ui::brand::logo(15.).into_element(),
+        PaneKind::WelcomeLogo => heron_native_ui::brand::logo(22.).into_element(),
         PaneKind::Menu => heron_native_ui::menu::application_bar().into_element(),
         PaneKind::WindowControls => chrome::window_controls().into_element(),
         PaneKind::Atmosphere => welcome::atmosphere(true).into_element(),
@@ -457,6 +456,7 @@ pub fn HeronPane(props: PaneProps, _cx: Scope<NoEvent>) -> impl IntoElement {
             w.session.clone(),
             w.appearance,
             w.diagnostics.clone(),
+            w.runtime,
         )
         .into_element(),
         PaneKind::ProjectSettings => project_settings::panel(shell).into_element(),
@@ -488,9 +488,11 @@ pub fn HeronFrame(props: FrameProps, _cx: Scope<NoEvent>) -> impl IntoElement {
 }
 
 #[derive(Clone, PartialEq, Props)]
-pub struct DialogProps {
+pub struct AlertProps {
     pub title: String,
-    pub width: f32,
+    pub eyebrow: String,
+    pub description: String,
+    pub detail: String,
     pub busy: Prop<bool>,
     #[prop(default)]
     pub children: Prop<Children>,
@@ -502,15 +504,18 @@ pub enum DialogEvent {
 }
 
 #[component]
-pub fn HeronDialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
+pub fn HeronAlert(props: AlertProps, cx: Scope<DialogEvent>) -> impl IntoElement {
     let busy = props.busy;
-    super::dialog::frame(
-        props.title,
-        props.width,
+    super::dialog::alert(
+        super::dialog::Warning {
+            eyebrow: props.eyebrow,
+            title: props.title,
+            description: props.description,
+            detail: props.detail,
+        },
         move || busy.get(),
         move || cx.emit(DialogEvent::Cancel),
         props.children,
-        None,
     )
 }
 
@@ -530,7 +535,7 @@ pub fn HeronDialogAction(
     props: DialogActionProps,
     cx: Scope<DialogActionEvent>,
 ) -> impl IntoElement {
-    super::dialog::button_for(props.label, props.tone, move || {
+    super::dialog::alert_action(props.label, props.tone, move || {
         cx.emit(DialogActionEvent::Press)
     })
 }

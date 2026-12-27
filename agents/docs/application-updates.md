@@ -38,8 +38,8 @@ native channels, and an older tag leaves newer entries in place.
 The workspace shows check, download progress, cancel and restart controls. A
 transfer writes to a unique temporary file in the application data directory.
 Only a complete file matching the declared size and digest becomes ready. A
-failed transfer can be retried. Restart uses the Studio save, discard or keep
-for recovery prompt. Stop audio, finish active work and close any Live show
+failed transfer can be retried. Restart uses the Studio save, discard or
+cancel prompt. Stop audio, finish active work and close any Live show
 first. After document close, Heron checks that the workspace is idle again and
 requires the embedded audio worker to exit within 15 seconds. It rechecks the
 installer digest immediately before handing it to the platform.

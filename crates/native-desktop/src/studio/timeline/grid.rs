@@ -18,6 +18,7 @@ pub(super) fn rail() -> f32 {
 pub(super) const RULER: f32 = 43.;
 pub(super) const GLOBAL_HEIGHT: f32 = 240.;
 const SHOW_FREEZE: &str = "studio-show-freeze-button";
+const GLOBAL_TRACKS: &str = "studio-global-tracks-expanded";
 
 #[derive(Clone, Copy)]
 pub(in crate::studio) struct Viewport {
@@ -46,14 +47,17 @@ impl Viewport {
             freeze_modes: signal(Default::default()),
             show_freeze: signal(Storage::get_item(SHOW_FREEZE).as_deref() != Some("false")),
             amplitude: signal(1.),
-            // Reserve a full audio lane above the default open mixer. Only
-            // choose the initial state here, resizing must respect the toggle.
-            globals: signal(window().height.0 >= 880.),
+            globals: signal(Storage::get_item(GLOBAL_TRACKS).as_deref() != Some("false")),
             canvas: element_ref(),
             offset: signal(0.),
             markers: std::array::from_fn(|_| signal(0)),
             clipboard: signal(None),
         }
+    }
+    pub(super) fn toggle_globals(self) {
+        let expanded = !self.globals.get_untracked();
+        self.globals.set(expanded);
+        let _ = Storage::set_item(GLOBAL_TRACKS, if expanded { "true" } else { "false" });
     }
     pub(super) fn track_height(self, id: &str) -> f32 {
         self.height.get() * self.scales.with(|s| s.get(id).copied().unwrap_or(1.))

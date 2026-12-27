@@ -38,7 +38,7 @@ pub(super) fn toolbar(v: Viewport) -> impl IntoElement {
                     }
                 })
                 .accessibility_label(message("Global Tracks"))
-                .on_press(move || v.globals.set(!v.globals.get_untracked()))
+                .on_press(move || v.toggle_globals())
                 .child(
                     view()
                         .flex_row()

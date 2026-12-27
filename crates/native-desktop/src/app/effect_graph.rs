@@ -8,10 +8,7 @@ use heron_dsp_runtime::protocol::{
     CompiledGraphNodeKind as Kind, CompiledGraphPluginState, CompiledGraphSignalWidth,
     ControlCommand, ControlResult,
 };
-use heron_native_ui::{
-    icons::{Icon, glyph},
-    palette,
-};
+use heron_native_ui::palette;
 use nsh_core::prelude::*;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -34,8 +31,6 @@ pub(super) fn overlay(
 ) -> impl IntoElement {
     let state = signal(State::Loading);
     let camera = signal((0f32, 0f32, 1f32));
-    let refresh = Rc::new(tokio::sync::Notify::new());
-    let request = refresh.clone();
     // NSH ties the polling task to the dialog's reactive owner.
     spawn(async move {
         loop {
@@ -50,98 +45,67 @@ pub(super) fn overlay(
             if !state.with_untracked(|current| current == &next) {
                 state.set(next);
             }
-            tokio::select! {
-                _ = timer(Duration::from_secs(1)) => {},
-                _ = request.notified() => {}
-            }
+            timer(Duration::from_secs(1)).await;
         }
     });
-    let ready = computed(move || state.with(|s| matches!(s, State::Ready(_))));
-    dynamic(move || {
-        let width = if ready.get() { 980. } else { 484. };
-        let request = refresh.clone();
-        let content = dynamic(move || match state.get() {
-            State::Ready(g) => published(g, camera).into_element(),
-            State::Loading => {
-                notice("Reading the published audio graph…", String::new()).into_element()
-            }
-            State::Empty => {
-                let detail = message(
-                    "Open a project and start the audio engine to publish its compiled effect chain.",
-                );
-                notice("No published graph", detail).into_element()
-            }
-            State::Error(detail) => notice("Audio engine unavailable", detail).into_element(),
-        });
-        let refresh = dialog::secondary("Refresh", move || request.notify_one());
-        let panel = view()
-            .gap(px(12.))
-            .child(content)
-            .child(dialog::actions().child(refresh));
-        dialog::panel("Effect chain graph", width, dismiss, panel)
-    })
-}
-
-fn published(g: Rc<Snapshot>, camera: Signal<(f32, f32, f32)>) -> impl IntoElement {
-    let info = formatted(
-        "revision {revision} · build {build} · {sampleRate} Hz",
-        &[
-            ("revision", g.graph_revision.to_string()),
-            ("build", g.build_generation.to_string()),
-            ("sampleRate", format_rate(g.sample_rate)),
-        ],
-    );
-    view()
-        .gap(px(10.))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .flex_wrap()
-                .gap(px(8.))
-                .child(
-                    text(info)
-                        .text_size(px(12.))
-                        .text_color(|| rgb(palette().muted))
-                        .flex_1(),
-                )
-                .child(dialog::secondary("Reset view", move || {
-                    camera.set((0., 0., 1.))
-                })),
-        )
-        .child(
-            view()
-                .h(move || px((window().height.0 - 236.).clamp(100., 490.)))
-                .overflow_hidden()
-                .rounded(px(6.))
-                .border_1()
-                .border_color(|| rgb(palette().border))
-                .child(chart(g, camera)),
-        )
+    let panel=view().rounded(px(16.)).overflow_hidden().shadow_lg()
+        .border_1().border_color(||rgb(palette().border))
+        .h(||px((window().height.0 - 174.).clamp(228.,560.)))
+        .child(view().flex_row().items_center().gap(px(12.)).p(px(12.))
+            .bg(||rgb(palette().raised))
+            .child(view().flex_1().min_w(px(0.)).gap(px(2.))
+                .child(caption("NATIVE COMPILE").text_size(px(7.)).letter_spacing(px(0.8)).font_weight(FontWeight::BOLD)
+                    .text_color(||rgb(palette().accent)))
+                .child(text(move ||state.with(|state|match state {
+                    State::Ready(g)=>formatted("revision {revision} · build {build} · {sampleRate} Hz",
+                        &[("revision", g.graph_revision.to_string()),("build",g.build_generation.to_string()),("sampleRate",format_rate(g.sample_rate))]),
+                    State::Loading=>message("Reading the published audio graph…"),
+                    State::Error(_)=>message("Audio engine unavailable"),
+                    State::Empty=>message("Waiting for a published graph"),
+                })).font_family("Cascadia Mono").text_size(px(8.)).text_color(||rgb(palette().muted))))
+            .child(dialog::compact("Reset view",dialog::DialogTone::Secondary,move ||camera.set((0.,0.,1.)))
+                .rounded(px(5.)).bg(||rgb(palette().hover))
+                .disabled(move ||!state.with(|v|matches!(v,State::Ready(_))))))
+        .child(view().flex_1().min_h(px(0.)).overflow_hidden().child(dynamic(move ||match state.get() {
+            State::Ready(g)=>chart(g,camera).into_element(),
+            State::Loading=>notice("Reading the published audio graph…",String::new()).into_element(),
+            State::Empty=>notice("No published graph",message("Open a project and start the audio engine to publish its compiled effect chain.")).into_element(),
+            State::Error(detail)=>notice("Audio engine unavailable",detail).into_element(),
+        })));
+    dialog::form(
+        dialog::Header {
+            title: || message("Effect chain graph"),
+            category: "",
+            description: message(
+                "The currently published native audio topology, including adapters and latency compensation.",
+            ),
+        },
+        896.,
+        || false,
+        dismiss,
+        panel,
+        None,
+    )
 }
 
 fn notice(title: &'static str, description: String) -> impl IntoElement {
     view()
-        .flex_row()
-        .gap(px(14.))
-        .pt(px(4.))
-        .child(glyph(Icon::Cable, 24., palette().action))
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .gap(px(8.))
+        .px(px(24.))
         .child(
-            view()
-                .flex_1()
-                .min_w(px(0.))
-                .gap(px(6.))
-                .child(
-                    caption(title)
-                        .text_size(px(14.))
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(
-                    text(description)
-                        .text_size(px(13.))
-                        .line_height(px(20.))
-                        .text_color(|| rgb(palette().muted)),
-                ),
+            caption(title)
+                .text_size(px(16.))
+                .font_weight(FontWeight::BOLD),
+        )
+        .child(
+            text(description)
+                .text_size(px(16.))
+                .line_height(px(24.))
+                .text_center()
+                .text_color(|| rgb(palette().subtle)),
         )
 }
 

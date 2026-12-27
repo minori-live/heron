@@ -4,7 +4,119 @@ use crate::{
     app::dialog,
     live::controls::{entry, field},
 };
-use heron_native_ui::choice;
+use heron_native_ui::{choice, search};
+
+fn destinations(rig: &LiveActivation, source: &str, send: bool) -> Vec<(String, String)> {
+    let graph = crate::plugin_routing::Sources::live(rig);
+    rig.channels
+        .iter()
+        .filter(|c| {
+            matches!(c.kind, ChannelKind::Aux | ChannelKind::Output)
+                && graph.can_connect(source, &c.id)
+                && !(send
+                    && rig
+                        .sends
+                        .iter()
+                        .any(|s| s.source == source && s.destination == c.id))
+        })
+        .map(|c| (c.id.clone(), c.name.clone()))
+        .collect()
+}
+
+fn add_send(s: &Rc<Session>, source: &str, destination: &str) {
+    s.edit(vec![LiveEdit::Rig(RigEdit::AddSend(LiveSend {
+        id: s.operation(),
+        source: source.to_owned(),
+        destination: destination.to_owned(),
+        tap: SendTap::PostPan,
+    }))])
+}
+
+/// The Live rig routes stereo channels to existing Aux and Output strips.
+/// Keep the compact menu and the full routing sheet on the same graph.
+pub(super) fn destination_menu(
+    session: Rc<Session>,
+    w: Workspace,
+    source: String,
+    send: bool,
+) -> impl Fn() -> AnyElement {
+    move || {
+        let Ok(state) = session.current() else {
+            return view().into_element();
+        };
+        let choices = destinations(&state.rig, &source, send);
+        let select = {
+            let session = session.clone();
+            let source = source.clone();
+            move |target: &str| {
+                strip::close_popup();
+                if send {
+                    add_send(&session, &source, target);
+                } else {
+                    session.edit(vec![LiveEdit::Rig(RigEdit::RouteOutput {
+                        channel: source.clone(),
+                        output: Some(target.to_owned()),
+                    })])
+                }
+            }
+        };
+        let query = signal(String::new());
+        let browsing = computed(move || query.with(|q| q.trim().is_empty()));
+        let results = choices
+            .iter()
+            .map(|(id, title)| {
+                nsh_base::CommandItem::new(id.clone(), title.clone()).keywords([message("Stereo")])
+            })
+            .collect::<Vec<_>>();
+        let choose = select.clone();
+        let picker = search::menu(message("Search destinations"), query, move || {
+            if browsing.get() {
+                Vec::new()
+            } else {
+                results.clone()
+            }
+        })
+        .empty(when(
+            move || !browsing.get(),
+            || caption("No results").p(px(8.)).text_size(px(12.)),
+        ))
+        .on_select(move |key: &SharedString| choose(key.as_ref()));
+        let channel = source.clone();
+        view()
+            .child(picker)
+            .child(when(
+                move || browsing.get(),
+                move || {
+                    let select = select.clone();
+                    let choices = choices.clone();
+                    view()
+                        .child((!choices.is_empty()).then(|| {
+                            strip::menu_slot(message("Stereo"), move || {
+                                view()
+                                    .child(
+                                        choices
+                                            .iter()
+                                            .map(|(id, title)| {
+                                                let id = id.clone();
+                                                let select = select.clone();
+                                                strip::menu_action(title.clone(), move || {
+                                                    select(&id)
+                                                })
+                                            })
+                                            .collect::<Vec<_>>(),
+                                    )
+                                    .into_element()
+                            })
+                        }))
+                        .child(strip::menu_action(
+                            message("Routing"),
+                            open(w, channel.clone(), Sheet::Routing),
+                        ))
+                },
+            ))
+            .into_element()
+    }
+}
 
 pub(in crate::live) fn routes(
     s: Rc<Session>,
@@ -25,15 +137,7 @@ pub(in crate::live) fn routes(
         if can_edit {
             let id = c.id.clone();
             let edit = s.clone();
-            let outputs = state
-                .rig
-                .channels
-                .iter()
-                .filter(|v| {
-                    matches!(v.kind, ChannelKind::Aux | ChannelKind::Output) && v.id != c.id
-                })
-                .map(|dst| (dst.id.clone(), dst.name.clone()))
-                .collect();
+            let outputs = destinations(&state.rig, &id, false);
             rows = rows.child(field(
                 "Output",
                 choice(
@@ -147,22 +251,11 @@ pub(in crate::live) fn routes(
         .iter()
         .filter(|se| se.source == c.id)
         .peekable();
-    let destinations = state
-        .rig
-        .channels
-        .iter()
-        .filter(|d| {
-            can_edit
-                && !matches!(c.kind, ChannelKind::Master | ChannelKind::Output)
-                && matches!(d.kind, ChannelKind::Aux | ChannelKind::Output)
-                && d.id != channel
-                && !state
-                    .rig
-                    .sends
-                    .iter()
-                    .any(|se| se.source == channel && se.destination == d.id)
-        })
-        .collect::<Vec<_>>();
+    let destinations = if can_edit && !matches!(c.kind, ChannelKind::Master | ChannelKind::Output) {
+        destinations(&state.rig, &channel, true)
+    } else {
+        Vec::new()
+    };
     if sends.peek().is_some() || !destinations.is_empty() {
         rows = rows.child(
             view()
@@ -235,20 +328,12 @@ pub(in crate::live) fn routes(
     }
     if !destinations.is_empty() {
         let mut buttons = view().flex_row().flex_wrap().gap_2();
-        for dst in destinations {
-            let destination = dst.id.clone();
+        for (destination, title) in destinations {
             let source = channel.clone();
             let edit = s.clone();
             buttons = buttons.child(action(
-                message("Send to {channel}").replace("{channel}", &dst.name),
-                move || {
-                    edit.edit(vec![LiveEdit::Rig(RigEdit::AddSend(LiveSend {
-                        id: edit.operation(),
-                        source: source.clone(),
-                        destination: destination.clone(),
-                        tap: SendTap::PostPan,
-                    }))])
-                },
+                message("Send to {channel}").replace("{channel}", &title),
+                move || add_send(&edit, &source, &destination),
             ));
         }
         rows = rows.child(buttons);

@@ -281,10 +281,9 @@ fn channel_strip(
         );
     }
     if project && !matches!(c.kind, ChannelKind::Output | ChannelKind::Master) {
-        sends = sends.child(strip::empty_slot(
-            message("Add send"),
-            true,
-            open(w, c.id.clone(), Sheet::Routing),
+        sends = sends.child(strip::popup(
+            strip::empty_slot(format!("{} · {}", message("Add send"), c.name), true, || {}),
+            routes::destination_menu(s.clone(), w, c.id.clone(), true),
         ));
     }
     if matches!(c.kind, ChannelKind::Master | ChannelKind::Output) {
@@ -318,7 +317,17 @@ fn channel_strip(
                 })
             })
     };
-    let output = strip::slot(output, open(w, c.id.clone(), Sheet::Routing)).into_element();
+    let output = if project && !matches!(c.kind, ChannelKind::Output | ChannelKind::Master) {
+        strip::menu_button(
+            format!("{} · {}", c.name, message("Output")),
+            output,
+            None,
+            routes::destination_menu(s.clone(), w, c.id.clone(), false),
+        )
+        .into_element()
+    } else {
+        strip::slot(output, open(w, c.id.clone(), Sheet::Routing)).into_element()
+    };
     let pan = continuous(
         s.clone(),
         state,

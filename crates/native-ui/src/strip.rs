@@ -291,6 +291,7 @@ pub fn console_at(
     let ScrollPosition(x, y) = position;
     scroll()
         .bg(rgb(p.mix_surface))
+        .scrollbar(crate::vertical_scrollbar())
         .flex_1()
         .min_h(px(0.))
         .content_offset(point(px(0.), px(y.get())))
@@ -301,6 +302,7 @@ pub fn console_at(
                 .items_start()
                 .h(px(height))
                 .w_full()
+                .pr(px(16.))
                 .bg(rgb(p.mix_surface))
                 .child(gutter)
                 .child(

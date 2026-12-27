@@ -12,30 +12,64 @@ pub fn choice(
     selected: String,
     change: impl Fn(String) + 'static,
 ) -> impl IntoElement {
+    field(label, options, selected, change, false)
+}
+
+/// Standard-density fields in settings and dialogs.
+pub fn form_choice(
+    label: String,
+    options: Vec<(String, String)>,
+    selected: String,
+    change: impl Fn(String) + 'static,
+) -> impl IntoElement {
+    field(label, options, selected, change, true)
+}
+
+fn field(
+    label: String,
+    options: Vec<(String, String)>,
+    selected: String,
+    change: impl Fn(String) + 'static,
+    standard: bool,
+) -> impl IntoElement {
     choice_with_trigger(
         label,
         options,
         move || selected.clone(),
-        |title| {
+        move |title| {
             view()
-                .h(px(32.))
+                .h(px(if standard { 40. } else { 32. }))
                 .w_full()
-                .px(px(10.))
-                .rounded(px(5.))
+                .pl(px(10.))
+                .pr(px(8.))
+                .rounded(px(if standard { 10. } else { 5. }))
                 .border_1()
-                .border_color(|| rgb(palette().strong))
-                .bg(|| rgb(palette().surface))
+                .border_color(move || {
+                    rgb(if standard {
+                        palette().border
+                    } else {
+                        palette().strong
+                    })
+                })
+                .bg(move || {
+                    rgb(if standard {
+                        palette().daw_raised
+                    } else {
+                        palette().surface
+                    })
+                })
                 .flex_row()
-                .gap(px(6.))
+                .gap(px(4.))
                 .items_center()
                 .justify_between()
                 .child(
                     text(move || title.get())
-                        .text_size(px(13.))
+                        .text_size(px(if standard { 9. } else { 8. }))
+                        .text_color(|| rgb(palette().muted))
                         .truncate()
                         .flex_1(),
                 )
-                .child(dynamic(|| glyph(Icon::ChevronDown, 14., palette().muted)))
+                .child(dynamic(|| glyph(Icon::ChevronDown, 12., palette().muted)))
         },
         move |key| change(key.to_owned()),
     )

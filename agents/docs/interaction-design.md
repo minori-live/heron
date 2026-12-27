@@ -233,11 +233,21 @@ in response to load.
 
 ## Dialogs and form navigation
 
-Studio and Live use the same NSH dialog frame as the TSX close prompt. Keep
-the title and close control visible when the content scrolls. MIDI import
+Use the main desktop release as the visual reference for NSH. Studio and
+Live forms use a shared frame. Keep the title and close control visible
+when the content scrolls. MIDI import
 and offline bounce also keep their action rows in view. An open picker
 handles Escape before the surrounding dialog. Dismissing a draft leaves the
 document unchanged. During an export, use Cancel bounce to stop rendering.
+
+Closing an edited project and opening a recovered project use a dedicated
+alert with a warning marker, the project name and the consequences of each
+decision. Closing offers Save, Don't save and Cancel. Escape cancels the
+decision. Clicking behind the alert leaves the decision pending.
+
+System and project settings use section and page navigation alongside
+the form. Keep the page actions visible while the form scrolls and stack
+field descriptions above their controls when space is tight.
 
 Live MIDI settings return to the device or routing form that opened them.
 Keep pending device values while visiting MIDI settings. Applying those
@@ -250,8 +260,8 @@ dialog lists usable replacements while a bounded background attempt continues
 for the old device. If the old device recovers, audio may resume, but a later
 explicit selection still wins and switches to the selected device.
 
-Closing the prompt leaves recovery active. The device status row lets the
-user reopen the decision without losing a pending selection or committing it.
+Keep this decision open until the user selects replacements or confirms
+the restored devices. Escape and backdrop clicks cannot dismiss it.
 
 The dialog remains stable while device results refresh. A device appearing,
 disappearing, or reconnecting must not move the focused action or silently

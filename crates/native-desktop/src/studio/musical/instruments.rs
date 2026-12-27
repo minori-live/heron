@@ -24,23 +24,26 @@ impl Selector {
             selected: signal(BTreeMap::new()),
         }
     }
-    pub fn field(self, track: usize) -> impl IntoElement {
+    pub fn field(self, track: usize, label: String) -> impl IntoElement {
         dynamic(move || {
             let options = self.options.get();
-            let mut labels = vec![(String::new(), message("No instrument"))];
+            let mut labels = vec![(String::new(), message("No instrument assigned"))];
             labels.extend(
                 options
                     .iter()
                     .enumerate()
                     .map(|(i, p)| (i.to_string(), p.name.clone())),
             );
-            let current = self.selected.with(|s| {
-                s.get(&track)
-                    .and_then(|p| options.iter().position(|v| v == p))
-                    .map(|i| i.to_string())
-                    .unwrap_or_default()
-            });
-            heron_native_ui::choice(message("Instrument"), labels, current, move |key| {
+            let available = self.options;
+            let current = move || {
+                self.selected.with(|s| {
+                    s.get(&track)
+                        .and_then(|p| available.with(|list| list.iter().position(|v| v == p)))
+                        .map(|i| i.to_string())
+                        .unwrap_or_default()
+                })
+            };
+            super::compact_choice(label.clone(), labels, current, move |key| {
                 self.selected.update(|s| {
                     if let Some(p) = key.parse::<usize>().ok().and_then(|i| options.get(i)) {
                         s.insert(track, p.clone());

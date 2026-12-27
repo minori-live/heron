@@ -1,12 +1,15 @@
-use super::{Shell, dialog, settings};
+use super::{Shell, settings};
 use crate::{
     document::{Edit, Snapshot},
     i18n::message,
-    studio::Tab,
 };
 use heron_native_ui::palette;
 use heron_project_document::StudioConfiguration;
-use nsh_core::prelude::*;
+use nsh_base::button;
+use nsh_core::{
+    element::{ImageSrc, svg},
+    prelude::*,
+};
 use std::rc::Rc;
 
 mod form;
@@ -105,41 +108,70 @@ pub(super) fn panel(shell: Rc<Shell>) -> impl IntoElement {
         submitted.set(true);
         studio.edit(Edit::Configuration(v.config, v.numerator, v.denominator));
     };
+    let feedback = text(move || {
+        if !submitted.get() || busy.get() {
+            String::new()
+        } else if !status.with(String::is_empty) {
+            status.get()
+        } else if !has_changes() {
+            message("Changes saved")
+        } else {
+            String::new()
+        }
+    })
+    .max_w(move || px((window().width.0 - 380.).clamp(0., 280.)))
+    .truncate()
+    .text_size(px(8.))
+    .font_weight(FontWeight::SEMIBOLD)
+    .text_color(move || {
+        rgb(if status.with(String::is_empty) {
+            palette().action
+        } else {
+            palette().record
+        })
+    });
+    let label = text(move || {
+        message(if submitted.get() && busy.get() {
+            "Saving…"
+        } else {
+            "Save changes"
+        })
+    })
+    .text_size(px(9.))
+    .text_color(|| rgb(palette().emphasis_text))
+    .font_weight(FontWeight::SEMIBOLD);
+    let save = button()
+        .min_h(px(24.))
+        .rounded(px(20.))
+        .px(px(20.))
+        .bg(|| rgb(palette().emphasis))
+        .disabled(move || busy.get() || !has_changes() || draft.values().is_none())
+        .accessibility_label(message("Save changes"))
+        .app_class("disabled:opacity-55 focus-visible:outline-2 hover:opacity-90 active:opacity-75")
+        .items_center()
+        .justify_center()
+        .on_press(apply)
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(7.))
+                .child(dynamic(save_icon))
+                .child(label),
+        );
     let actions = view()
         .flex_row()
         .items_center()
         .gap(px(8.))
-        .child(when(has_changes, move || {
-            dialog::secondary("Cancel", move || tab.set(Tab::Arrange))
-        }))
-        .child(
-            dialog::primary("Save changes", apply)
-                .disabled(move || busy.get() || !has_changes() || draft.values().is_none()),
-        );
-    // The workspace already shows errors in its persistent status line.
-    let heading = view()
-        .flex_row()
-        .items_center()
-        .gap(px(12.))
-        .child(settings::title(|| message("Session definition")).flex_1())
-        .child(
-            text(move || {
-                if submitted.get() && busy.get() {
-                    message("Saving…")
-                } else if submitted.get() && status.with(String::is_empty) && !has_changes() {
-                    message("Changes saved")
-                } else {
-                    String::new()
-                }
-            })
-            .text_size(px(12.))
-            .text_color(|| rgb(palette().action)),
-        );
-    view()
-        .flex_1()
-        .min_h(px(0.))
-        .bg(|| rgb(palette().daw_canvas))
-        .child(settings::header("Project settings", tab, actions))
-        .child(settings::body(heading, form::general(draft)))
-        .into_element()
+        .child(feedback)
+        .child(save);
+    settings::project(tab, shell.live, actions, form::general(draft)).into_element()
+}
+
+fn save_icon() -> impl IntoElement {
+    let data = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#{:06x}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2Z"/><path d="M7 3v6h9V3M7 21v-8h10v8"/></svg>"##,
+        palette().emphasis_text,
+    );
+    svg(ImageSrc::svg_markup(&data)).w(px(14.)).h(px(14.))
 }

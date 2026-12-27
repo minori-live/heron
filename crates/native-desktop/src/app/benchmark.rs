@@ -221,7 +221,7 @@ impl Benchmark {
             }
             let report = this.report.get();
             let again = this.clone();
-            let mut body = view().gap(px(12.));
+            let mut body = view().gap(px(20.));
             let next = match report {
                 None => {
                     let description = caption(
@@ -231,19 +231,32 @@ impl Benchmark {
                         "Pause playback and close CPU-heavy apps for a representative result.",
                     );
                     body = body
-                        .child(description.text_size(px(13.)).line_height(px(20.)))
+                        .child(
+                            description
+                                .max_w(px(608.))
+                                .text_size(px(14.))
+                                .line_height(px(21.))
+                                .text_color(|| rgb(palette().muted)),
+                        )
                         .child(
                             view()
                                 .gap(px(4.))
-                                .py(px(4.))
+                                .py(px(12.))
+                                .px(px(16.))
+                                .rounded(px(16.))
+                                .bg(|| rgba(palette().warning_fill << 8 | 26))
+                                .border_1()
+                                .border_color(|| rgba(palette().warning_fill << 8 | 61))
                                 .child(
                                     caption("Before you start")
-                                        .text_size(px(13.))
+                                        .text_size(px(14.))
+                                        .line_height(px(21.))
+                                        .text_color(|| rgb(palette().warning_fill))
                                         .font_weight(FontWeight::SEMIBOLD),
                                 )
                                 .child(
-                                    tip.text_size(px(13.))
-                                        .line_height(px(20.))
+                                    tip.text_size(px(12.))
+                                        .line_height(px(18.))
                                         .text_color(|| rgb(palette().muted)),
                                 ),
                         );

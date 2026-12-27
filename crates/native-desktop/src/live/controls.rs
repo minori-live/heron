@@ -57,10 +57,12 @@ impl Workspace {
 
 fn control_group() -> nsh_core::element::View {
     view()
-        .p(px(2.))
+        .p(move || px(if window().width.0 <= 1279. { 1. } else { 2. }))
+        .border_1()
+        .border_color(rgba(0))
         .gap(px(1.))
         .flex_row()
-        .rounded(px(7.))
+        .rounded(px(10.))
         .bg(rgba(if dark() { 0xffffff0f } else { 0x1b1d230d }))
 }
 pub(super) fn pill(
@@ -68,28 +70,35 @@ pub(super) fn pill(
     disabled: bool,
     primary: bool,
     press: impl Fn() + 'static,
-) -> impl IntoElement {
+) -> nsh_base::ButtonElement {
     let p = palette();
     button()
-        .h(px(25.))
+        .min_h(px(24.))
         .px(px(12.))
-        .rounded(px(14.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(if primary {
+            rgba(0)
+        } else {
+            rgba(if dark() { 0xffffff14 } else { 0x1b1d2314 })
+        })
+        .app_class("hover:opacity-85 active:opacity-75 disabled:opacity-45 focus-visible:outline-2")
         .items_center()
         .justify_center()
         .bg(if primary {
-            rgb(p.text)
+            rgb(p.emphasis)
         } else {
             rgba(if dark() { 0xffffff0f } else { 0x1b1d230d })
         })
         .disabled(disabled)
-        .style_with(move |v| if disabled { v.opacity(0.45) } else { v })
         .accessibility_label(name.clone())
         .on_press(press)
         .child(
             text(name)
                 .text_size(px(12.))
+                .line_height(px(14.4))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(if primary { p.inverse } else { p.text })),
+                .text_color(rgb(if primary { p.emphasis_text } else { p.text })),
         )
 }
 pub(super) fn tool(
@@ -104,8 +113,9 @@ pub(super) fn tool(
         .h(px(28.))
         .items_center()
         .justify_center()
-        .rounded(px(5.))
+        .rounded(px(6.))
         .bg(rgba(if active { (p.action << 8) | 0x33 } else { 0 }))
+        .app_class("hover:bg-neutral-500/15 focus-visible:outline-2")
         .accessibility_label(message(label))
         .tooltip(text(message(label)).into_element())
         .on_press(cb)
@@ -115,17 +125,61 @@ pub(super) fn tool(
 pub(super) fn field(label: &'static str, control: impl IntoElement) -> impl IntoElement {
     view()
         .w_full()
-        .flex_row()
-        .items_center()
-        .gap(px(12.))
+        .gap(px(8.))
         .child(
             text(message(label))
-                .w(px(110.))
-                .flex_shrink_0()
-                .text_size(px(12.))
-                .text_color(rgb(palette().muted)),
+                .text_size(px(14.))
+                .font_weight(FontWeight::SEMIBOLD),
         )
-        .child(view().flex_1().min_w(px(0.)).child(control))
+        .child(control)
+}
+
+pub(super) fn check(
+    label: String,
+    description: String,
+    checked: impl Fn() -> bool + 'static,
+    update: impl Fn(bool) + 'static,
+) -> impl IntoElement {
+    let selected = computed(checked);
+    let p = palette();
+    nsh_base::checkbox()
+        .checked(move || selected.get())
+        .on_change(move |value: &bool| update(*value))
+        .accessibility_label(label.clone())
+        .flex_row()
+        .items_start()
+        .gap(px(10.))
+        .indicator_style(move |s| {
+            s.size(px(18.))
+                .rounded(px(5.))
+                .border_1()
+                .border_color(rgb(p.strong))
+                .items_center()
+                .justify_center()
+        })
+        .indicator(
+            text(move || if selected.get() { "✓" } else { "" })
+                .text_size(px(13.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(p.action)),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.))
+                .gap(px(4.))
+                .child(
+                    text(label)
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(
+                    text(description)
+                        .text_size(px(12.))
+                        .line_height(px(18.))
+                        .text_color(rgb(p.muted)),
+                ),
+        )
 }
 
 pub(super) fn entry(
@@ -145,15 +199,15 @@ pub(super) fn entry(
             }
         })
         .w_full()
-        .h(px(32.))
-        .px(px(10.))
-        .rounded(px(5.))
+        .h(px(40.))
+        .px(px(12.))
+        .rounded(px(10.))
         .bg(rgb(p.sunken))
         .border_1()
-        .border_color(rgb(p.strong))
+        .border_color(rgb(p.border))
         .app_class(format!("focus:border-[#{:06x}]", p.action))
         .caret_color(rgb(p.action))
-        .text_size(px(13.))
+        .text_size(px(9.))
         .text_color(rgb(p.text))
 }
 
@@ -171,6 +225,7 @@ pub(super) fn document(s: Rc<Session>, state: State, w: Workspace) -> impl IntoE
     } else {
         name.clone()
     };
+    let busy = s.busy;
     let toggle = s.clone();
     let running = state.running;
     let mut bar = view()
@@ -178,8 +233,8 @@ pub(super) fn document(s: Rc<Session>, state: State, w: Workspace) -> impl IntoE
         .w_full()
         .flex_row()
         .items_center()
-        .style_with(move |v| v.px(px(if w.viewport.get() < 1279. { 8. } else { 12. })))
-        .gap(px(8.))
+        .style_with(move |v| v.px(px(if w.viewport.get() <= 1279. { 8. } else { 12. })))
+        .gap(px(12.))
         .border_b_1()
         .border_color(rgb(p.border))
         .bg(rgb(p.surface))
@@ -197,12 +252,27 @@ pub(super) fn document(s: Rc<Session>, state: State, w: Workspace) -> impl IntoE
                 .flex_row()
                 .items_center()
                 .justify_center()
-                .gap_2()
+                .gap(px(12.))
+                .min_w(px(0.))
                 .child(
-                    text(format!("{title}{}", if state.dirty { " •" } else { "" }))
-                        .text_size(px(14.))
-                        .font_weight(FontWeight::SEMIBOLD),
+                    button()
+                        .min_w(px(0.))
+                        .flex_shrink(1.)
+                        .disabled(move || running || busy.get())
+                        .accessibility_label(message("Show name"))
+                        .tooltip(text(message("Rename")).into_element())
+                        .on_press(move || {
+                            w.sheet
+                                .set(Some(Sheet::Layer(hierarchy::Action::RenameShow)))
+                        })
+                        .child(
+                            text(title)
+                                .truncate()
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::SEMIBOLD),
+                        ),
                 )
+                .child(state.dirty.then(|| text("•").text_color(rgb(p.muted))))
                 .child(
                     text(format!(
                         "{} · {current_layer}",
@@ -221,45 +291,51 @@ pub(super) fn document(s: Rc<Session>, state: State, w: Workspace) -> impl IntoE
     } else if running {
         let preview = s.clone();
         bar = bar
-            .child(action(
-                if state.pending == 0 {
-                    message("Capture")
-                } else {
-                    format!("{} · {}", message("Capture"), state.pending)
-                },
-                move || {
-                    preview.run(move |s| async move {
-                        s.worker()?.with(|d| d.preview()).await?;
-                        w.sheet.set(Some(Sheet::Capture));
-                        Ok(())
-                    })
-                },
-            ))
-            .child(action("Leave Perform", move || {
-                if toggle.current().is_ok_and(|st| st.pending > 0) {
-                    w.sheet.set(Some(Sheet::Leave))
-                } else {
-                    toggle.run(|s| async move { s.stop(false).await });
-                }
-            }));
+            .child(
+                pill(
+                    if state.pending == 0 {
+                        message("Capture…")
+                    } else {
+                        format!("{} · {}", message("Capture…"), state.pending)
+                    },
+                    false,
+                    false,
+                    move || {
+                        preview.run(move |s| async move {
+                            s.worker()?.with(|d| d.preview()).await?;
+                            w.sheet.set(Some(Sheet::Capture));
+                            Ok(())
+                        })
+                    },
+                )
+                .disabled(move || busy.get()),
+            )
+            .child(
+                pill(message("Return to Edit"), false, false, move || {
+                    if toggle.current().is_ok_and(|st| st.pending > 0) {
+                        w.sheet.set(Some(Sheet::Leave))
+                    } else {
+                        toggle.run(|s| async move { s.stop(false).await });
+                    }
+                })
+                .disabled(move || busy.get()),
+            );
     } else {
-        bar = bar.child(pill(
-            message("Start Perform"),
-            s.busy.get(),
-            true,
-            move || {
+        bar = bar.child(
+            pill(message("Start Perform"), false, true, move || {
                 let layer = String::from("project");
                 w.selected.set(layer.clone());
                 toggle.run(move |s| async move { s.activate(layer).await })
-            },
-        ));
+            })
+            .disabled(move || busy.get()),
+        );
     }
     bar = bar
         .child(
             control_group()
                 .child(
                     view()
-                        .disabled(running || s.busy.get())
+                        .disabled(move || running || busy.get())
                         .style_with(move |v| if running { v.opacity(0.32) } else { v })
                         .child(tool(
                             "Audio & MIDI devices",
@@ -333,12 +409,11 @@ pub(super) fn document(s: Rc<Session>, state: State, w: Workspace) -> impl IntoE
                 Sheet::Midi => "MIDI control mappings",
                 Sheet::Insert => "Plug-in rack",
                 Sheet::Parameters => "Plug-in parameters",
-                Sheet::Fields => "Field overrides",
+                Sheet::Fields => "Field overrides…",
                 Sheet::RemoveChannel => "Delete channel",
                 Sheet::Routing => "Routing",
-                Sheet::Capture => "Capture changes",
-                Sheet::Leave => "Leave Perform",
-                Sheet::Switch => "Activate patch",
+                Sheet::Capture => "Capture Performance Changes",
+                Sheet::Leave | Sheet::Switch => "Keep performance changes?",
                 Sheet::Layer(a) => a.title(),
             };
             let close = popup.clone();
@@ -383,11 +458,9 @@ pub(super) fn document(s: Rc<Session>, state: State, w: Workspace) -> impl IntoE
                 }
             };
             let width = match sheet {
-                Sheet::Layer(_) | Sheet::RemoveChannel => 440.,
-                Sheet::Leave | Sheet::Switch => 550.,
-                Sheet::Devices | Sheet::Fields | Sheet::Routing => 540.,
-                Sheet::Midi | Sheet::Parameters => 680.,
-                Sheet::Insert | Sheet::Capture => 600.,
+                Sheet::Fields | Sheet::Capture => 896.,
+                Sheet::Leave | Sheet::Switch | Sheet::RemoveChannel => 448.,
+                _ => 608.,
             };
             let busy = popup.busy;
             let status = popup.status;
@@ -404,12 +477,20 @@ pub(super) fn document(s: Rc<Session>, state: State, w: Workspace) -> impl IntoE
                             .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
                     },
                 ));
-            Some(dialog::guarded(
-                heading,
+            let description = match sheet {
+                Sheet::Fields => message("Edits change the defining layer shown below. Create an override to limit later edits to {name}; Set edits affect its inheriting Patches.")
+                    .replace("{name}", &state.layers.iter().find(|l| l.id == state.layer).map(super::labels::layer).unwrap_or_default()),
+                Sheet::Capture => message("Scalar selections update their defining layers. Choose where each complete plug-in state is saved. This frozen preview commits in one undoable change; later adjustments remain in the performance."),
+                Sheet::Leave | Sheet::Switch => message("Some adjustments have not been captured. Choose values to keep, or discard them before changing the active sound or returning to Edit."),
+                _ => String::new(),
+            };
+            Some(dialog::form(
+                dialog::Header {title: move || message(heading), category:"",description},
                 width,
                 move || busy.get(),
                 dismiss,
                 content,
+                None,
             ))
         }))
 }

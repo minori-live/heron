@@ -2,7 +2,7 @@ import { mount, Scroll, signal, Text, View, windowSize } from "nsh"
 import { Button } from "nsh/base"
 import { titleBar, Window } from "nsh/desktop"
 import {
-  HeronDialog,
+  HeronAlert,
   HeronDialogAction,
   HeronFrame,
   HeronPane,
@@ -25,11 +25,12 @@ const messages = [
   "New Live",
   "Continue creating",
   "Open a project",
-  "The project has unsaved edits",
-  "Save and continue",
-  "Discard edits",
-  "Keep for recovery",
-  "Keep for recovery lets you reopen these edits without changing the saved file.",
+  "Unsaved project",
+  "Save project before closing?",
+  "Save changes to {name}?",
+  "Closing without saving keeps the last saved archive unchanged.",
+  "Save",
+  "Don't save",
   "Cancel"
 ] as const
 type Message = (typeof messages)[number]
@@ -86,42 +87,48 @@ function TitleBar() {
 }
 
 function LaunchAction(props: { label: Message; press: () => void; primary?: boolean }) {
+  const ink = () => (props.primary ? theme().emphasisText : theme().text)
   return (
     <Button
       accessibilityLabel={t(props.label)}
       onPress={() => props.press()}
       style={{
+        flexDirection: "row",
         alignItems: "center",
-        justifyContent: "center",
-        minHeight: 44,
-        paddingHorizontal: 14,
+        gap: 10,
+        minHeight: 56,
+        paddingHorizontal: 20,
         borderWidth: 1,
-        borderRadius: 9,
-        borderColor: props.primary ? theme().action : theme().border,
-        backgroundColor: props.primary ? theme().action : theme().raised
+        borderRadius: 28,
+        borderColor: props.primary ? theme().text : theme().border,
+        backgroundColor: props.primary ? theme().text : theme().raised
       }}
       hoverStyle={{
         borderColor: theme().accent,
-        backgroundColor: props.primary ? theme().accent : theme().canvas
+        backgroundColor: props.primary ? theme().emphasisHover : theme().surface
       }}
-      focusVisibleStyle={{ borderColor: theme().midi }}
+      focusVisibleStyle={{ borderColor: theme().accent }}
       activeStyle={{ opacity: 0.8 }}
     >
-      <Text
-        style={{
-          fontWeight: 600,
-          fontSize: 15,
-          color: props.primary ? theme().actionText : theme().text
-        }}
-      >
-        {t(props.label)}
-      </Text>
+      <Text style={{ fontWeight: 700, fontSize: 16, color: ink() }}>{t(props.label)}</Text>
+      <Text style={{ fontSize: 20, color: ink() }}>→</Text>
     </Button>
   )
 }
 
-const narrow = () => windowSize().width < 850
-const headline = () => Math.min(98, Math.max(36, windowSize().width * 0.074))
+const compact = () => windowSize().width <= 560
+const narrow = () => windowSize().width <= 900
+const pad = () => (compact() ? 20 : Math.min(76, Math.max(34, windowSize().width * 0.055)))
+const gap = () => (narrow() ? 32 : Math.min(96, windowSize().width * 0.06))
+const headline = () =>
+  compact() ? Math.min(60, windowSize().width * 0.15) : Math.min(96, windowSize().width * 0.076)
+const cardWidth = () => Math.max(330, (windowSize().width - 2 * pad() - gap()) * 0.4)
+const kicker = () => ({
+  fontSize: 12,
+  fontWeight: 700 as const,
+  letterSpacing: 1,
+  color: theme().accent
+})
 
 function Welcome() {
   return (
@@ -132,67 +139,139 @@ function Welcome() {
           style={{
             flexDirection: narrow() ? "column" : "row",
             minHeight: windowSize().height - 38,
-            paddingHorizontal: narrow() ? 22 : windowSize().width * 0.056,
-            paddingVertical: 36,
-            alignItems: "center",
-            justifyContent: "center",
-            gap: narrow() ? 24 : 42
+            paddingHorizontal: pad(),
+            paddingVertical: compact() ? 26 : pad(),
+            alignItems: narrow() ? "flex-start" : "stretch",
+            gap: gap()
           }}
         >
-          <View style={{ width: narrow() ? "100%" : "52%", maxWidth: 690, gap: 16 }}>
-            <Text style={{ fontWeight: 700, fontSize: 12, color: theme().midi }}>
-              {t("From sketch to stage.").toUpperCase()}
-            </Text>
-            <View>
-              <Text
-                style={{ fontWeight: 700, fontSize: headline(), lineHeight: headline() * 1.06 }}
-              >
-                {t("Make sound")}
-              </Text>
+          <View
+            style={{
+              width: narrow() ? "100%" : windowSize().width - 2 * pad() - gap() - cardWidth(),
+              justifyContent: "space-between"
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <HeronPane workspace={handle()} kind="welcomeLogo" />
+              <Text style={{ fontSize: 16, fontWeight: 700, color: theme().muted }}>Heron</Text>
+            </View>
+            <View
+              style={{
+                marginTop: Math.max(54, Math.min(124, windowSize().height * 0.1)),
+                marginBottom: narrow()
+                  ? 130
+                  : Math.max(130, Math.min(230, windowSize().height * 0.21))
+              }}
+            >
+              <Text style={kicker()}>{t("From sketch to stage.").toUpperCase()}</Text>
+              <View style={{ marginTop: 18, marginBottom: 22 }}>
+                <Text
+                  style={{
+                    fontWeight: 800,
+                    fontSize: headline(),
+                    lineHeight: headline(),
+                    letterSpacing: -headline() * 0.045
+                  }}
+                >
+                  {t("Make sound")}
+                </Text>
+                <Text
+                  style={{
+                    fontWeight: 800,
+                    fontSize: headline(),
+                    lineHeight: headline(),
+                    letterSpacing: -headline() * 0.045,
+                    fontStyle: "italic",
+                    color: theme().highlight
+                  }}
+                >
+                  {t("your own.")}
+                </Text>
+              </View>
               <Text
                 style={{
-                  fontWeight: 700,
-                  fontSize: headline(),
-                  lineHeight: headline() * 1.12,
-                  fontStyle: "italic",
-                  color: theme().accent
+                  fontSize: compact() ? 14 : 16,
+                  lineHeight: 25,
+                  maxWidth: 560,
+                  color: theme().muted
                 }}
               >
-                {t("your own.")}
+                {t(
+                  "A free, open-source workspace for recording, arranging, and mixing music on Windows, macOS, and Linux."
+                )}
               </Text>
             </View>
-            <Text style={{ fontSize: 17, lineHeight: 27, maxWidth: 520, color: theme().muted }}>
-              {t(
-                "A free, open-source workspace for recording, arranging, and mixing music on Windows, macOS, and Linux."
-              )}
-            </Text>
           </View>
           <View
             style={{
-              width: narrow() ? "100%" : "44%",
-              maxWidth: narrow() ? 690 : 500,
-              padding: narrow() ? 20 : 28,
-              gap: 14,
+              width: narrow() ? "100%" : cardWidth(),
+              maxWidth: narrow() ? 620 : 900,
+              alignSelf: "center",
+              padding: compact() ? 18 : Math.min(38, Math.max(22, windowSize().width * 0.03)),
               backgroundColor: theme().surface,
-              borderRadius: 20,
+              borderRadius: 22,
               borderWidth: 1,
               borderColor: theme().border
             }}
           >
-            <Text style={{ fontSize: 11, fontWeight: 700, color: theme().action }}>
-              {t("Start here").toUpperCase()}
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <View
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: theme().border,
+                  alignItems: "center",
+                  justifyContent: "center"
+                }}
+              >
+                <Text style={{ color: theme().accent, fontSize: 17 }}>+</Text>
+              </View>
+              <Text style={kicker()}>{t("Start here").toUpperCase()}</Text>
+            </View>
+            <Text
+              style={{
+                marginTop: 26,
+                marginBottom: 9,
+                fontWeight: 800,
+                fontSize: Math.min(38, Math.max(24, windowSize().width * 0.03)),
+                letterSpacing: -1.2
+              }}
+            >
+              {t("New project")}
             </Text>
-            <Text style={{ fontWeight: 700, fontSize: 26 }}>{t("New project")}</Text>
-            <Text style={{ fontSize: 14, color: theme().muted }}>
+            <Text style={{ fontSize: 14, lineHeight: 22, color: theme().muted, marginBottom: 28 }}>
               {t("Open an empty timeline and make the first sound.")}
             </Text>
-            <LaunchAction primary label="New Studio" press={() => host.newStudio()} />
-            <LaunchAction label="New Live" press={() => host.newLive()} />
-            <View style={{ height: 1, backgroundColor: theme().border, marginVertical: 6 }} />
-            <Text style={{ fontSize: 11, fontWeight: 700, color: theme().action }}>
-              {t("Continue creating").toUpperCase()}
-            </Text>
-            <LaunchAction label="Open a project" press={() => host.openProject()} />
+            <View style={{ gap: 10 }}>
+              <LaunchAction primary label="New Studio" press={() => host.newStudio()} />
+              <LaunchAction label="New Live" press={() => host.newLive()} />
+            </View>
+            <View style={{ height: 1, backgroundColor: theme().border, marginVertical: 30 }} />
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                flexWrap: "wrap",
+                marginBottom: 18
+              }}
+            >
+              <Text style={kicker()}>{t("Continue creating").toUpperCase()}</Text>
+              <Button
+                accessibilityLabel={t("Open a project")}
+                onPress={() => host.openProject()}
+                style={{ minHeight: 26, justifyContent: "center" }}
+                hoverStyle={{ opacity: 0.8 }}
+                focusVisibleStyle={{ backgroundColor: theme().raised }}
+              >
+                <Text style={{ fontWeight: 700, fontSize: 12, color: theme().accent }}>
+                  {t("Open a project")}
+                </Text>
+              </Button>
+            </View>
             <HeronPane workspace={handle()} kind="recent" />
           </View>
         </View>
@@ -203,62 +282,33 @@ function Welcome() {
 
 function ConfirmClose() {
   return (
-    <HeronDialog
-      title={t("The project has unsaved edits")}
-      width={590}
+    <HeronAlert
+      eyebrow={t("Unsaved project")}
+      title={t("Save project before closing?")}
+      description={t("Save changes to {name}?").replace("{name}", () =>
+        screen().title.replace(/ •$/, "")
+      )}
+      detail={t("Closing without saving keeps the last saved archive unchanged.")}
       busy={screen().switching}
       onCancel={() => host.cancel()}
     >
       <View disabled={screen().switching} style={{ gap: 12 }}>
-        <Text style={{ fontSize: 14, fontWeight: 600, textOverflow: "ellipsis" }}>
-          {screen().title.replace(/ •$/, "")}
-        </Text>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: theme().muted }}>
-          {t("Keep for recovery lets you reopen these edits without changing the saved file.")}
-        </Text>
         <If when={screen().status}>
-          <Text style={{ fontSize: 12, color: theme().warning }}>{screen().status}</Text>
+          <Text style={{ fontSize: 14, color: theme().warning }}>{screen().status}</Text>
         </If>
         <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            gap: 8,
-            justifyContent: "space-between",
-            paddingTop: 4
-          }}
+          style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 12 }}
         >
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            <HeronDialogAction
-              tone="danger"
-              label={t("Discard edits")}
-              onPress={() => host.discard()}
-            />
-            <HeronDialogAction
-              tone="secondary"
-              label={t("Keep for recovery")}
-              onPress={() => host.recover()}
-            />
-          </View>
-          <View
-            style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              gap: 8,
-              justifyContent: "flex-end",
-              flexGrow: 1
-            }}
-          >
-            <HeronDialogAction tone="secondary" label={t("Cancel")} onPress={() => host.cancel()} />
-            <HeronDialogAction
-              tone="primary"
-              label={t("Save and continue")}
-              onPress={() => host.save()}
-            />
-          </View>
+          <HeronDialogAction tone="primary" label={t("Save")} onPress={() => host.save()} />
+          <HeronDialogAction
+            tone="secondary"
+            label={t("Don't save")}
+            onPress={() => host.discard()}
+          />
+          <HeronDialogAction tone="secondary" label={t("Cancel")} onPress={() => host.cancel()} />
         </View>
       </View>
-    </HeronDialog>
+    </HeronAlert>
   )
 }
 

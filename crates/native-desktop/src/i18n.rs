@@ -122,7 +122,7 @@ pub fn preferences(status: Signal<String>) -> impl IntoElement {
     ];
     view()
         .style_with(|s| {
-            if window().width.0 <= 1120. {
+            if window().width.0 < 1120. {
                 s
             } else {
                 s.flex_row()

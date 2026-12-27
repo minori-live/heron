@@ -1,5 +1,7 @@
-use super::action;
+use super::settings::{form_row, small_action};
+use crate::i18n::caption;
 use crate::plugin_instance::{self, Choice};
+use heron_native_ui::palette;
 use nsh_core::{prelude::*, storage::Storage};
 use std::path::{Path, PathBuf};
 
@@ -103,10 +105,39 @@ pub(crate) async fn rescan(notify: impl Fn(String)) -> Result<(Vec<Choice>, Vec<
     Ok((choices, errors))
 }
 
+fn metric(label: &'static str, count: impl Fn() -> Option<usize> + 'static) -> impl IntoElement {
+    view()
+        .gap(px(5.))
+        .p(px(12.))
+        .rounded(px(16.))
+        .border_1()
+        .border_color(|| rgb(palette().border))
+        .bg(|| rgb(palette().daw_surface))
+        .style_with(|s| {
+            if window().width.0 > 760. {
+                s.flex_1()
+            } else {
+                s
+            }
+        })
+        .child(
+            text(move || count().map_or_else(|| "—".into(), |n| n.to_string()))
+                .text_size(px(18.))
+                .font_family("Cascadia Mono")
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .child(
+            caption(label)
+                .text_size(px(7.))
+                .text_color(|| rgb(palette().muted)),
+        )
+}
+
 pub(super) fn panel(status: Signal<String>) -> impl IntoElement {
     let entries = signal(cached());
     let failures = signal(Vec::<String>::new());
     let scan = signal(false);
+    let scanned = signal(false);
     let tasks = crate::tasks::WindowTasks::here();
     let progress = signal(String::new());
     let scan_plugins = move || {
@@ -119,6 +150,7 @@ pub(super) fn panel(status: Signal<String>) -> impl IntoElement {
                 Ok((choices, errors)) => {
                     entries.set(choices);
                     failures.set(errors);
+                    scanned.set(true);
                 }
                 Err(e) => status.set(e),
             }
@@ -129,10 +161,43 @@ pub(super) fn panel(status: Signal<String>) -> impl IntoElement {
     if Storage::get_item(CACHE).is_none() {
         scan_plugins();
     }
-    view()
+    let summary = view()
         .gap(px(8.))
-        .child(action("Rescan plug-ins", scan_plugins))
-        .child(text(move || progress.get()).text_size(px(12.)))
+        .style_with(|s| {
+            if window().width.0 > 760. {
+                s.flex_row()
+            } else {
+                s
+            }
+        })
+        .child(metric("Compatible effects", move || {
+            Some(entries.with(|v| v.iter().filter(|p| !p.instrument).count()))
+        }))
+        .child(metric("Compatible instruments", move || {
+            Some(entries.with(|v| v.iter().filter(|p| p.instrument).count()))
+        }))
+        .child(metric("Unavailable", move || {
+            scanned.get().then(|| failures.with(Vec::len))
+        }));
+    let discovery = view()
+        .gap(px(8.))
+        .child(
+            small_action("Rescan audio plug-ins", true, scan_plugins)
+                .self_start()
+                .disabled(move || scan.get()),
+        )
+        .child(text(move || progress.get()).text_size(px(9.)));
+    view()
+        .child(form_row(
+            "Catalog status",
+            "Discovery and compatibility",
+            summary,
+        ))
+        .child(form_row(
+            "Plug-in discovery",
+            "Search VST3 and CLAP locations for installed plug-ins.",
+            discovery,
+        ))
         .child(dynamic(move || {
             view()
                 .gap_1()
@@ -142,7 +207,7 @@ pub(super) fn panel(status: Signal<String>) -> impl IntoElement {
                         .into_iter()
                         .map(|v| {
                             text(format!("{}   ·   {:?}", v.name, v.locator.format))
-                                .text_size(px(13.))
+                                .text_size(px(9.))
                         })
                         .collect::<Vec<_>>(),
                 )
@@ -150,7 +215,11 @@ pub(super) fn panel(status: Signal<String>) -> impl IntoElement {
                     failures
                         .get()
                         .into_iter()
-                        .map(|e| text(e).text_size(px(12.)))
+                        .map(|e| {
+                            text(e)
+                                .text_size(px(9.))
+                                .text_color(|| rgb(palette().record))
+                        })
                         .collect::<Vec<_>>(),
                 )
         }))

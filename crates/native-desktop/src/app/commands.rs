@@ -268,6 +268,20 @@ impl Shell {
             } else {
                 edit.extend(text_actions);
             }
+            if editing_studio {
+                let panels = shell.studio.panels;
+                let count_in = shell.studio.count_in;
+                view.push(
+                    MenuItem::new(message("Inspector"))
+                        .checked(panels.inspector.get())
+                        .on_select(move || panels.inspector.update(|open| *open = !*open)),
+                );
+                transport.push(
+                    MenuItem::new(message("Count-in"))
+                        .checked(count_in.get())
+                        .on_select(move || count_in.update(|enabled| *enabled = !*enabled)),
+                );
+            }
             if !transport.is_empty() {
                 view.push(MenuItem::submenu(message("Transport"), transport));
             }

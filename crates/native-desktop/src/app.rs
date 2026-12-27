@@ -27,7 +27,7 @@ mod shortcuts;
 mod surface;
 mod tour;
 mod welcome;
-pub(crate) use settings::form_row;
+pub(crate) use settings::{form_row, settings_choice};
 pub(crate) use shortcuts::COMMANDS;
 
 pub(crate) fn window_attributes() -> WindowAttributes {

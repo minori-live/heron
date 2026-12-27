@@ -1,4 +1,4 @@
-use super::{Shell, dialog};
+use super::Shell;
 use crate::{
     app::{action, welcome},
     audio::AudioSession,
@@ -6,11 +6,12 @@ use crate::{
     i18n::message,
     studio::Tab,
 };
+use heron_dsp_runtime::protocol::AudioRuntime;
 use heron_native_ui::{
     icons::{Icon, glyph},
     palette,
 };
-use nsh_base::button;
+mod navigation;
 use nsh_core::prelude::*;
 use std::{rc::Rc, sync::Arc};
 
@@ -24,13 +25,13 @@ enum Page {
     MidiInput,
     MidiControls,
     Plugins,
-    Analysis,
+    Project,
     Appearance,
     Mixer,
     Shortcuts,
 }
 
-const CATEGORIES: [(&str, &str, Icon, Page); 6] = [
+const CATEGORIES: [(&str, &str, Icon, Page); 7] = [
     ("System", "Runtime", Icon::Gauge, Page::Engine),
     ("Audio", "Signal path", Icon::AudioLines, Page::Devices),
     (
@@ -42,10 +43,16 @@ const CATEGORIES: [(&str, &str, Icon, Page); 6] = [
     ("Plugins", "Discovery", Icon::Plug, Page::Plugins),
     ("Display", "Workspace", Icon::Palette, Page::Appearance),
     ("Keyboard", "Shortcuts", Icon::Keyboard, Page::Shortcuts),
+    ("Project", "Session definition", Icon::Folder, Page::Project),
 ];
 const PAGES: [(Page, usize, &str, &str); 12] = [
     (Page::Engine, 0, "Engine", "Worker and blocking threads"),
-    (Page::Updates, 0, "Updates", ""),
+    (
+        Page::Updates,
+        0,
+        "Application updates",
+        "Check for and install new versions of Heron.",
+    ),
     (
         Page::Devices,
         1,
@@ -54,15 +61,25 @@ const PAGES: [(Page, usize, &str, &str); 12] = [
     ),
     (Page::Recording, 1, "Recording", "Swap, format and recovery"),
     (Page::MidiGeneral, 2, "General", "Center C and note labels"),
-    (Page::MidiInput, 2, "Input", "MIDI input timing"),
-    (Page::MidiControls, 2, "Controls", "MIDI control mappings"),
+    (
+        Page::MidiInput,
+        2,
+        "Input & sync",
+        "Ports, timing and MIDI Clock",
+    ),
+    (
+        Page::MidiControls,
+        2,
+        "MIDI Controls",
+        "Hardware mappings and transform curves",
+    ),
     (
         Page::Plugins,
         3,
         "Audio plug-ins",
         "Discovery and compatibility",
     ),
-    (Page::Analysis, 3, "Analysis", "Spectrum analysis"),
+    (Page::Project, 6, "General", "Identity and session format"),
     (Page::Appearance, 4, "General", "Light, dark and system"),
     (Page::Mixer, 4, "Mixer", "Meter hold and return"),
     (Page::Shortcuts, 5, "Shortcuts", "Keyboard and MIDI control"),
@@ -71,197 +88,227 @@ fn info(page: Page) -> (Page, usize, &'static str, &'static str) {
     *PAGES.iter().find(|v| v.0 == page).unwrap()
 }
 
-pub(super) fn section(title: &'static str, content: impl IntoElement) -> impl IntoElement {
-    view()
-        .gap(px(12.))
-        .p(px(18.))
-        .rounded(px(8.))
+pub(super) fn eyebrow(label: &'static str, accent: bool) -> nsh_core::element::Text {
+    text(move || message(label).to_uppercase())
+        .text_size(px(7.))
+        .letter_spacing(px(0.56))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(move || {
+            rgb(if accent {
+                palette().accent
+            } else {
+                palette().subtle
+            })
+        })
+}
+
+pub(super) fn small_action(
+    label: &'static str,
+    primary: bool,
+    press: impl Fn() + 'static,
+) -> nsh_base::ButtonElement {
+    nsh_base::button()
+        .min_h(px(24.))
+        .rounded(px(10.))
+        .px(px(12.))
+        .items_center()
+        .justify_center()
         .border_1()
-        .border_color(|| rgb(palette().border))
-        .bg(|| rgb(palette().surface))
+        .border_color(move || {
+            rgb(if primary {
+                palette().emphasis
+            } else {
+                palette().border
+            })
+        })
+        .bg(move || {
+            rgb(if primary {
+                palette().emphasis
+            } else {
+                palette().daw_raised
+            })
+        })
+        .hover(move |s| {
+            s.bg(rgb(if primary {
+                palette().emphasis_hover
+            } else {
+                palette().daw_hover
+            }))
+        })
+        .app_class("active:opacity-75 disabled:opacity-55 focus-visible:outline-2")
+        .accessibility_label(message(label))
+        .on_press(press)
         .child(
-            text(move || message(title))
-                .text_size(px(16.))
-                .font_weight(FontWeight::SEMIBOLD),
+            crate::i18n::caption(label)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(8.))
+                .text_color(move || {
+                    rgb(if primary {
+                        palette().emphasis_text
+                    } else {
+                        palette().daw_text
+                    })
+                }),
         )
-        .child(content)
 }
 
-// The category rail and the page tabs keep navigation usable alongside a
-// two-column form. At small widths the rail becomes a horizontal strip.
-fn categories(page: Signal<Page>) -> impl IntoElement {
-    let compact = computed(|| window().width.0 < 680.);
-    dynamic(move || {
-        let horizontal = compact.get();
-        let entries = CATEGORIES
-            .into_iter()
-            .enumerate()
-            .map(|(i, (label, hint, icon, first))| {
-                let active = move || info(page.get()).1 == i;
-                button()
-                    .min_h(px(if horizontal { 32. } else { 38. }))
-                    .flex_shrink_0()
-                    .px(px(10.))
-                    .rounded(px(6.))
-                    .justify_center()
-                    .selected(active)
-                    .app_class("focus-visible:outline-2 hover:opacity-80 active:opacity-70")
-                    .bg(move || {
-                        rgb(if active() {
-                            palette().daw_raised
-                        } else {
-                            palette().daw_panel
-                        })
-                    })
-                    .accessibility_label(message(label))
-                    .tooltip(text(move || message(hint)).into_element())
-                    .on_press(move || page.set(first))
-                    .child(
-                        view()
-                            .flex_row()
-                            .gap(px(10.))
-                            .items_center()
-                            .child(dynamic(move || {
-                                glyph(
-                                    icon,
-                                    16.,
-                                    if active() {
-                                        palette().action
-                                    } else {
-                                        palette().muted
-                                    },
-                                )
-                            }))
-                            .child(
-                                text(move || message(label))
-                                    .text_size(px(13.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(move || {
-                                        rgb(if active() {
-                                            palette().text
-                                        } else {
-                                            palette().muted
-                                        })
-                                    }),
-                            ),
-                    )
-                    .into_element()
-            })
-            .collect::<Vec<_>>();
-        let list = view().gap(px(4.)).child(entries);
-        let rail = scroll()
-            .flex_shrink_0()
-            .bg(|| rgb(palette().daw_panel))
-            .border_color(|| rgb(palette().border));
-        if horizontal {
-            rail.horizontal()
-                .h(px(48.))
-                .border_b_1()
-                .child(list.flex_row().px(px(12.)).py(px(8.)))
-        } else {
-            rail.w(move || px(if window().width.0 < 900. { 148. } else { 176. }))
-                .border_r_1()
-                .child(list.px(px(10.)).py(px(20.)))
-        }
-    })
-}
-
-fn pages(page: Signal<Page>) -> impl IntoElement {
-    let category = computed(move || info(page.get()).1);
-    dynamic(move || {
-        let i = category.get();
-        let mut pages = PAGES
-            .into_iter()
-            .filter(|(_, parent, _, _)| *parent == i)
-            .peekable();
-        let first = pages.next()?;
-        if pages.peek().is_none() {
-            return Some(title(move || message(first.2)).into_element());
-        }
-        let tabs = std::iter::once(first)
-            .chain(pages)
-            .map(|(id, _, label, hint)| {
-                let selected = move || page.get() == id;
-                button()
-                    .min_h(px(36.))
-                    .px(px(12.))
-                    .items_center()
-                    .justify_center()
-                    .border_b(px(2.))
-                    .border_color(move || {
-                        rgb(if selected() {
-                            palette().action
-                        } else {
-                            palette().daw_canvas
-                        })
-                    })
-                    .app_class("focus-visible:outline-2 hover:opacity-80 active:opacity-70")
-                    .accessibility_label(message(label))
-                    .selected(selected)
-                    .when(!hint.is_empty(), |b| {
-                        b.tooltip(text(move || message(hint)).into_element())
-                    })
-                    .on_press(move || page.set(id))
-                    .child(
-                        text(move || message(label))
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(move || {
-                                rgb(if selected() {
-                                    palette().text
-                                } else {
-                                    palette().muted
-                                })
-                            }),
-                    )
-                    .into_element()
-            })
-            .collect::<Vec<_>>();
-        Some(
+// UiSettingsNavigator remaps generic form text to the compact DAW scale.
+pub(crate) fn settings_choice(
+    standard: bool,
+    label: String,
+    options: Vec<(String, String)>,
+    selected: String,
+    change: impl Fn(String) + 'static,
+) -> impl IntoElement {
+    heron_native_ui::choice_with_trigger(
+        label,
+        options,
+        move || selected.clone(),
+        move |title| {
             view()
+                .w_full()
+                .h(px(if standard { 40. } else { 32. }))
+                .px(px(12.))
+                .rounded(px(10.))
+                .border_1()
+                .border_color(|| rgb(palette().border))
+                .bg(|| rgb(palette().daw_hover))
                 .flex_row()
-                .flex_wrap()
+                .gap(px(6.))
                 .items_center()
-                .gap(px(8.))
-                .child(title(move || message(CATEGORIES[i].0)).flex_1())
-                .child(view().flex_row().flex_wrap().gap(px(4.)).child(tabs))
-                .into_element(),
-        )
-    })
+                .tooltip(text(move || title.get()).max_w(px(360.)).into_element())
+                .child(
+                    text(move || title.get())
+                        .text_size(px(if standard { 9. } else { 8. }))
+                        .truncate()
+                        .flex_1(),
+                )
+                .child(dynamic(|| glyph(Icon::ChevronDown, 12., palette().muted)))
+        },
+        move |key| change(key.to_owned()),
+    )
 }
 
-pub(super) fn title(label: impl Fn() -> String + 'static) -> nsh_core::element::Text {
-    text(label)
-        .text_size(px(18.))
-        .font_weight(FontWeight::BOLD)
-        .text_color(|| rgb(palette().text))
+fn intro(page: Page) -> (&'static str, &'static str) {
+    match page {
+        Page::Project => (
+            "General",
+            "Parameters stored inside this project and shared wherever it is opened.",
+        ),
+        Page::Devices => (
+            "Devices",
+            "Choose the host API, audio devices, and real-time I/O buffer.",
+        ),
+        Page::Engine => (
+            "Runtime scheduling",
+            "Bound embedded runtime concurrency without changing the real-time callback. Changes take effect the next time the application starts.",
+        ),
+        Page::Updates => (
+            "Application updates",
+            "Check for and install new versions of Heron.",
+        ),
+        Page::Recording => (
+            "Recording",
+            "Capture stays in machine-local swap until a successful project archive save.",
+        ),
+        Page::MidiGeneral => (
+            "General",
+            "Choose how MIDI pitches are labeled across the piano roll and editors.",
+        ),
+        Page::MidiInput => (
+            "MIDI input and external clock",
+            "Connect controllers to Instrument tracks, correct input timing, and optionally follow one external MIDI Clock source.",
+        ),
+        Page::MidiControls => (
+            "Hardware control mappings",
+            "Connect physical controls to Heron commands, the ordered Mixer, and stable plug-in parameters.",
+        ),
+        Page::Plugins => (
+            "Audio plug-ins",
+            "Review the plug-ins Heron discovered and rebuild the catalog after installing or removing one.",
+        ),
+        Page::Appearance => (
+            "General",
+            "Choose a comfortable workspace for long editing and mixing sessions.",
+        ),
+        Page::Mixer => (
+            "Mixer meters",
+            "Control how channel peaks remain visible and return after transients.",
+        ),
+        Page::Shortcuts => (
+            "Keyboard & MIDI shortcuts",
+            "Assign keyboard combinations, MIDI notes, and MIDI control-change messages to application commands.",
+        ),
+    }
 }
 
-pub(super) fn body(heading: impl IntoElement, content: impl IntoElement) -> impl IntoElement {
-    let column = || {
+fn body(page: Signal<Page>, content: impl IntoElement) -> impl IntoElement {
+    let heading = dynamic(move || {
+        let page = page.get();
+        let (_, i, label, _) = info(page);
+        let (title, description) = intro(page);
         view()
-            .w_full()
-            .max_w(px(912.))
-            .self_center()
-            .style_with(|s| s.px(px(if window().width.0 < 900. { 20. } else { 32. })))
-    };
+            .max_w(px(900.))
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(5.))
+                    .child(eyebrow(CATEGORIES[i].0, true))
+                    .child(
+                        text("/")
+                            .text_size(px(7.))
+                            .text_color(|| rgb(palette().faint)),
+                    )
+                    .child(eyebrow(
+                        if page == Page::MidiControls {
+                            "Controls"
+                        } else {
+                            label
+                        },
+                        true,
+                    )),
+            )
+            .child(
+                text(move || message(title))
+                    .mt(px(10.))
+                    .mb(px(5.))
+                    .text_size(px(28.))
+                    .letter_spacing(px(-0.84))
+                    .line_height(px(33.6))
+                    .font_weight(FontWeight(750)),
+            )
+            .child(welcome::copy(description, 9.).line_height(px(13.5)))
+    });
+    let content = view()
+        .style_with(|s| s.px(px((window().width.0 * 0.045).clamp(30., 68.))))
+        .pt(px(50.))
+        .pb(px(60.))
+        .child(heading)
+        .child(
+            view()
+                .max_w(px(900.))
+                .mt(px(25.))
+                .border_t_1()
+                .border_color(|| rgb(palette().border))
+                .child(content),
+        );
+    navigation::layout(page, content)
+}
+
+pub(super) fn project(
+    tab: Signal<Tab>,
+    live: Signal<bool>,
+    actions: impl IntoElement,
+    content: impl IntoElement,
+) -> impl IntoElement {
     view()
         .flex_1()
-        .min_w(px(0.))
         .min_h(px(0.))
-        .child(
-            column()
-                .flex_shrink_0()
-                .pt(px(20.))
-                .pb(px(12.))
-                .child(heading),
-        )
-        .child(
-            scroll()
-                .flex_1()
-                .min_h(px(0.))
-                .child(column().pb(px(32.)).child(content)),
-        )
+        .bg(|| rgb(palette().daw_canvas))
+        .text_color(|| rgb(palette().daw_text))
+        .child(navigation::header(true, tab, live, actions))
+        .child(body(signal(Page::Project), content))
 }
 
 pub(crate) fn form_row(
@@ -269,85 +316,61 @@ pub(crate) fn form_row(
     hint: &'static str,
     content: impl IntoElement,
 ) -> impl IntoElement {
-    let wide = || window().width.0 >= 736.;
+    section(None, title, hint, content)
+}
+
+pub(super) fn section(
+    kicker: Option<&'static str>,
+    title: &'static str,
+    hint: &'static str,
+    content: impl IntoElement,
+) -> impl IntoElement {
     view()
-        .mt(px(16.))
-        .pt(px(16.))
-        .border_t_1()
+        .py(px(25.))
+        .border_b_1()
         .border_color(|| rgb(palette().border))
-        .style_with(move |s| {
-            if wide() {
-                s.flex_row().gap(px(28.))
+        .style_with(|s| {
+            if window().width.0 >= 1120. {
+                s.flex_row().gap(px(48.))
             } else {
-                s.gap(px(12.))
+                s.gap(px(17.))
             }
         })
         .child(
             view()
-                .gap(px(5.))
-                .style_with(move |s| {
-                    if wide() {
-                        s.w(px(if window().width.0 < 900. { 184. } else { 224. }))
-                            .flex_shrink_0()
+                .style_with(|s| {
+                    if window().width.0 >= 1120. {
+                        s.w(px(230.)).flex_shrink_0()
                     } else {
                         s
                     }
                 })
+                .child(kicker.map(|label| {
+                    view()
+                        .mb(px(7.))
+                        .child(eyebrow(label, true).line_height(px(8.)))
+                }))
                 .child(
                     text(move || message(title))
-                        .text_size(px(14.))
-                        .font_weight(FontWeight::SEMIBOLD),
+                        .mb(px(6.))
+                        .text_size(px(11.))
+                        .letter_spacing(px(-0.11))
+                        .font_weight(FontWeight::BOLD),
                 )
-                .child(welcome::copy(hint, 12.).line_height(px(17.))),
+                .child(welcome::copy(hint, 9.).line_height(px(13.5))),
         )
         .child(
             view()
                 .min_w(px(0.))
-                .style_with(move |s| if wide() { s.flex_1() } else { s })
+                .style_with(|s| {
+                    if window().width.0 >= 1120. {
+                        s.flex_1()
+                    } else {
+                        s
+                    }
+                })
                 .child(content),
         )
-}
-
-pub(super) fn header(
-    label: &'static str,
-    tab: Signal<Tab>,
-    actions: impl IntoElement,
-) -> impl IntoElement {
-    view()
-        .min_h(px(56.))
-        .py(px(10.))
-        .flex_shrink_0()
-        .px(px(16.))
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap(px(12.))
-        .bg(|| rgb(palette().surface))
-        .border_b_1()
-        .border_color(|| rgb(palette().border))
-        .child(
-            button()
-                .w(px(32.))
-                .h(px(32.))
-                .rounded(px(6.))
-                .bg(|| rgb(palette().raised))
-                .border_1()
-                .border_color(|| rgb(palette().border))
-                .items_center()
-                .justify_center()
-                .app_class("focus-visible:outline-2 hover:opacity-80 active:opacity-70")
-                .accessibility_label(message("Back"))
-                .on_press(move || tab.set(Tab::Arrange))
-                .child(dynamic(|| glyph(Icon::ArrowLeft, 16., palette().text))),
-        )
-        .child(
-            text(move || message(label))
-                .flex_1()
-                .min_w(px(120.))
-                .text_size(px(16.))
-                .font_weight(FontWeight::SEMIBOLD),
-        )
-        .child(actions)
 }
 
 pub(super) fn panel(
@@ -355,10 +378,12 @@ pub(super) fn panel(
     audio: Arc<AudioSession>,
     mode: Signal<String>,
     diagnostics: Arc<Diagnostics>,
+    runtime: Signal<Option<AudioRuntime>>,
 ) -> impl IntoElement {
     let page = signal(Page::Devices);
     let apply = signal(0u64);
     let can_apply = signal(false);
+    let starting = signal(false);
     let tab = shell.tab;
     let status = shell.status;
     let live = shell.live;
@@ -396,14 +421,12 @@ pub(super) fn panel(
                 s.hidden()
             }
         })
-        .child(section("MIDI controls", midi));
+        .child(midi);
     let input_audio = audio.clone();
-    let general = audio.clone();
     let engine = audio.clone();
     let record = shell.studio.clone();
     let on = move |p| tab.get() == Tab::Settings && page.get() == p;
     let content = view()
-        .gap(px(12.))
         .child(when(
             move || on(Page::Devices),
             move || {
@@ -412,8 +435,10 @@ pub(super) fn panel(
                     .child(crate::devices::panel(
                         apply,
                         can_apply,
+                        starting,
                         device_audio.clone(),
                         device_studio.clone(),
+                        runtime,
                         status,
                     ))
             },
@@ -428,20 +453,11 @@ pub(super) fn panel(
         ))
         .child(when(
             move || on(Page::MidiGeneral),
-            move || {
-                view()
-                    .gap(px(20.))
-                    .child(crate::midi_preferences::notation(status))
-                    .child(crate::midi_preferences::panel(
-                        general.clone(),
-                        false,
-                        status,
-                    ))
-            },
+            move || crate::midi_preferences::notation(status),
         ))
         .child(when(
             move || on(Page::MidiInput),
-            move || crate::midi_preferences::panel(input_audio.clone(), true, status),
+            move || crate::midi_preferences::panel(input_audio.clone(), status),
         ))
         .child(midi)
         .child(when(
@@ -451,15 +467,7 @@ pub(super) fn panel(
                     .gap_2()
                     .child(super::catalog::panel(status))
                     .child(crate::editor::panel(editor.clone()))
-            },
-        ))
-        .child(when(
-            move || on(Page::Analysis),
-            move || {
-                section(
-                    "Analysis",
-                    action("Spectrum analysis", move || analysis.set(true)),
-                )
+                    .child(action("Spectrum analysis", move || analysis.set(true)))
             },
         ))
         .child(when(
@@ -470,16 +478,29 @@ pub(super) fn panel(
             move || on(Page::Appearance),
             move || {
                 view()
-                    .gap(px(14.))
-                    .child(section(
-                        "Appearance",
-                        view()
-                            .gap(px(18.))
-                            .child(super::appearance::themes(mode, status))
-                            .child(crate::i18n::preferences(status)),
+                    .child(form_row(
+                        "Color theme",
+                        "Changes apply immediately across every project and are remembered on this device.",
+                        super::appearance::themes(mode, status),
                     ))
-                    .child(section("Diagnostics", diagnostics.preferences(status)))
-                    .child(section("Tutorials", tour.preference()))
+                    .child(form_row(
+                        "Language",
+                        "Menus, dialogs, mixer, studio, and settings copy update immediately across the app.",
+                        crate::i18n::preferences(status),
+                    ))
+                    .child(form_row(
+                        "Crash reports",
+                        "Choose whether to help improve Heron by sharing diagnostics.",
+                        diagnostics.preferences(status),
+                    ))
+                    .child(form_row(
+                        "Tutorials",
+                        "Control whether unfinished product tutorials start automatically.",
+                        view().gap(px(5.)).child(tour.preference()).child(welcome::copy(
+                            "You can always replay it manually from the Help menu.",
+                            9.,
+                        )),
+                    ))
             },
         ))
         .child(when(
@@ -516,48 +537,37 @@ pub(super) fn panel(
             }
         })
         .bg(|| rgb(palette().daw_canvas))
-        .child(header(
-            "System settings",
+        .text_color(|| rgb(palette().daw_text))
+        .child(navigation::header(
+            false,
             tab,
+            live,
             dynamic(move || {
                 if page.get() == Page::Devices {
                     view()
                         .flex_row()
                         .gap(px(8.))
                         .items_center()
-                        .child(dialog::secondary("Cancel", move || tab.set(Tab::Arrange)))
+                        .child(small_action("Cancel", false, move || tab.set(Tab::Arrange)))
                         .child(
-                            dialog::primary("Apply audio", move || apply.update(|v| *v += 1))
-                                .disabled(move || !can_apply.get() || (live.get() && !ready.get())),
+                            small_action(
+                                if starting.get() {
+                                    "Starting engine…"
+                                } else {
+                                    "Apply audio"
+                                },
+                                true,
+                                move || apply.update(|v| *v += 1),
+                            )
+                            .disabled(move || {
+                                starting.get() || !can_apply.get() || (live.get() && !ready.get())
+                            }),
                         )
                         .into_element()
-                } else if matches!(
-                    page.get(),
-                    Page::Engine
-                        | Page::Recording
-                        | Page::Shortcuts
-                        | Page::MidiInput
-                        | Page::MidiControls
-                ) {
-                    // Applying changes on these pages is a separate action.
-                    dialog::secondary("Close", move || tab.set(Tab::Arrange)).into_element()
                 } else {
-                    dialog::primary("Done", move || tab.set(Tab::Arrange)).into_element()
+                    small_action("Done", true, move || tab.set(Tab::Arrange)).into_element()
                 }
             }),
         ))
-        .child(
-            view()
-                .flex_1()
-                .min_h(px(0.))
-                .style_with(|s| {
-                    if window().width.0 < 680. {
-                        s
-                    } else {
-                        s.flex_row()
-                    }
-                })
-                .child(categories(page))
-                .child(body(pages(page), content)),
-        )
+        .child(body(page, content))
 }

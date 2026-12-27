@@ -86,7 +86,8 @@ encoding quality, normalization, and bar range.
 
 The start and end bars are both included and bar numbers start at 1. For
 example, bars 3–8 begin at the bar line for bar 3 and stop at the bar line after
-bar 8. Mono exports combine left and right at −6 dB per channel.
+bar 8. The default range includes the project end marker, even if the last
+clip ends earlier. Mono exports combine left and right at −6 dB per channel.
 
 **Overload protection** is the default: it lowers audio only when the sample
 peak exceeds 0 dBFS and never raises quiet audio. **True peak** normalization

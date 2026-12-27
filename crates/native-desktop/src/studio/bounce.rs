@@ -6,7 +6,6 @@ use std::time::Duration;
 use heron_dsp_runtime::{
     protocol::{
         BounceJobPhase, BounceJobState, BounceOutputRenderRequest, ControlCommand, ControlResult,
-        LiveMixerGraph,
     },
     tempo::TempoMap,
 };
@@ -26,9 +25,9 @@ use heron_native_ui::palette;
 
 pub fn panel(session: Rc<Session>) -> impl IntoElement {
     let expanded = session.panels.export;
-    let (rate, outputs) = session.state.with_untracked(|state| {
+    let (rate, outputs, maximum) = session.state.with_untracked(|state| {
         let Some(state) = state else {
-            return (48_000, Vec::new());
+            return (48_000, Vec::new(), 1);
         };
         let outputs = state
             .channels
@@ -36,9 +35,20 @@ pub fn panel(session: Rc<Session>) -> impl IntoElement {
             .filter(|c| c.kind == "output")
             .map(|c| (c.id.clone(), c.name.clone()))
             .collect();
-        (state.configuration.sample_rate, outputs)
+        (
+            state.configuration.sample_rate,
+            outputs,
+            settings::maximum_bar(state),
+        )
     });
-    let settings = settings::Settings::new(rate, session.selected.get_untracked());
+    let settings = settings::Settings::new(rate, session.selected.get_untracked(), maximum);
+    let targets = outputs.clone();
+    let title = move || {
+        formatted(
+            "Bounce {output}",
+            &[("output", settings.output_name(&targets))],
+        )
+    };
     let cancelled = session.cancel_bounce;
     let active = session.bouncing;
     let busy = session.busy;
@@ -95,46 +105,58 @@ pub fn panel(session: Rc<Session>) -> impl IntoElement {
     };
 
     let content = view()
+        .gap(px(14.))
         .disabled(move || active.get() || pending.get())
-        .child(settings.form(outputs, dismiss));
-    let footer = view()
-        .gap(px(8.))
+        .child(settings.form(outputs, dismiss))
         .child(when(
             move || error.with(|s| !s.is_empty()),
             move || {
                 text(move || error.get())
                     .text_size(px(12.))
-                    .text_color(|| rgb(palette().warning))
-                    .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
+                    .text_color(|| rgb(palette().danger))
+                    .accessibility_live_region(|| nsh_core::LiveRegion::Assertive)
             },
-        ))
-        .child(
-            when(
-                move || active.get(),
-                move || {
-                    dialog::actions()
-                        .child(
-                            text(move || status.get())
-                                .flex_1()
-                                .text_size(px(12.))
-                                .text_color(|| rgb(palette().text)),
-                        )
-                        .child(
-                            dialog::secondary("Cancel bounce", move || cancelled.set(true))
-                                .disabled(move || cancelled.get()),
-                        )
-                },
+        ));
+    let footer = when(
+        move || active.get(),
+        move || {
+            dialog::actions()
+                .child(
+                    text(move || status.get())
+                        .flex_1()
+                        .text_size(px(12.))
+                        .text_color(|| rgb(palette().text)),
+                )
+                .child(
+                    dialog::secondary("Cancel bounce", move || cancelled.set(true))
+                        .disabled(move || cancelled.get()),
+                )
+        },
+    )
+    .otherwise(move || {
+        let start = start.clone();
+        dialog::actions()
+            .child(dialog::secondary("Cancel", dismiss).disabled(move || pending.get()))
+            .child(
+                when(
+                    move || pending.get(),
+                    || dialog::primary("Starting bounce", || {}).disabled(true),
+                )
+                .otherwise(move || {
+                    dialog::primary("Choose location & bounce", start.clone())
+                        .disabled(move || busy.get() || !settings.valid_range())
+                }),
             )
-            .otherwise(move || {
-                let start = start.clone();
-                dialog::actions()
-                    .child(dialog::secondary("Cancel", dismiss).disabled(move || pending.get()))
-                    .child(dialog::primary("Export audio", start).disabled(move || busy.get()))
-            }),
-        );
-    dialog::frame(
-        message("Bounce output"),
-        610.,
+    });
+    dialog::form(
+        dialog::Header {
+            title,
+            category: "Offline export",
+            description: message(
+                "Render this output faster than real time. Playback stops during the exclusive export.",
+            ),
+        },
+        608.,
         move || pending.get() || active.get(),
         dismiss,
         content,
@@ -173,33 +195,6 @@ async fn choose_and_render(
     render(session, state, path, session.cancel_bounce, export).await
 }
 
-fn end_frame(graph: &LiveMixerGraph, tempo: &TempoMap) -> Result<u64, String> {
-    let mut end = 0;
-    for clip in &graph.clips {
-        let stop = clip
-            .start_frame
-            .checked_add(clip.length_frames)
-            .and_then(|n| u64::try_from(n).ok())
-            .ok_or("Invalid audio clip position")?;
-        end = end.max(stop);
-    }
-    for clip in &graph.midi_clips {
-        let tick = clip
-            .start_tick
-            .checked_add(clip.length_ticks)
-            .ok_or("Invalid MIDI clip position")?;
-        end = end.max(
-            tempo
-                .tick_to_frame(tick, graph.sample_rate)
-                .map_err(|e| e.to_string())?,
-        );
-    }
-    if end == 0 {
-        return Err(message("Place a clip before bouncing the arrangement"));
-    }
-    Ok(end)
-}
-
 async fn render(
     session: &Session,
     state: Snapshot,
@@ -224,7 +219,9 @@ async fn render(
     let range = settings::frames(
         &tempo,
         graph.sample_rate,
-        end_frame(&graph, &tempo)?,
+        tempo
+            .tick_to_frame(graph.project_end_tick, graph.sample_rate)
+            .map_err(|e| e.to_string())?,
         export.bars,
     )
     .map_err(|error| message(&error))?;

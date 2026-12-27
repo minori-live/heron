@@ -1,11 +1,11 @@
 //! Shared NSH controls and the light and dark palettes generated from assets/styles.
-use nsh_base::button;
+use nsh_base::{ScrollbarLook, ScrollbarMode, ScrollbarTheme, button};
 use nsh_core::{element::Text, prelude::*};
 
 include!(concat!(env!("OUT_DIR"), "/palette.rs"));
 mod choice;
 mod option_card;
-pub use choice::{choice, choice_with_trigger};
+pub use choice::{choice, choice_with_trigger, form_choice};
 pub use option_card::option_card;
 pub mod brand;
 pub mod icons;
@@ -16,6 +16,17 @@ pub mod strip;
 
 pub fn palette() -> Palette {
     if dark() { DARK } else { LIGHT }
+}
+
+/// Reserve 16 px of content space for this overlay when the viewport scrolls.
+pub fn vertical_scrollbar() -> ScrollbarTheme {
+    let mut look = ScrollbarLook::default();
+    look.class = Some("absolute top-0 right-0 bottom-0 w-[16px] px-[3px] py-[14px] bg-[#f1f1f1] dark:bg-[#2c2c2c]".into());
+    look.thumb_class = Some("w-full rounded-full bg-[#9f9f9f] hover:bg-[#b4b4b4]".into());
+    let mut theme = ScrollbarTheme::default();
+    theme.mode = ScrollbarMode::Always;
+    theme.vertical = Some(look);
+    theme
 }
 
 pub fn caption(label: impl Fn() -> String + 'static) -> Text {

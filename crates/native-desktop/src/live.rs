@@ -479,7 +479,6 @@ pub fn panel(s: Rc<Session>, choose: Rc<dyn Fn(bool)>) -> impl IntoElement {
                 let pending = choice.recovery;
                 let saved = path.clone();
                 crate::app::dialog::recovery(
-                    "Recover unsaved Live edits?",
                     path.clone(),
                     choice.busy,
                     choice.status,
