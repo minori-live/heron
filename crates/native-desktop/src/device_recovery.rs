@@ -1,5 +1,5 @@
 use crate::{
-    app::action,
+    app::dialog,
     audio::AudioSession,
     i18n::{caption, message},
     live, studio,
@@ -9,6 +9,7 @@ use heron_dsp_runtime::protocol::{
     AudioDevice, AudioDeviceRecovery, AudioDeviceRecoveryPhase as Phase, AudioEngineConfig,
     ControlCommand, ControlResult, HostEvent, TransportControl, TransportState,
 };
+use heron_native_ui::{choice, palette};
 use nsh_core::prelude::*;
 use std::{
     cell::{Cell, RefCell},
@@ -35,6 +36,8 @@ struct Recovery {
     input: Signal<String>,
     output: Signal<String>,
     busy: Cell<bool>,
+    applying: Signal<bool>,
+    error: Signal<String>,
     intent: RefCell<Option<Intent>>,
     restored: Cell<Option<(u64, u64)>>,
     tasks: WindowTasks,
@@ -78,6 +81,7 @@ impl Recovery {
                 .is_none_or(|s| s.recovery_id != next.recovery_id)
         });
         if fresh {
+            self.error.set(String::new());
             self.input.set(next.original_config.input_device_id.clone());
             self.output
                 .set(next.original_config.output_device_id.clone());
@@ -174,6 +178,8 @@ impl Recovery {
         if self.busy.replace(true) {
             return;
         }
+        self.applying.set(true);
+        self.error.set(String::new());
         let s = self.clone();
         self.tasks.spawn(async move {
             let result: Result<(), String> = async {
@@ -222,8 +228,10 @@ impl Recovery {
             }
             .await;
             if let Err(error) = result {
+                s.error.set(error.clone());
                 s.status.set(error)
             }
+            s.applying.set(false);
             s.busy.set(false);
         })
     }
@@ -239,39 +247,160 @@ fn valid_selection(
         && (config.backend != "asio" || config.input_device_id == config.output_device_id)
 }
 
-fn choices(
-    panel: &Rc<Recovery>,
-    devices: Vec<AudioDevice>,
-    input: bool,
-    asio: bool,
-) -> impl IntoElement + use<> {
-    let s = panel.clone();
-    let selection = if input { s.input } else { s.output };
-    let current = selection.get();
+fn choices(panel: &Recovery, input: bool, asio: bool) -> impl IntoElement + use<> {
+    let (left, right, state) = (panel.input, panel.output, panel.state);
+    let selection = if input { left } else { right };
+    let label = if input { "Input" } else { "Output" };
+    // A change in recovery phase must not rebuild the pickers or steal focus.
+    let options = computed(move || {
+        state.with(|current| {
+            let Some(s) = current else { return Vec::new() };
+            let list = if input {
+                &s.candidates.inputs
+            } else {
+                &s.candidates.outputs
+            };
+            list.iter()
+                .map(|d| (d.id.clone(), d.name.clone()))
+                .collect::<Vec<_>>()
+        })
+    });
     view()
-        .flex_row()
-        .gap_2()
-        .child(caption(if input { "Input" } else { "Output" }))
+        .gap(px(6.))
         .child(
-            devices
-                .into_iter()
-                .map(|d| {
-                    let label = if d.id == current {
-                        format!("✓ {}", d.name)
-                    } else {
-                        d.name
-                    };
-                    let s = s.clone();
-                    action(label, move || {
-                        selection.set(d.id.clone());
-                        if asio {
-                            s.input.set(d.id.clone());
-                            s.output.set(d.id.clone());
-                        }
-                    })
-                })
-                .collect::<Vec<_>>(),
+            caption(label)
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(|| rgb(palette().muted)),
         )
+        .child(dynamic(move || {
+            let list = options.get();
+            if list.is_empty() {
+                return view()
+                    .h(px(32.))
+                    .justify_center()
+                    .child(
+                        caption("No devices available")
+                            .text_size(px(13.))
+                            .text_color(|| rgb(palette().muted)),
+                    )
+                    .into_element();
+            }
+            choice(message(label), list, selection.get(), move |id| {
+                if asio {
+                    left.set(id.clone());
+                    right.set(id);
+                } else {
+                    selection.set(id);
+                }
+            })
+            .into_element()
+        }))
+}
+
+fn recovery_prompt(panel: Rc<Recovery>, asio: bool) -> impl IntoElement {
+    let (state, applying, error) = (panel.state, panel.applying, panel.error);
+    let (input, output) = (panel.input, panel.output);
+    let phase = computed(move || state.with(|v| v.as_ref().map(|s| s.phase)));
+    let waiting = move || {
+        applying.get()
+            || matches!(
+                phase.get(),
+                None | Some(Phase::WaitingForAuthorization | Phase::ApplyingSelection)
+            )
+    };
+    let summary = move || {
+        message(match phase.get() {
+            Some(Phase::WaitingForAuthorization) => "Finishing active recording",
+            Some(Phase::WaitingForChange) => "Waiting for the original audio device",
+            Some(Phase::AttemptingOriginal) => "Reconnecting the original audio device",
+            Some(Phase::OriginalRestored) => "Original audio device reconnected",
+            Some(Phase::ApplyingSelection) => "Opening the selected devices",
+            Some(Phase::SelectionFailed) => "The replacement device could not be opened",
+            None => return String::new(),
+        })
+    };
+    let visible = signal(true);
+    dynamic(move || {
+        if !visible.get() {
+            return view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .px(px(16.))
+                .py(px(6.))
+                .bg(|| rgb(palette().surface))
+                .child(
+                    text(summary)
+                        .flex_1()
+                        .text_size(px(13.))
+                        .text_color(|| rgb(palette().warning)),
+                )
+                .child(dialog::secondary("Audio devices", move || {
+                    visible.set(true)
+                }))
+                .into_element();
+        }
+        let keep = panel.clone();
+        let select = panel.clone();
+        let body = view()
+            .gap(px(14.))
+            .child(
+                text(summary)
+                    .text_size(px(13.))
+                    .accessibility_live_region(|| nsh_core::LiveRegion::Polite),
+            )
+            .child(
+                view()
+                    .gap(px(12.))
+                    .disabled(waiting)
+                    .child(choices(&panel, true, asio))
+                    .child(choices(&panel, false, asio)),
+            )
+            .child(when(
+                move || !error.with(String::is_empty),
+                move || {
+                    text(move || error.get())
+                        .text_size(px(12.))
+                        .text_color(|| rgb(palette().record))
+                },
+            ))
+            .child(
+                dialog::actions()
+                    .child(
+                        dialog::secondary("Keep restored device", move || keep.decide(true))
+                            .disabled(move || {
+                                applying.get() || phase.get() != Some(Phase::OriginalRestored)
+                            }),
+                    )
+                    .child(
+                        dialog::primary("Use selected devices", move || select.decide(false))
+                            .disabled(move || {
+                                waiting()
+                                    || state.with(|s| {
+                                        s.as_ref().is_none_or(|s| {
+                                            let mut config = s.original_config.clone();
+                                            config.input_device_id = input.get();
+                                            config.output_device_id = output.get();
+                                            !valid_selection(
+                                                &s.candidates.inputs,
+                                                &s.candidates.outputs,
+                                                &config,
+                                            )
+                                        })
+                                    })
+                            }),
+                    ),
+            );
+        dialog::guarded(
+            "Audio device disconnected",
+            510.,
+            move || applying.get(),
+            move || visible.set(false),
+            body,
+        )
+        .into_element()
+    })
 }
 
 pub(crate) fn panel(
@@ -293,6 +422,8 @@ pub(crate) fn panel(
         input: signal(String::new()),
         output: signal(String::new()),
         busy: Cell::new(false),
+        applying: signal(false),
+        error: signal(String::new()),
         intent: RefCell::default(),
         restored: Cell::new(None),
         tasks: WindowTasks::here(),
@@ -322,37 +453,17 @@ pub(crate) fn panel(
             watch.busy.set(false);
         }
     });
-    dynamic(move || {
-        panel.state.get().map(|state| {
-            let phase = match state.phase {
-                Phase::WaitingForAuthorization => "Finishing active recording",
-                Phase::WaitingForChange => "Waiting for the original audio device",
-                Phase::AttemptingOriginal => "Reconnecting the original audio device",
-                Phase::OriginalRestored => "Original audio device reconnected",
-                Phase::ApplyingSelection => "Opening the selected devices",
-                Phase::SelectionFailed => "The replacement device could not be opened",
-            };
-            let asio = state.original_config.backend == "asio";
-            let mut row = view()
-                .gap_2()
-                .child(caption("Audio device disconnected").text_lg())
-                .child(caption(phase));
-            if state.phase == Phase::OriginalRestored {
-                let s = panel.clone();
-                row = row.child(action("Keep restored device", move || s.decide(true)));
-            }
-            if !matches!(
-                state.phase,
-                Phase::WaitingForAuthorization | Phase::ApplyingSelection
-            ) {
-                let s = panel.clone();
-                row = row
-                    .child(choices(&panel, state.candidates.inputs, true, asio))
-                    .child(choices(&panel, state.candidates.outputs, false, asio))
-                    .child(action("Use selected devices", move || s.decide(false)));
-            }
-            row
+    let state = panel.state;
+    let active_recovery = computed(move || {
+        state.with(|s| {
+            s.as_ref()
+                .map(|v| (v.recovery_id, v.original_config.backend == "asio"))
         })
+    });
+    dynamic(move || {
+        active_recovery
+            .get()
+            .map(|(_, asio)| recovery_prompt(panel.clone(), asio))
     })
 }
 

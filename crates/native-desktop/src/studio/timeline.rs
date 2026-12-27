@@ -506,6 +506,10 @@ fn ruler(session: Rc<Session>, map: Rc<TempoMap>, g: Grid, marks: &[Beat]) -> im
 }
 
 fn horizontal_scroll(v: Viewport, g: Grid, map: &TempoMap, state: &Snapshot) -> impl IntoElement {
+    use nsh_core::element::{ImageSrc, svg};
+
+    const BAR_HEIGHT: f32 = 15.;
+    const END_GAP: f32 = 2.;
     let p = palette();
     let rate = PROJECT_SAMPLE_RATE;
     let midi_end = state
@@ -541,7 +545,7 @@ fn horizontal_scroll(v: Viewport, g: Grid, map: &TempoMap, state: &Snapshot) -> 
     let bound = end.max(g.first.saturating_add(visible));
     let max = bound.saturating_sub(visible);
     let width = g.width + rail();
-    let trough = (width - 34.).max(16.);
+    let trough = (width - 2. * (BAR_HEIGHT + END_GAP)).max(16.);
     let content = (bound as f64 / QUARTER as f64 * f64::from(g.quarter)) as f32 + rail();
     let thumb = (trough * width / content.max(width)).clamp(16., trough);
     let travel = (trough - thumb).max(1.);
@@ -558,22 +562,33 @@ fn horizontal_scroll(v: Viewport, g: Grid, map: &TempoMap, state: &Snapshot) -> 
         })
     };
     let arrow = |left| {
+        // Match the thumb's 3px insets without relying on the font's baseline.
+        let path = if left {
+            "M4 7.5 11 3V12Z"
+        } else {
+            "M11 7.5 4 3V12Z"
+        };
+        let markup = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 15 15"><path fill="#{:06x}" d="{path}"/></svg>"##,
+            p.faint
+        );
         nsh_base::button()
-            .w(px(15.))
-            .h(px(14.))
+            .w(px(BAR_HEIGHT))
+            .h_full()
+            .flex_shrink_0()
             .items_center()
             .justify_center()
             .bg(rgb(p.surface))
+            .accessibility_label(message(if left { "Scroll left" } else { "Scroll right" }))
             .on_press(move || step(left))
             .child(
-                text(if left { "◀" } else { "▶" })
-                    .font_family("Cascadia Mono")
-                    .text_size(px(9.))
-                    .text_color(rgb(p.faint)),
+                svg(ImageSrc::svg_markup(&markup))
+                    .w(px(BAR_HEIGHT))
+                    .h(px(BAR_HEIGHT)),
             )
     };
     view()
-        .h(px(15.))
+        .h(px(BAR_HEIGHT))
         .flex_shrink_0()
         .flex_row()
         .items_center()
@@ -584,20 +599,20 @@ fn horizontal_scroll(v: Viewport, g: Grid, map: &TempoMap, state: &Snapshot) -> 
             view()
                 .flex_1()
                 .relative()
-                .h(px(14.))
+                .h_full()
                 .on_press(move |e: &PressEvent| {
                     v.origin.set(
-                        (((e.position.x.0 - thumb / 2.) / travel).clamp(0., 1.) * max as f32)
-                            as u64,
+                        (((e.position.x.0 - END_GAP - thumb / 2.) / travel).clamp(0., 1.)
+                            * max as f32) as u64,
                     )
                 })
                 .child(
                     view()
                         .absolute()
                         .top(px(3.))
-                        .left(px(x + 2.))
+                        .bottom(px(3.))
+                        .left(px(x + END_GAP))
                         .w(px(thumb))
-                        .h(px(9.))
                         .rounded(px(5.))
                         .bg(rgba(p.text << 8 | 130))
                         .on_pan_end(move |e: &PanEvent| {

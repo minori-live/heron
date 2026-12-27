@@ -4,6 +4,7 @@ use heron_dsp_runtime::{
     protocol::{BounceChannelMode, BounceDither, BounceEncoding, BounceNormalization},
     tempo::TempoMap,
 };
+use heron_native_ui::palette;
 use nsh_base::button;
 use nsh_core::{element::input, prelude::*};
 use std::ops::Range;
@@ -119,7 +120,11 @@ impl Settings {
         })
     }
 
-    pub fn form(self, outputs: Vec<(String, String)>) -> impl IntoElement {
+    pub fn form(
+        self,
+        outputs: Vec<(String, String)>,
+        dismiss: impl Fn() + Copy + 'static,
+    ) -> impl IntoElement {
         if let Some((id, _)) = outputs.first()
             && !outputs
                 .iter()
@@ -135,135 +140,156 @@ impl Settings {
                 self.rate.set(48000);
             }
         });
-        let names = outputs
-            .into_iter()
-            .map(|(id, name)| {
-                let destination = id.clone();
-                button()
-                    .px(px(8.))
-                    .py(px(4.))
-                    .style_with(move |s| {
-                        s.bg(rgb(if self.output.get() == id {
-                            0x45646c
-                        } else {
-                            0x26313a
-                        }))
-                    })
-                    .on_press(move || self.output.set(destination.clone()))
-                    .child(text(name))
-            })
-            .collect::<Vec<_>>();
+        let output = field(
+            "Output",
+            dynamic(move || {
+                heron_native_ui::choice(
+                    message("Output"),
+                    outputs.clone(),
+                    self.output.get(),
+                    move |id| self.output.set(id),
+                )
+            }),
+        );
+        let range = view()
+            .flex_row()
+            .gap(px(10.))
+            .child(view().flex_1().min_w(px(0.)).child(number_field(
+                "Start bar",
+                self.first,
+                "1",
+                dismiss,
+            )))
+            .child(view().flex_1().min_w(px(0.)).child(number_field(
+                "End bar",
+                self.last,
+                "Project end",
+                dismiss,
+            )));
+        let mode = segments(
+            "Channel mode",
+            self.mode,
+            &[
+                (BounceChannelMode::Stereo, "Stereo"),
+                (BounceChannelMode::Mono, "Mono"),
+            ],
+        );
+        let tail = segments("Effect tail", self.tail, &[(true, "On"), (false, "Off")]);
+        let format = segments(
+            "File format",
+            self.format,
+            &[
+                (Format::Wav, "WAV"),
+                (Format::Flac, "FLAC"),
+                (Format::Mp3, "MP3"),
+            ],
+        );
+        let rate = field(
+            "Sample rate",
+            dynamic(move || {
+                let options = heron_project_document::PROJECT_SAMPLE_RATES
+                    .into_iter()
+                    .filter(|&r| self.format.get() != Format::Mp3 || r <= 48_000)
+                    .map(|r| (r.to_string(), format!("{} kHz", f64::from(r) / 1000.)))
+                    .collect();
+                heron_native_ui::choice(
+                    message("Sample rate"),
+                    options,
+                    self.rate.get().to_string(),
+                    move |key| {
+                        if let Ok(rate) = key.parse() {
+                            self.rate.set(rate);
+                        }
+                    },
+                )
+            }),
+        );
         view()
-            .gap_2()
-            .child(
-                view()
-                    .flex_row()
-                    .gap_2()
-                    .items_center()
-                    .child(caption("Output"))
-                    .child(names),
-            )
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_2()
-                    .items_center()
-                    .child(field("Start bar", self.first))
-                    .child(field("End bar (blank for project end)", self.last))
-                    .child(choice(
-                        "Effect tail",
-                        self.tail,
-                        &[(true, "On"), (false, "Off")],
-                    )),
-            )
-            .child(choice(
-                "Encoding",
-                self.format,
-                &[
-                    (Format::Wav, "WAV"),
-                    (Format::Flac, "FLAC"),
-                    (Format::Mp3, "MP3"),
-                ],
-            ))
+            .gap(px(14.))
+            .child(pair(output, mode))
+            .child(pair(range, tail))
+            .child(view().h(px(1.)).bg(|| rgb(palette().border)))
+            .child(pair(format, rate))
+            .child(dynamic(move || self.encoding(dismiss)))
             .child(dynamic(move || {
-                let format = self.format.get();
-                let mut row = view().flex_row().flex_wrap().gap_2().items_center();
-                if format == Format::Mp3 {
-                    row = row.child(choice(
-                        "Bitrate mode",
-                        self.variable,
-                        &[(false, "CBR"), (true, "VBR")],
-                    ));
-                    if self.variable.get() {
-                        row = row.child(field("VBR quality (0–9)", self.quality));
-                    } else {
-                        row = row.child(choice(
-                            "kbps",
-                            self.kbps,
-                            &[(128, "128"), (192, "192"), (256, "256"), (320, "320")],
-                        ));
-                    }
-                } else {
-                    let depths: &[(u16, &str)] = if format == Format::Wav {
-                        &[(16, "PCM 16"), (24, "PCM 24"), (32, "Float 32")]
-                    } else {
-                        &[(16, "PCM 16"), (24, "PCM 24")]
-                    };
-                    row = row.child(choice("Bit depth", self.depth, depths));
-                    if format == Format::Flac {
-                        row = row.child(field("FLAC compression (0–8)", self.compression));
-                    }
-                    if self.depth.get() != 32 || format == Format::Flac {
-                        row = row.child(choice(
-                            "Dither",
-                            self.dither,
-                            &[(BounceDither::Off, "Off"), (BounceDither::Tpdf, "TPDF")],
-                        ));
-                    }
-                }
-                row
-            }))
-            .child(choice(
-                "Sample rate",
-                self.rate,
-                &[
-                    (44100, "44.1 kHz"),
-                    (48000, "48 kHz"),
-                    (88200, "88.2 kHz"),
-                    (96000, "96 kHz"),
-                ],
-            ))
-            .child(choice(
-                "Channels",
-                self.mode,
-                &[
-                    (BounceChannelMode::Stereo, "Stereo"),
-                    (BounceChannelMode::Mono, "Mono"),
-                ],
-            ))
-            .child(choice(
-                "Normalization",
-                self.normalization,
-                &[
-                    (BounceNormalization::Off, "Off"),
-                    (
-                        BounceNormalization::OverloadProtection,
-                        "Overload protection",
-                    ),
-                    (
-                        BounceNormalization::TruePeak { target_dbtp: -1. },
-                        "True peak",
-                    ),
-                ],
-            ))
-            .child(dynamic(move || {
-                matches!(
+                let normal = select(
+                    "Normalization",
+                    self.normalization,
+                    &[
+                        (BounceNormalization::Off, "Off"),
+                        (
+                            BounceNormalization::OverloadProtection,
+                            "Overload protection",
+                        ),
+                        (
+                            BounceNormalization::TruePeak { target_dbtp: -1. },
+                            "True peak",
+                        ),
+                    ],
+                );
+                if matches!(
                     self.normalization.get(),
                     BounceNormalization::TruePeak { .. }
-                )
-                .then(|| field("Target (dBTP)", self.target))
+                ) {
+                    pair(
+                        normal,
+                        number_field("Target (dBTP)", self.target, "−12 … 0", dismiss),
+                    )
+                    .into_element()
+                } else {
+                    normal.into_element()
+                }
             }))
+    }
+
+    fn encoding(self, dismiss: impl Fn() + Copy + 'static) -> AnyElement {
+        match self.format.get() {
+            Format::Mp3 => {
+                let mode = segments(
+                    "Bitrate mode",
+                    self.variable,
+                    &[(false, "CBR"), (true, "VBR")],
+                );
+                let quality = if self.variable.get() {
+                    number_field("VBR quality (0–9)", self.quality, "2", dismiss).into_element()
+                } else {
+                    select(
+                        "Bitrate",
+                        self.kbps,
+                        &[
+                            (128, "128 kbps"),
+                            (192, "192 kbps"),
+                            (256, "256 kbps"),
+                            (320, "320 kbps"),
+                        ],
+                    )
+                    .into_element()
+                };
+                pair(mode, quality).into_element()
+            }
+            format => {
+                let depths: &'static [(u16, &str)] = if format == Format::Wav {
+                    &[(16, "16-bit PCM"), (24, "24-bit PCM"), (32, "32-bit Float")]
+                } else {
+                    &[(16, "16-bit PCM"), (24, "24-bit PCM")]
+                };
+                let depth = select("Bit depth", self.depth, depths);
+                if self.depth.get() == 32 && format == Format::Wav {
+                    return depth.into_element();
+                }
+                let dither = segments(
+                    "Dither",
+                    self.dither,
+                    &[(BounceDither::Off, "Off"), (BounceDither::Tpdf, "TPDF")],
+                );
+                if format == Format::Flac {
+                    let compression = number_field("Compression", self.compression, "0–8", dismiss);
+                    pair(pair(depth, compression), dither).into_element()
+                } else {
+                    pair(depth, dither).into_element()
+                }
+            }
+        }
     }
 }
 
@@ -281,23 +307,103 @@ fn number<T: std::str::FromStr + PartialOrd>(
         .ok_or_else(|| message(error))
 }
 
-fn field(label: &'static str, value: Signal<String>) -> impl IntoElement {
+fn pair(left: impl IntoElement, right: impl IntoElement) -> impl IntoElement {
+    let column = || {
+        view().min_w(px(0.)).style_with(|s| {
+            if window().width.0 >= 560. {
+                s.flex_1()
+            } else {
+                s.w_full()
+            }
+        })
+    };
     view()
-        .flex_row()
-        .items_center()
-        .gap_1()
-        .child(caption(label))
-        .child(
-            input()
-                .label(message(label))
-                .w(px(75.))
-                .bg(rgb(0x344354))
-                .value(value)
-                .on_change(move |v: &str| value.set(v.to_owned())),
-        )
+        .style_with(|s| {
+            if window().width.0 >= 560. {
+                s.flex_row()
+            } else {
+                s
+            }
+        })
+        .gap(px(14.))
+        .child(column().child(left))
+        .child(column().child(right))
 }
 
-fn choice<T: Copy + PartialEq + 'static>(
+fn field(label: &'static str, control: impl IntoElement) -> impl IntoElement {
+    view()
+        .gap(px(6.))
+        .child(
+            caption(label)
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(|| rgb(palette().muted)),
+        )
+        .child(control)
+}
+
+fn number_field(
+    label: &'static str,
+    value: Signal<String>,
+    placeholder: &'static str,
+    dismiss: impl Fn() + 'static,
+) -> impl IntoElement {
+    field(
+        label,
+        input()
+            .label(message(label))
+            .placeholder(message(placeholder))
+            .placeholder_color(|| rgb(palette().subtle))
+            .caret_color(|| rgb(palette().action))
+            .select_text_on_focus(true)
+            .w_full()
+            .h(px(32.))
+            .px(px(10.))
+            .rounded(px(5.))
+            .border_1()
+            .border_color(|| rgb(palette().strong))
+            .bg(|| rgb(palette().sunken))
+            .text_size(px(13.))
+            .text_color(|| rgb(palette().text))
+            .app_class("focus-visible:outline-2")
+            .value(value)
+            .on_key_press(move |key: &str| {
+                if key == "Escape" {
+                    dismiss();
+                }
+            })
+            .on_change(move |v: &str| value.set(v.to_owned())),
+    )
+}
+
+fn select<T: Copy + PartialEq + 'static>(
+    label: &'static str,
+    value: Signal<T>,
+    variants: &'static [(T, &'static str)],
+) -> impl IntoElement {
+    field(
+        label,
+        dynamic(move || {
+            let items = variants
+                .iter()
+                .enumerate()
+                .map(|(i, (_, title))| (i.to_string(), message(title)))
+                .collect();
+            let current = value.get();
+            let selected = variants
+                .iter()
+                .position(|(item, _)| *item == current)
+                .unwrap_or_default();
+            heron_native_ui::choice(message(label), items, selected.to_string(), move |key| {
+                if let Some(&(item, _)) = key.parse::<usize>().ok().and_then(|i| variants.get(i)) {
+                    value.set(item);
+                }
+            })
+        }),
+    )
+}
+
+fn segments<T: Copy + PartialEq + 'static>(
     label: &'static str,
     value: Signal<T>,
     variants: &[(T, &'static str)],
@@ -305,29 +411,53 @@ fn choice<T: Copy + PartialEq + 'static>(
     let buttons = variants
         .iter()
         .copied()
-        .map(|(item, label)| {
+        .map(|(item, title)| {
+            let selected = move || value.get() == item;
             button()
-                .px(px(8.))
-                .py(px(4.))
+                .flex_1()
+                .min_w(px(0.))
+                .h_full()
                 .rounded(px(4.))
-                .style_with(move |s| {
-                    s.bg(rgb(if value.get() == item {
-                        0x45646c
+                .items_center()
+                .justify_center()
+                .selected(selected)
+                .accessibility_label(format!("{} · {}", message(label), message(title)))
+                .bg(move || {
+                    rgb(if selected() {
+                        palette().raised
                     } else {
-                        0x26313a
-                    }))
+                        palette().sunken
+                    })
                 })
+                .app_class("hover:opacity-80 active:opacity-70 focus-visible:outline-2")
                 .on_press(move || value.set(item))
-                .child(caption(label))
+                .child(
+                    caption(title)
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(move || {
+                            rgb(if selected() {
+                                palette().action
+                            } else {
+                                palette().muted
+                            })
+                        }),
+                )
         })
         .collect::<Vec<_>>();
-    view()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap_1()
-        .child(caption(label))
-        .child(buttons)
+    field(
+        label,
+        view()
+            .h(px(32.))
+            .flex_row()
+            .gap(px(2.))
+            .p(px(2.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(|| rgb(palette().strong))
+            .bg(|| rgb(palette().sunken))
+            .child(buttons),
+    )
 }
 
 /// A time-signature change starts a new bar, including changes within a bar.

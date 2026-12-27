@@ -1,4 +1,4 @@
-use super::{Shell, action, settings};
+use super::{Shell, dialog, settings};
 use crate::{
     document::{Edit, Snapshot},
     i18n::message,
@@ -6,12 +6,10 @@ use crate::{
 };
 use heron_native_ui::palette;
 use heron_project_document::StudioConfiguration;
-use nsh_base::button;
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
 mod form;
-mod navigation;
 
 #[derive(Clone, PartialEq, Eq)]
 struct Values {
@@ -110,97 +108,38 @@ pub(super) fn panel(shell: Rc<Shell>) -> impl IntoElement {
     let actions = view()
         .flex_row()
         .items_center()
-        .gap(px(9.))
+        .gap(px(8.))
+        .child(when(has_changes, move || {
+            dialog::secondary("Cancel", move || tab.set(Tab::Arrange))
+        }))
+        .child(
+            dialog::primary("Save changes", apply)
+                .disabled(move || busy.get() || !has_changes() || draft.values().is_none()),
+        );
+    // The workspace already shows errors in its persistent status line.
+    let heading = view()
+        .flex_row()
+        .items_center()
+        .gap(px(12.))
+        .child(settings::title(|| message("Session definition")).flex_1())
         .child(
             text(move || {
-                if !submitted.get() || busy.get() {
-                    return String::new();
-                }
-                let error = status.get();
-                if !error.is_empty() {
-                    error
-                } else if !has_changes() {
+                if submitted.get() && busy.get() {
+                    message("Saving…")
+                } else if submitted.get() && status.with(String::is_empty) && !has_changes() {
                     message("Changes saved")
                 } else {
                     String::new()
                 }
             })
-            .text_size(px(10.))
-            .text_color(move || {
-                rgb(if status.get().is_empty() {
-                    palette().input
-                } else {
-                    palette().record
-                })
-            }),
-        )
-        .child(when(has_changes, move || {
-            action("Cancel", move || tab.set(Tab::Arrange))
-        }))
-        .child(
-            button()
-                .h(px(25.))
-                .px(px(17.))
-                .rounded(px(13.))
-                .items_center()
-                .justify_center()
-                .accessibility_label(message("Save changes"))
-                .disabled(move || busy.get() || !has_changes() || draft.values().is_none())
-                .bg(move || {
-                    rgb(
-                        if has_changes() && !busy.get() && draft.values().is_some() {
-                            palette().text
-                        } else {
-                            palette().subtle
-                        },
-                    )
-                })
-                .on_press(apply)
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(7.))
-                        .child(navigation::save_icon())
-                        .child(
-                            text(move || {
-                                message(if submitted.get() && busy.get() {
-                                    "Saving…"
-                                } else {
-                                    "Save changes"
-                                })
-                            })
-                            .text_color(|| rgb(palette().canvas))
-                            .text_size(px(10.))
-                            .font_weight(FontWeight::BOLD),
-                        ),
-                ),
+            .text_size(px(12.))
+            .text_color(|| rgb(palette().action)),
         );
     view()
         .flex_1()
         .min_h(px(0.))
         .bg(|| rgb(palette().daw_canvas))
         .child(settings::header("Project settings", tab, actions))
-        .child(
-            view()
-                .flex_1()
-                .min_h(px(0.))
-                .style_with(|s| {
-                    if window().width.0 > 640. {
-                        s.flex_row()
-                    } else {
-                        s
-                    }
-                })
-                .child(navigation::categories())
-                .child(navigation::pages())
-                .child(
-                    scroll()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .min_h(px(0.))
-                        .child(form::general(draft)),
-                ),
-        )
+        .child(settings::body(heading, form::general(draft)))
         .into_element()
 }

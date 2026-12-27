@@ -53,7 +53,8 @@ fn create_from_welcome(path: &Path) -> Result<(), String> {
     // Use the explicit desktop Window path on every test host.
     config.environment.os = Os::Linux;
     config.environment.idiom = Idiom::Desktop;
-    config.viewport = Size::new(Points(1280.), Points(800.));
+    // Match the TSX Window so the headless host can reach the far right tools.
+    config.viewport = Size::new(Points(1120.), Points(740.));
     config.header_heights = nsh_core::NO_NATIVE_HEADER;
     config.data_dir = Some(path.parent().unwrap().join("nsh"));
     config.storage = Some(MemoryStorage::new([
@@ -69,6 +70,24 @@ fn create_from_welcome(path: &Path) -> Result<(), String> {
         app.press("label:New Studio")?;
         app.wait_for_within("label:Piano roll", WAIT)?;
         app.wait_for_within("text:Audio 1", WAIT)?;
+        // A single empty format-0 track is enough to preview a mapping.
+        let midi = path.with_extension("mid");
+        std::fs::write(
+            &midi,
+            b"MThd\0\0\0\x06\0\0\0\x01\x01\xe0MTrk\0\0\0\x04\0\xff\x2f\0",
+        )
+        .map_err(|e| e.to_string())?;
+        app.on_pick_paths(vec![midi])?;
+        app.press("label:Media browser")?;
+        app.wait_for_within("label:Import MIDI", WAIT)?;
+        app.press("label:Import MIDI")?;
+        app.wait_for_within("text:No instrument", WAIT)?;
+        app.press("label:MIDI Track 1 target")?;
+        app.press("text:Ignore")?;
+        app.wait_for_gone("text:No instrument", WAIT)?;
+        app.press_key("escape")?;
+        app.wait_for_gone("label:Import tempo and meter", WAIT)?;
+        app.press("label:Media browser")?;
         // Opening the list must focus its query. Enter commits the filtered
         // source to the channel and dismisses the entire picker.
         app.press("label:IN 1–2")?;
@@ -100,7 +119,22 @@ fn create_from_welcome(path: &Path) -> Result<(), String> {
         app.press_key("escape")?;
         app.press_window_close("workspace")?;
         app.wait_for_within("label:Save and continue", WAIT)?;
+        app.press_key("escape")?;
+        app.wait_for_gone("label:Save and continue", WAIT)?;
+        app.press_window_close("workspace")?;
+        app.wait_for_within("label:Save and continue", WAIT)?;
         app.press("label:Cancel")?;
+        app.wait_for_gone("label:Save and continue", WAIT)?;
+        app.press("text:File")?;
+        app.press("text:Bounce output")?;
+        app.wait_for_within("label:File format · MP3", WAIT)?;
+        app.press("label:File format · MP3")?;
+        app.wait_for_within("label:Bitrate mode · VBR", WAIT)?;
+        app.press("label:Bitrate mode · VBR")?;
+        app.wait_for_within("label:VBR quality (0–9)", WAIT)?;
+        app.wait_for_within("label:Export audio", WAIT)?;
+        app.press_key("escape")?;
+        app.wait_for_gone("label:Export audio", WAIT)?;
         app.wait_for_within("label:Piano roll", WAIT)?;
         app.press("label:Piano roll")?;
         app.wait_for_within("text:Velocity lane", WAIT)?;
@@ -111,6 +145,22 @@ fn create_from_welcome(path: &Path) -> Result<(), String> {
     } else {
         app.press("label:New Live")?;
         app.wait_for_within("text:Start Perform", WAIT)?;
+        app.press("text:Add Set")?;
+        app.wait_for_within("label:Name", WAIT)?;
+        app.press_keys(&["s", "e", "t"])?;
+        app.press("label:Cancel")?;
+        app.wait_for_gone("label:Name", WAIT)?;
+        app.press("text:Audio & MIDI devices")?;
+        app.wait_for_within("label:Sample rate", WAIT)?;
+        app.press("label:Sample rate")?;
+        app.press("text:96 kHz")?;
+        app.press("label:MIDI inputs and mappings")?;
+        app.wait_for_within("label:Refresh MIDI ports", WAIT)?;
+        app.press_key("escape")?;
+        app.wait_for_within("label:Apply to show", WAIT)?;
+        app.wait_for_within("text:96 kHz", WAIT)?;
+        app.press_key("escape")?;
+        app.wait_for_gone("label:Apply to show", WAIT)?;
     }
     drop(app);
     audio.host.close_and_wait().map_err(|e| e.to_string())

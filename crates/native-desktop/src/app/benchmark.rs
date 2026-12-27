@@ -1,4 +1,4 @@
-use super::{action, welcome};
+use super::dialog;
 use crate::{
     audio::AudioSession,
     builtin,
@@ -221,11 +221,32 @@ impl Benchmark {
             }
             let report = this.report.get();
             let again = this.clone();
-            let mut body = view().p(px(24.)).gap(px(16.));
+            let mut body = view().gap(px(12.));
             let next = match report {
                 None => {
-                    body=body.child(welcome::copy("Runs a short local test of DSP deadlines with bundled VST3 effects and the embedded native bridge. It does not use your audio devices or change the project.",14.))
-                        .child(heron_native_ui::heading(||message("Before you start"))).child(welcome::copy("Pause playback and close CPU-heavy apps for a representative result.",13.));
+                    let description = caption(
+                        "Runs a short local test of DSP deadlines with bundled VST3 effects and the embedded native bridge. It does not use your audio devices or change the project.",
+                    );
+                    let tip = caption(
+                        "Pause playback and close CPU-heavy apps for a representative result.",
+                    );
+                    body = body
+                        .child(description.text_size(px(13.)).line_height(px(20.)))
+                        .child(
+                            view()
+                                .gap(px(4.))
+                                .py(px(4.))
+                                .child(
+                                    caption("Before you start")
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                )
+                                .child(
+                                    tip.text_size(px(13.))
+                                        .line_height(px(20.))
+                                        .text_color(|| rgb(palette().muted)),
+                                ),
+                        );
                     "Run benchmark"
                 }
                 Some(Err(e)) => {
@@ -245,12 +266,45 @@ impl Benchmark {
                             "p99  {:.1}%     ·     {:.1}×     ·     {:.0} ms",
                             worst, r.dsp.overall_realtime_factor, r.dsp.duration_ms
                         )))
-                        .child(caption("Block deadline stability"));
+                        .child(
+                            caption("Block deadline stability")
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::SEMIBOLD),
+                        );
                     for s in &r.dsp.scenarios {
-                        body=body.child(view().py(px(6.)).border_b_1().border_color(||rgb(palette().border)).gap(px(3.)).child(text(message(&s.label)).font_weight(FontWeight::SEMIBOLD))
-                            .child(text(format!("{} Hz  ·  {} frames  ·  {} VST3  ·  {:.2} ms p99 / {:.2} ms  ·  {} / {} late",s.sample_rate,s.block_size,s.plugins,s.p99_block_ms,s.buffer_budget_ms,s.deadline_misses,s.measured_blocks)).text_size(px(12.))));
+                        let detail = format!(
+                            "{} Hz  ·  {} frames  ·  {} VST3  ·  {:.2} ms p99 / {:.2} ms  ·  {} / {} late",
+                            s.sample_rate,
+                            s.block_size,
+                            s.plugins,
+                            s.p99_block_ms,
+                            s.buffer_budget_ms,
+                            s.deadline_misses,
+                            s.measured_blocks
+                        );
+                        body = body.child(
+                            view()
+                                .py(px(6.))
+                                .border_b_1()
+                                .border_color(|| rgb(palette().border))
+                                .gap(px(3.))
+                                .child(
+                                    text(message(&s.label))
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                )
+                                .child(
+                                    text(detail)
+                                        .text_size(px(12.))
+                                        .text_color(|| rgb(palette().muted)),
+                                ),
+                        );
                     }
-                    body = body.child(caption("Embedded runtime bridge"));
+                    body = body.child(
+                        caption("Embedded runtime bridge")
+                            .text_size(px(14.))
+                            .font_weight(FontWeight::SEMIBOLD),
+                    );
                     for (title, m) in [
                         ("Embedded control payload", &r.requests),
                         ("Concurrent response routing", &r.concurrent),
@@ -259,6 +313,9 @@ impl Benchmark {
                         body = body.child(
                             view()
                                 .flex_row()
+                                .flex_wrap()
+                                .gap(px(6.))
+                                .items_center()
                                 .justify_between()
                                 .child(caption(title))
                                 .child(
@@ -274,13 +331,8 @@ impl Benchmark {
                     "Run again"
                 }
             };
-            body.child(
-                view()
-                    .flex_row()
-                    .justify_end()
-                    .child(action(next, move || again.run())),
-            )
-            .into_element()
+            body.child(dialog::actions().child(dialog::primary(next, move || again.run())))
+                .into_element()
         })
     }
 }

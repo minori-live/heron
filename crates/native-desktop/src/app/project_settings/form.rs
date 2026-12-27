@@ -1,97 +1,28 @@
 use super::*;
+use heron_native_ui::{
+    choice,
+    icons::{Icon, glyph},
+};
 use heron_project_document::PROJECT_SAMPLE_RATES;
-use navigation::eyebrow;
 use nsh_base::number_input;
 use nsh_core::element::input;
 
-fn note(label: &'static str, size: f32) -> impl IntoElement {
+fn note(label: &'static str) -> impl IntoElement {
     text(move || message(label))
-        .text_size(px(size))
+        .text_size(px(12.))
+        .line_height(px(17.))
         .text_color(|| rgb(palette().muted))
-}
-
-fn section(
-    title: &'static str,
-    kicker: &'static str,
-    description: &'static str,
-    controls: impl IntoElement,
-) -> impl IntoElement {
-    view()
-        .w_full()
-        .py(px(25.))
-        .border_b_1()
-        .border_color(|| rgb(palette().border))
-        .style_with(|s| {
-            if window().width.0 > 1120. {
-                s.flex_row().gap(px(48.))
-            } else {
-                s.gap(px(17.))
-            }
-        })
-        .child(
-            view()
-                .gap(px(7.))
-                .style_with(|s| {
-                    if window().width.0 > 1120. {
-                        s.w(px(230.)).flex_shrink_0()
-                    } else {
-                        s
-                    }
-                })
-                .child(eyebrow(kicker, true))
-                .child(
-                    text(move || message(title))
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::BOLD),
-                )
-                .child(note(description, 9.)),
-        )
-        .child(view().flex_1().min_w(px(0.)).child(controls))
 }
 
 fn field(label: &'static str, control: impl IntoElement) -> impl IntoElement {
     view()
-        .gap(px(7.))
-        .child(eyebrow(label, false))
+        .gap(px(6.))
+        .child(
+            text(move || message(label))
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD),
+        )
         .child(control)
-}
-
-fn pick(
-    label: &'static str,
-    options: Vec<(String, String)>,
-    selected: String,
-    change: impl Fn(&str) + 'static,
-) -> impl IntoElement {
-    heron_native_ui::choice_with_trigger(
-        message(label),
-        options,
-        move || selected.clone(),
-        |current| {
-            view()
-                .w_full()
-                .h(px(40.))
-                .px(px(12.))
-                .flex_row()
-                .items_center()
-                .rounded(px(10.))
-                .bg(|| rgb(palette().daw_raised))
-                .border_1()
-                .border_color(|| rgb(palette().strong))
-                .child(
-                    text(move || current.get())
-                        .flex_1()
-                        .truncate()
-                        .text_size(px(10.))
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(
-                    text("⌄")
-                        .text_size(px(13.))
-                        .text_color(|| rgb(palette().muted)),
-                )
-        },
-        change,
-    )
 }
 
 pub(super) fn general(draft: Draft) -> impl IntoElement {
@@ -102,13 +33,15 @@ pub(super) fn general(draft: Draft) -> impl IntoElement {
             .value(draft.name)
             .on_change(move |name: &str| draft.name.set(name.into()))
             .w_full()
-            .h(px(40.))
-            .px(px(12.))
-            .rounded(px(10.))
+            .h(px(32.))
+            .px(px(10.))
+            .rounded(px(5.))
             .border_1()
             .border_color(|| rgb(palette().strong))
-            .bg(|| rgb(palette().daw_raised))
-            .text_size(px(10.)),
+            .bg(|| rgb(palette().surface))
+            .caret_color(|| rgb(palette().action))
+            .app_class("focus-visible:outline-2")
+            .text_size(px(13.)),
     );
     let rate = field(
         "Sample rate",
@@ -116,8 +49,8 @@ pub(super) fn general(draft: Draft) -> impl IntoElement {
             let options = PROJECT_SAMPLE_RATES
                 .map(|r| (r.to_string(), format!("{},{:03} Hz", r / 1000, r % 1000)))
                 .into();
-            pick(
-                "Sample rate",
+            choice(
+                message("Sample rate"),
                 options,
                 draft.rate.get().to_string(),
                 move |s| {
@@ -128,6 +61,7 @@ pub(super) fn general(draft: Draft) -> impl IntoElement {
             )
         }),
     );
+    let step = "w-[30px] h-full items-center justify-center disabled:opacity-40 hover:opacity-75";
     let n = field(
         "Meter numerator",
         number_input()
@@ -136,24 +70,26 @@ pub(super) fn general(draft: Draft) -> impl IntoElement {
             .max(Some(32.))
             .step(1.)
             .accessibility_label(message("Meter numerator"))
-            .controls_right(true)
             .flex_row()
             .items_center()
-            .input_class("h-full flex-1 px-3 text-[10px]")
-            .controls_class("hidden")
+            .input_class("h-full flex-1 text-center text-[13px]")
+            .decrement_button_class(step)
+            .decrement_button(dynamic(|| glyph(Icon::Minus, 14., palette().muted)))
+            .increment_button_class(step)
+            .increment_button(dynamic(|| glyph(Icon::Plus, 14., palette().muted)))
             .w_full()
-            .h(px(40.))
-            .rounded(px(10.))
+            .h(px(32.))
+            .rounded(px(5.))
             .border_1()
             .border_color(|| rgb(palette().strong))
-            .bg(|| rgb(palette().daw_raised))
+            .bg(|| rgb(palette().surface))
             .on_change(move |v: &Option<f64>| draft.numerator.set(*v)),
     );
     let d = field(
         "Meter denominator",
         dynamic(move || {
-            pick(
-                "Meter denominator",
+            choice(
+                message("Meter denominator"),
                 [1, 2, 4, 8, 16, 32]
                     .map(|val| (val.to_string(), val.to_string()))
                     .into(),
@@ -167,22 +103,17 @@ pub(super) fn general(draft: Draft) -> impl IntoElement {
         }),
     );
     let audio = view()
-        .gap(px(7.))
+        .gap(px(6.))
         .child(rate)
-        .child(note("Existing assets remain unchanged.", 8.))
+        .child(note("Existing assets remain unchanged."))
         .child(
             view()
-                .mt(px(11.))
-                .gap(px(18.))
-                .style_with(|s| {
-                    if window().width.0 > 1120. {
-                        s.flex_row()
-                    } else {
-                        s
-                    }
-                })
-                .child(view().flex_1().min_w(px(0.)).child(n))
-                .child(view().flex_1().min_w(px(0.)).child(d)),
+                .mt(px(8.))
+                .flex_row()
+                .flex_wrap()
+                .gap(px(12.))
+                .child(view().flex_1().min_w(px(140.)).child(n))
+                .child(view().flex_1().min_w(px(140.)).child(d)),
         );
     let waveform = dynamic(move || {
         let options = vec![
@@ -194,73 +125,34 @@ pub(super) fn general(draft: Draft) -> impl IntoElement {
         } else {
             "separate"
         };
-        pick(
-            "Waveform channels",
+        choice(
+            message("Waveform channels"),
             options,
             selected.into(),
             move |value| draft.aggregate.set(value == "aggregate"),
         )
     });
     let display = view()
-        .gap(px(7.))
+        .gap(px(6.))
         .child(field("Waveform channels", waveform))
         .child(note(
             "Separate mode creates one lane per channel and remains compatible with future surround formats.",
-            8.,
         ));
-    let intro = view()
-        .max_w(px(900.))
-        .gap(px(8.))
-        .child(
-            text(|| {
-                format!(
-                    "{}    /    {}",
-                    message("Project").to_uppercase(),
-                    message("General").to_uppercase()
-                )
-            })
-            .text_color(|| rgb(palette().accent))
-            .text_size(px(8.))
-            .font_weight(FontWeight::BOLD),
-        )
-        .child(
-            text(|| message("General"))
-                .text_size(px(28.))
-                .font_weight(FontWeight::BOLD),
-        )
-        .child(note(
-            "Parameters stored inside this project and shared wherever it is opened.",
-            10.,
-        ));
-    let sections = view()
-        .max_w(px(900.))
-        .mt(px(25.))
-        .border_t_1()
-        .border_color(|| rgb(palette().border))
-        .child(section(
+    view()
+        .child(note("Parameters stored inside this project and shared wherever it is opened."))
+        .child(settings::form_row(
             "Project identity",
-            "Identity",
             "The name shown throughout the workspace and recent project list.",
             identity,
         ))
-        .child(section(
+        .child(settings::form_row(
             "Meter and audio basis",
-            "Session format",
             "Tempo is edited on the tempo track; these values define new media and the initial musical meter.",
             audio,
         ))
-        .child(section(
+        .child(settings::form_row(
             "Channel display",
-            "Waveforms",
             "Choose how multichannel audio is represented inside timeline clips.",
             display,
-        ));
-    view()
-        .style_with(|s| {
-            s.px(px((window().width.0 * 0.045).clamp(30., 68.)))
-                .pt(px(49.))
-                .pb(px(60.))
-        })
-        .child(intro)
-        .child(sections)
+        ))
 }

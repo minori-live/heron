@@ -1,6 +1,11 @@
 use super::*;
 use crate::i18n::caption;
-use nsh_core::element::input;
+use crate::{
+    app::dialog,
+    live::controls::{entry, field},
+};
+use heron_native_ui::choice;
+
 pub(in crate::live) fn routes(
     s: Rc<Session>,
     state: &State,
@@ -10,64 +15,86 @@ pub(in crate::live) fn routes(
     let Some(c) = state.rig.channels.iter().find(|c| c.id == channel) else {
         return view();
     };
-    let mut rows = view().gap_2().child(text(c.name.clone()));
+    let mut rows = view().gap(px(12.)).child(
+        text(c.name.clone())
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(px(14.)),
+    );
     let can_edit = !state.running && state.layer == "project";
-    if can_edit && !matches!(c.kind, ChannelKind::Master | ChannelKind::Output) {
-        rows = rows.child(caption("Output"));
-        let mut options = view().gap_1();
-        for dst in
-            state.rig.channels.iter().filter(|v| {
-                matches!(v.kind, ChannelKind::Aux | ChannelKind::Output) && v.id != c.id
-            })
-        {
+    if !matches!(c.kind, ChannelKind::Master | ChannelKind::Output) {
+        if can_edit {
             let id = c.id.clone();
-            let dest = dst.id.clone();
             let edit = s.clone();
-            let active = c.output.as_ref() == Some(&dst.id);
-            options = options.child(action(
-                format!("{}{}", if active { "✓ " } else { "" }, dst.name),
-                move || {
-                    edit.edit(vec![LiveEdit::Rig(RigEdit::RouteOutput {
-                        channel: id.clone(),
-                        output: Some(dest.clone()),
-                    })])
-                },
+            let outputs = state
+                .rig
+                .channels
+                .iter()
+                .filter(|v| {
+                    matches!(v.kind, ChannelKind::Aux | ChannelKind::Output) && v.id != c.id
+                })
+                .map(|dst| (dst.id.clone(), dst.name.clone()))
+                .collect();
+            rows = rows.child(field(
+                "Output",
+                choice(
+                    message("Output"),
+                    outputs,
+                    c.output.clone().unwrap_or_default(),
+                    move |dest| {
+                        edit.edit(vec![LiveEdit::Rig(RigEdit::RouteOutput {
+                            channel: id.clone(),
+                            output: Some(dest),
+                        })])
+                    },
+                ),
+            ));
+        } else if let Some(output) = &c.output {
+            rows = rows.child(field(
+                "Output",
+                text(labels::channel(&state.rig, output).to_owned()).text_size(px(13.)),
             ));
         }
-        rows = rows.child(options);
     }
-    if c.kind == ChannelKind::Output && can_edit {
+    if c.kind == ChannelKind::Output {
         let current = state.rig.outputs.get(&c.id).cloned().unwrap_or_default();
-        let mut ports = view().flex_row().app_class("flex-wrap").gap_1();
-        for n in (1..32).step_by(2) {
-            let occupied = state
-                .rig
-                .outputs
-                .iter()
-                .any(|(id, ports)| id != &c.id && ports.iter().any(|p| *p == n || *p == n + 1));
-            if occupied {
-                continue;
+        if can_edit {
+            let mut ports = Vec::new();
+            for n in (1..32).step_by(2) {
+                let occupied =
+                    state.rig.outputs.iter().any(|(id, ports)| {
+                        id != &c.id && ports.iter().any(|p| *p == n || *p == n + 1)
+                    });
+                if !occupied {
+                    ports.push((
+                        n.to_string(),
+                        message("HW {channels}").replace("{channels}", &format!("{n}–{}", n + 1)),
+                    ));
+                }
             }
             let id = c.id.clone();
             let edit = s.clone();
-            ports = ports.child(action(
-                format!(
-                    "{}HW {n}–{}",
-                    if current == [n, n + 1] { "✓ " } else { "" },
-                    n + 1
-                ),
-                move || {
-                    edit.edit(vec![LiveEdit::Rig(RigEdit::AssignOutput {
-                        channel: id.clone(),
-                        ports: vec![n, n + 1],
-                    })])
-                },
+            let selected = current.first().map(u32::to_string).unwrap_or_default();
+            rows = rows.child(field(
+                "Hardware output",
+                choice(message("Hardware output"), ports, selected, move |port| {
+                    if let Ok(n) = port.parse::<u32>() {
+                        edit.edit(vec![LiveEdit::Rig(RigEdit::AssignOutput {
+                            channel: id.clone(),
+                            ports: vec![n, n + 1],
+                        })])
+                    }
+                }),
             ));
+        } else {
+            let ports = current
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join("–");
+            rows = rows.child(field("Hardware output", text(ports).text_size(px(13.))));
         }
-        rows = rows.child(caption("Hardware output")).child(ports);
     }
     if c.kind == ChannelKind::Audio && can_edit {
-        rows = rows.child(caption("Input"));
         let route = state.rig.inputs.get(&c.id).cloned().unwrap_or_default();
         let chosen = signal(
             route
@@ -83,15 +110,12 @@ pub(in crate::live) fn routes(
             .gap_2()
             .items_center()
             .child(
-                input()
-                    .label(message("Input channels"))
-                    .w(px(100.))
-                    .h(px(28.))
-                    .bg(rgb(palette().sunken))
-                    .value(chosen)
-                    .on_change(move |v: &str| chosen.set(v.into())),
+                view()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .child(entry("Input channels", chosen, w)),
             )
-            .child(action("Apply input", move || {
+            .child(dialog::secondary("Apply input", move || {
                 let v = chosen.get_untracked();
                 let mut inputs = Vec::new();
                 for part in v.split([',', '–', '-', ' ']).filter(|x| !x.is_empty()) {
@@ -109,21 +133,57 @@ pub(in crate::live) fn routes(
                     inputs,
                 })]);
             }));
-        rows = rows.child(options);
+        rows = rows.child(field("Input", options));
     }
     if c.kind == ChannelKind::Instrument && can_edit {
-        rows = rows.child(action("MIDI inputs", move || {
-            w.sheet.set(Some(Sheet::Midi))
-        }));
+        rows = rows.child(field(
+            "Input",
+            dialog::secondary("MIDI inputs", move || w.sheet.set(Some(Sheet::Midi))),
+        ));
     }
-    for send in state.rig.sends.iter().filter(|se| se.source == c.id) {
+    let mut sends = state
+        .rig
+        .sends
+        .iter()
+        .filter(|se| se.source == c.id)
+        .peekable();
+    let destinations = state
+        .rig
+        .channels
+        .iter()
+        .filter(|d| {
+            can_edit
+                && !matches!(c.kind, ChannelKind::Master | ChannelKind::Output)
+                && matches!(d.kind, ChannelKind::Aux | ChannelKind::Output)
+                && d.id != channel
+                && !state
+                    .rig
+                    .sends
+                    .iter()
+                    .any(|se| se.source == channel && se.destination == d.id)
+        })
+        .collect::<Vec<_>>();
+    if sends.peek().is_some() || !destinations.is_empty() {
+        rows = rows.child(
+            view()
+                .pt(px(12.))
+                .border_t_1()
+                .border_color(rgb(palette().border))
+                .child(
+                    caption("Sends")
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD),
+                ),
+        );
+    }
+    for send in sends {
         let title = labels::channel(&state.rig, &send.destination).to_string();
         rows = rows.child(
             view()
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(text(title.clone()).flex_1())
+                .child(text(title.clone()).flex_1().truncate().text_size(px(13.)))
                 .child(switch(
                     s.clone(),
                     state,
@@ -144,7 +204,7 @@ pub(in crate::live) fn routes(
                 )),
         );
         if can_edit {
-            let mut tools = view().flex_row().gap_1();
+            let mut tools = view().flex_row().flex_wrap().gap(px(6.));
             for (name, tap) in [
                 ("Pre-fader", SendTap::Pre),
                 ("Post-fader", SendTap::Post),
@@ -173,21 +233,13 @@ pub(in crate::live) fn routes(
             })));
         }
     }
-    if can_edit && !matches!(c.kind, ChannelKind::Master | ChannelKind::Output) {
-        rows = rows.child(caption("Sends"));
-        for dst in state.rig.channels.iter().filter(|d| {
-            matches!(d.kind, ChannelKind::Aux | ChannelKind::Output)
-                && d.id != channel
-                && !state
-                    .rig
-                    .sends
-                    .iter()
-                    .any(|se| se.source == channel && se.destination == d.id)
-        }) {
+    if !destinations.is_empty() {
+        let mut buttons = view().flex_row().flex_wrap().gap_2();
+        for dst in destinations {
             let destination = dst.id.clone();
             let source = channel.clone();
             let edit = s.clone();
-            rows = rows.child(action(
+            buttons = buttons.child(action(
                 message("Send to {channel}").replace("{channel}", &dst.name),
                 move || {
                     edit.edit(vec![LiveEdit::Rig(RigEdit::AddSend(LiveSend {
@@ -199,6 +251,7 @@ pub(in crate::live) fn routes(
                 },
             ));
         }
+        rows = rows.child(buttons);
     }
     rows
 }
@@ -211,28 +264,35 @@ pub(in crate::live) fn remove(
     let id = w.channel.get_untracked();
     let name = labels::channel(&state.rig, &id).to_string();
     view()
-        .gap_2()
-        .child(text(name))
-        .child(action("Delete channel", move || {
-            let id = id.clone();
-            s.run(move |s| async move {
-                let rev = s.current()?.rig.revision;
-                let op = s.operation();
-                s.worker()?
-                    .with(move |d| d.edit(rev, &op, &[LiveEdit::RemoveChannel { id }]))
-                    .await?;
-                w.channel.set(
-                    s.current()?
-                        .rig
-                        .channels
-                        .iter()
-                        .find(|c| c.kind == ChannelKind::Master)
-                        .map(|c| c.id.clone())
-                        .unwrap_or_default(),
-                );
-                w.sheet.set(None);
-                Ok(())
-            })
-        }))
-        .child(action("Cancel", move || w.sheet.set(None)))
+        .gap(px(12.))
+        .child(
+            text(name)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(14.)),
+        )
+        .child(
+            dialog::actions()
+                .child(dialog::secondary("Cancel", move || w.sheet.set(None)))
+                .child(dialog::danger("Delete channel", move || {
+                    let id = id.clone();
+                    s.run(move |s| async move {
+                        let rev = s.current()?.rig.revision;
+                        let op = s.operation();
+                        s.worker()?
+                            .with(move |d| d.edit(rev, &op, &[LiveEdit::RemoveChannel { id }]))
+                            .await?;
+                        w.channel.set(
+                            s.current()?
+                                .rig
+                                .channels
+                                .iter()
+                                .find(|c| c.kind == ChannelKind::Master)
+                                .map(|c| c.id.clone())
+                                .unwrap_or_default(),
+                        );
+                        w.sheet.set(None);
+                        Ok(())
+                    })
+                })),
+        )
 }

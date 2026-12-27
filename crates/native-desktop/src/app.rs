@@ -16,6 +16,7 @@ mod benchmark;
 pub(crate) mod catalog;
 mod chrome;
 mod commands;
+pub(crate) mod dialog;
 mod effect_graph;
 mod help;
 mod performance;
@@ -26,6 +27,7 @@ mod shortcuts;
 mod surface;
 mod tour;
 mod welcome;
+pub(crate) use settings::form_row;
 pub(crate) use shortcuts::COMMANDS;
 
 pub(crate) fn window_attributes() -> WindowAttributes {

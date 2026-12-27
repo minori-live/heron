@@ -1,10 +1,10 @@
 use super::{
     Session,
-    controls::{Sheet, Workspace, pill},
+    controls::{Sheet, Workspace, entry, field, pill},
     worker::State,
 };
 use crate::{
-    app::action,
+    app::{action, dialog},
     i18n::{caption, message},
 };
 use heron_native_ui::{
@@ -13,7 +13,7 @@ use heron_native_ui::{
 };
 use heron_project_document::live::{FieldValue, LiveEdit, LiveLayer};
 use nsh_base::button;
-use nsh_core::{element::input, prelude::*};
+use nsh_core::prelude::*;
 use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -267,23 +267,40 @@ pub(super) fn fields(
     let p = palette();
     dynamic(move || {
         let channel = w.channel.get();
-        let mut rows = view()
-            .gap(px(0.))
-            .pt(px(12.))
-            .border_t_1()
-            .border_color(rgb(p.border))
-            .child(
-                text(format!(
-                    "{} · {}",
-                    super::labels::channel(&rig, &channel),
-                    message("Fields defined by")
-                ))
-                .text_xs()
-                .text_color(rgb(p.muted)),
-            );
-        if !edit {
-            rows=rows.child(view().my(px(8.)).child(caption("Edits affect the defining layer and every Set or Patch that inherits that field.").text_size(px(11.)).line_height(px(12.)).text_color(rgb(p.muted))));
-        }
+        let channel_name = super::labels::channel(&rig, &channel);
+        let can_override = edit && layer != "project";
+        let mut rows = if edit {
+            view().child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(12.))
+                    .pb(px(10.))
+                    .border_b_1()
+                    .border_color(rgb(p.border))
+                    .child(
+                        text(channel_name.to_owned())
+                            .flex_1()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(13.)),
+                    )
+                    .child(
+                        caption("Fields defined by")
+                            .w(px(120.))
+                            .text_size(px(12.))
+                            .text_color(rgb(p.muted)),
+                    )
+                    .child(can_override.then(|| view().w(px(116.)))),
+            )
+        } else {
+            view()
+                .pt(px(12.))
+                .border_t_1()
+                .border_color(rgb(p.border))
+                .child(text(format!("{} · {}", channel_name, message("Fields defined by"))).text_xs().text_color(rgb(p.muted)))
+                .child(view().my(px(8.)).child(caption("Edits affect the defining layer and every Set or Patch that inherits that field.").text_size(px(11.)).line_height(px(12.)).text_color(rgb(p.muted))))
+        };
         for (field, resolved) in &rig.fields {
             let (belongs, label) = match field {
                 Field::Channel { id, field: f } => (
@@ -319,23 +336,29 @@ pub(super) fn fields(
                 .unwrap_or_else(|| resolved.owner.clone());
             let mut row = view()
                 .flex_row()
-                .gap_1()
+                .gap(px(if edit { 12. } else { 4. }))
                 .items_center()
+                .when(edit, |v| v.min_h(px(if can_override { 40. } else { 32. })))
                 .child(
                     text(label)
-                        .text_size(px(11.))
-                        .line_height(px(12.))
+                        .text_size(px(if edit { 13. } else { 11. }))
+                        .line_height(px(if edit { 18. } else { 12. }))
                         .flex_1()
                         .truncate(),
                 )
-                .child(text(owner).text_size(px(11.)).line_height(px(12.)));
-            if edit && layer != "project" {
+                .child(
+                    text(owner)
+                        .text_size(px(if edit { 12. } else { 11. }))
+                        .line_height(px(if edit { 18. } else { 12. }))
+                        .when(edit, |v| v.w(px(120.)).truncate().text_color(rgb(p.muted))),
+                );
+            if can_override {
                 let session = s.clone();
                 let field = field.clone();
                 let layer = layer.clone();
                 let local = layer == resolved.owner;
                 let value = (!local).then(|| resolved.value.clone());
-                row = row.child(action(
+                row = row.child(view().w(px(116.)).child(action(
                     if local { "Revert" } else { "Override here" },
                     move || {
                         session.edit(vec![LiveEdit::SetField {
@@ -344,11 +367,11 @@ pub(super) fn fields(
                             value: value.clone(),
                         }])
                     },
-                ));
+                )));
             }
             rows = rows.child(row);
         }
-        if edit && layer != "project" {
+        if can_override {
             for plug in rig.plugins.iter().filter(|pl| pl.channel == channel) {
                 let field = Field::PluginState {
                     id: plug.id.clone(),
@@ -415,69 +438,14 @@ pub(super) fn edit_form(
             .or_else(|| sets.first().map(|l| l.id.clone()))
             .unwrap_or_default(),
     );
-    let mut form = view().gap_2();
-    if kind != Action::Delete {
-        form = form.child(caption("Name")).child(
-            input()
-                .label(message("Name"))
-                .value(name)
-                .on_change(move |v: &str| name.set(v.into()))
-                .border_1()
-                .border_color(rgb(palette().strong))
-                .p(px(5.)),
-        );
-    } else if let Some(l) = &local {
-        let patches = state
-            .layers
-            .iter()
-            .filter(|p| p.parent.as_deref() == Some(&l.id))
-            .collect::<Vec<_>>();
-        let count = state.overrides.get(&l.id).copied().unwrap_or_default()
-            + patches
-                .iter()
-                .filter_map(|p| state.overrides.get(&p.id))
-                .sum::<u64>();
-        form = form
-            .child(text(l.name.clone()))
-            .child(text(crate::i18n::formatted(
-                "{patches} child patches · {count} local field overrides",
-                &[
-                    ("patches", patches.len().to_string()),
-                    ("count", count.to_string()),
-                ],
-            )));
-    }
-    if kind == Action::NewPatch
-        || kind == Action::Copy && local.as_ref().is_some_and(|l| l.kind == "patch")
-    {
-        form = form
-            .child(caption("Destination set"))
-            .child(dynamic(move || {
-                let mut v = view().gap_1();
-                for set in &sets {
-                    let id = set.id.clone();
-                    v = v.child(
-                        button()
-                            .accessibility_label(set.name.clone())
-                            .h(px(27.))
-                            .bg(rgb(if parent.get() == id {
-                                palette().hover
-                            } else {
-                                palette().surface
-                            }))
-                            .on_press(move || parent.set(id.clone()))
-                            .child(text(set.name.clone())),
-                    );
-                }
-                v
-            }));
-    }
+    let mut form = view().gap(px(12.));
     let layers = state.layers.clone();
-    form.child(action(kind.title(), move || {
+    let existing = local.clone();
+    let commit = Rc::new(move || {
         let id = s.operation();
         let name = name.get_untracked().trim().to_owned();
         let parent = parent.get_untracked();
-        let old = local.clone();
+        let old = existing.clone();
         if kind != Action::Delete && name.is_empty() {
             return;
         }
@@ -552,5 +520,73 @@ pub(super) fn edit_form(
             w.sheet.set(None);
             Ok(())
         })
-    }))
+    });
+    if kind == Action::Delete {
+        if let Some(layer) = &local {
+            let patches = state
+                .layers
+                .iter()
+                .filter(|p| p.parent.as_deref() == Some(&layer.id))
+                .collect::<Vec<_>>();
+            let count = state.overrides.get(&layer.id).copied().unwrap_or_default()
+                + patches
+                    .iter()
+                    .filter_map(|p| state.overrides.get(&p.id))
+                    .sum::<u64>();
+            form = form
+                .child(
+                    text(layer.name.clone())
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(
+                    text(crate::i18n::formatted(
+                        "{patches} child patches · {count} local field overrides",
+                        &[
+                            ("patches", patches.len().to_string()),
+                            ("count", count.to_string()),
+                        ],
+                    ))
+                    .text_size(px(12.))
+                    .text_color(rgb(palette().muted)),
+                );
+        }
+    } else {
+        let submit = commit.clone();
+        form = form.child(field(
+            "Name",
+            entry("Name", name, w)
+                .auto_focus(true)
+                .select_text_on_focus(true)
+                .on_submit(move |_: &str| submit()),
+        ));
+    }
+    if kind == Action::NewPatch
+        || kind == Action::Copy && local.as_ref().is_some_and(|l| l.kind == "patch")
+    {
+        form = form.child(field(
+            "Destination set",
+            dynamic(move || {
+                heron_native_ui::choice(
+                    message("Destination set"),
+                    sets.iter()
+                        .map(|set| (set.id.clone(), set.name.clone()))
+                        .collect(),
+                    parent.get(),
+                    move |id| parent.set(id),
+                )
+            }),
+        ));
+    }
+    let confirm = if kind == Action::Delete {
+        dialog::danger(kind.title(), move || commit())
+    } else {
+        dialog::primary(kind.title(), move || commit())
+            .disabled(move || name.with(|name| name.trim().is_empty()))
+    };
+    form.child(
+        dialog::actions()
+            .child(dialog::secondary("Cancel", move || w.sheet.set(None)))
+            .child(confirm),
+    )
 }

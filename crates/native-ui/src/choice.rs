@@ -1,4 +1,7 @@
-use crate::{palette, search};
+use crate::{
+    icons::{Icon, glyph},
+    palette, search,
+};
 use nsh_base::{SelectEntry, SelectItem, select};
 use nsh_core::prelude::*;
 
@@ -23,6 +26,7 @@ pub fn choice(
                 .border_color(|| rgb(palette().strong))
                 .bg(|| rgb(palette().surface))
                 .flex_row()
+                .gap(px(6.))
                 .items_center()
                 .justify_between()
                 .child(
@@ -31,7 +35,7 @@ pub fn choice(
                         .truncate()
                         .flex_1(),
                 )
-                .child(text("⌄").text_size(px(12.)))
+                .child(dynamic(|| glyph(Icon::ChevronDown, 14., palette().muted)))
         },
         move |key| change(key.to_owned()),
     )
@@ -89,7 +93,7 @@ pub fn choice_with_trigger<T: IntoElement>(
         .offset(px(4.))
         .margin(px(8.))
         .popup_class(format!(
-            "min-w-[{}px] max-w-[320px] p-1 rounded-lg border border-[#{:06x}] bg-[#{:06x}] shadow-lg",
+            "min-w-[{}px] max-w-[440px] p-1 rounded-lg border border-[#{:06x}] bg-[#{:06x}] shadow-lg",
             if searchable { 260 } else { 180 },
             p.strong,
             p.raised

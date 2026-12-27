@@ -1,4 +1,4 @@
-use super::Shell;
+use super::{Shell, dialog};
 use crate::{
     app::{action, welcome},
     audio::AudioSession,
@@ -87,41 +87,224 @@ pub(super) fn section(title: &'static str, content: impl IntoElement) -> impl In
         .child(content)
 }
 
-pub(super) fn rail_button(
-    label: &'static str,
-    icon: Icon,
-    selected: impl Fn() -> bool + 'static,
-    press: impl Fn() + 'static,
-) -> impl IntoElement {
-    let selected = Rc::new(selected);
-    let style = selected.clone();
-    button()
-        .style_with(move |s| if style() { s.shadow_sm() } else { s })
-        .h(px(34.))
-        .w_full()
-        .px(px(10.))
-        .rounded(px(5.))
-        .bg(move || {
-            rgb(if selected() {
-                palette().daw_raised
-            } else {
-                palette().daw_panel
+// The category rail and the page tabs keep navigation usable alongside a
+// two-column form. At small widths the rail becomes a horizontal strip.
+fn categories(page: Signal<Page>) -> impl IntoElement {
+    let compact = computed(|| window().width.0 < 680.);
+    dynamic(move || {
+        let horizontal = compact.get();
+        let entries = CATEGORIES
+            .into_iter()
+            .enumerate()
+            .map(|(i, (label, hint, icon, first))| {
+                let active = move || info(page.get()).1 == i;
+                button()
+                    .min_h(px(if horizontal { 32. } else { 38. }))
+                    .flex_shrink_0()
+                    .px(px(10.))
+                    .rounded(px(6.))
+                    .justify_center()
+                    .selected(active)
+                    .app_class("focus-visible:outline-2 hover:opacity-80 active:opacity-70")
+                    .bg(move || {
+                        rgb(if active() {
+                            palette().daw_raised
+                        } else {
+                            palette().daw_panel
+                        })
+                    })
+                    .accessibility_label(message(label))
+                    .tooltip(text(move || message(hint)).into_element())
+                    .on_press(move || page.set(first))
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap(px(10.))
+                            .items_center()
+                            .child(dynamic(move || {
+                                glyph(
+                                    icon,
+                                    16.,
+                                    if active() {
+                                        palette().action
+                                    } else {
+                                        palette().muted
+                                    },
+                                )
+                            }))
+                            .child(
+                                text(move || message(label))
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(move || {
+                                        rgb(if active() {
+                                            palette().text
+                                        } else {
+                                            palette().muted
+                                        })
+                                    }),
+                            ),
+                    )
+                    .into_element()
             })
+            .collect::<Vec<_>>();
+        let list = view().gap(px(4.)).child(entries);
+        let rail = scroll()
+            .flex_shrink_0()
+            .bg(|| rgb(palette().daw_panel))
+            .border_color(|| rgb(palette().border));
+        if horizontal {
+            rail.horizontal()
+                .h(px(48.))
+                .border_b_1()
+                .child(list.flex_row().px(px(12.)).py(px(8.)))
+        } else {
+            rail.w(move || px(if window().width.0 < 900. { 148. } else { 176. }))
+                .border_r_1()
+                .child(list.px(px(10.)).py(px(20.)))
+        }
+    })
+}
+
+fn pages(page: Signal<Page>) -> impl IntoElement {
+    let category = computed(move || info(page.get()).1);
+    dynamic(move || {
+        let i = category.get();
+        let mut pages = PAGES
+            .into_iter()
+            .filter(|(_, parent, _, _)| *parent == i)
+            .peekable();
+        let first = pages.next()?;
+        if pages.peek().is_none() {
+            return Some(title(move || message(first.2)).into_element());
+        }
+        let tabs = std::iter::once(first)
+            .chain(pages)
+            .map(|(id, _, label, hint)| {
+                let selected = move || page.get() == id;
+                button()
+                    .min_h(px(36.))
+                    .px(px(12.))
+                    .items_center()
+                    .justify_center()
+                    .border_b(px(2.))
+                    .border_color(move || {
+                        rgb(if selected() {
+                            palette().action
+                        } else {
+                            palette().daw_canvas
+                        })
+                    })
+                    .app_class("focus-visible:outline-2 hover:opacity-80 active:opacity-70")
+                    .accessibility_label(message(label))
+                    .selected(selected)
+                    .when(!hint.is_empty(), |b| {
+                        b.tooltip(text(move || message(hint)).into_element())
+                    })
+                    .on_press(move || page.set(id))
+                    .child(
+                        text(move || message(label))
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(move || {
+                                rgb(if selected() {
+                                    palette().text
+                                } else {
+                                    palette().muted
+                                })
+                            }),
+                    )
+                    .into_element()
+            })
+            .collect::<Vec<_>>();
+        Some(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(px(8.))
+                .child(title(move || message(CATEGORIES[i].0)).flex_1())
+                .child(view().flex_row().flex_wrap().gap(px(4.)).child(tabs))
+                .into_element(),
+        )
+    })
+}
+
+pub(super) fn title(label: impl Fn() -> String + 'static) -> nsh_core::element::Text {
+    text(label)
+        .text_size(px(18.))
+        .font_weight(FontWeight::BOLD)
+        .text_color(|| rgb(palette().text))
+}
+
+pub(super) fn body(heading: impl IntoElement, content: impl IntoElement) -> impl IntoElement {
+    let column = || {
+        view()
+            .w_full()
+            .max_w(px(912.))
+            .self_center()
+            .style_with(|s| s.px(px(if window().width.0 < 900. { 20. } else { 32. })))
+    };
+    view()
+        .flex_1()
+        .min_w(px(0.))
+        .min_h(px(0.))
+        .child(
+            column()
+                .flex_shrink_0()
+                .pt(px(20.))
+                .pb(px(12.))
+                .child(heading),
+        )
+        .child(
+            scroll()
+                .flex_1()
+                .min_h(px(0.))
+                .child(column().pb(px(32.)).child(content)),
+        )
+}
+
+pub(crate) fn form_row(
+    title: &'static str,
+    hint: &'static str,
+    content: impl IntoElement,
+) -> impl IntoElement {
+    let wide = || window().width.0 >= 736.;
+    view()
+        .mt(px(16.))
+        .pt(px(16.))
+        .border_t_1()
+        .border_color(|| rgb(palette().border))
+        .style_with(move |s| {
+            if wide() {
+                s.flex_row().gap(px(28.))
+            } else {
+                s.gap(px(12.))
+            }
         })
-        .accessibility_label(message(label))
-        .on_press(press)
         .child(
             view()
-                .w_full()
-                .flex_row()
-                .gap(px(9.))
-                .items_center()
-                .child(dynamic(move || glyph(icon, 16., palette().muted)))
+                .gap(px(5.))
+                .style_with(move |s| {
+                    if wide() {
+                        s.w(px(if window().width.0 < 900. { 184. } else { 224. }))
+                            .flex_shrink_0()
+                    } else {
+                        s
+                    }
+                })
                 .child(
-                    text(move || message(label))
-                        .text_size(px(9.))
-                        .text_color(|| rgb(palette().text)),
-                ),
+                    text(move || message(title))
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(welcome::copy(hint, 12.).line_height(px(17.))),
+        )
+        .child(
+            view()
+                .min_w(px(0.))
+                .style_with(move |s| if wide() { s.flex_1() } else { s })
+                .child(content),
         )
 }
 
@@ -131,48 +314,38 @@ pub(super) fn header(
     actions: impl IntoElement,
 ) -> impl IntoElement {
     view()
-        .h(px(60.))
+        .min_h(px(56.))
+        .py(px(10.))
         .flex_shrink_0()
         .px(px(16.))
         .flex_row()
+        .flex_wrap()
         .items_center()
-        .gap(px(14.))
+        .gap(px(12.))
         .bg(|| rgb(palette().surface))
         .border_b_1()
         .border_color(|| rgb(palette().border))
         .child(
             button()
                 .w(px(32.))
-                .h(px(26.))
-                .rounded(px(13.))
-                .bg(|| rgb(palette().sunken))
+                .h(px(32.))
+                .rounded(px(6.))
+                .bg(|| rgb(palette().raised))
+                .border_1()
+                .border_color(|| rgb(palette().border))
                 .items_center()
                 .justify_center()
+                .app_class("focus-visible:outline-2 hover:opacity-80 active:opacity-70")
                 .accessibility_label(message("Back"))
                 .on_press(move || tab.set(Tab::Arrange))
-                .child(dynamic(|| glyph(Icon::ArrowLeft, 15., palette().text))),
+                .child(dynamic(|| glyph(Icon::ArrowLeft, 16., palette().text))),
         )
         .child(
-            view()
+            text(move || message(label))
                 .flex_1()
-                .gap(px(3.))
-                .child(
-                    text(move || {
-                        if label == "System settings" {
-                            "HERON / SYSTEM"
-                        } else {
-                            "HERON / PROJECT"
-                        }
-                    })
-                    .text_size(px(8.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(|| rgb(palette().accent)),
-                )
-                .child(
-                    text(move || message(label))
-                        .text_size(px(16.))
-                        .font_weight(FontWeight::BOLD),
-                ),
+                .min_w(px(120.))
+                .text_size(px(16.))
+                .font_weight(FontWeight::SEMIBOLD),
         )
         .child(actions)
 }
@@ -208,127 +381,6 @@ pub(super) fn panel(
     let shortcuts = shell.shortcuts;
     let tour = shell.tour;
     let analysis = shell.analysis_open;
-    let rail = view()
-        .style_with(|s| {
-            s.w(px(if window().width.0 <= 1120. {
-                150.
-            } else {
-                174.
-            }))
-        })
-        .flex_shrink_0()
-        .bg(|| rgb(palette().daw_panel))
-        .border_r_1()
-        .border_color(|| rgb(palette().border))
-        .px(px(11.))
-        .py(px(24.))
-        .gap_1()
-        .child(heron_native_ui::caption(|| {
-            message("Settings").to_uppercase()
-        }))
-        .child(
-            CATEGORIES
-                .into_iter()
-                .enumerate()
-                .map(|(i, (label, _, icon, first))| {
-                    rail_button(
-                        label,
-                        icon,
-                        move || info(page.get()).1 == i,
-                        move || page.set(first),
-                    )
-                })
-                .collect::<Vec<_>>(),
-        );
-    let rail = rail.child(
-        text(concat!("HERON / BUILD ", env!("CARGO_PKG_VERSION")))
-            .mt(px(20.))
-            .pl(px(8.))
-            .text_size(px(7.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(|| rgb(palette().subtle)),
-    );
-    let sub = dynamic(move || {
-        let i = info(page.get()).1;
-        view()
-            .style_with(|s| {
-                s.w(px(if window().width.0 <= 1120. {
-                    174.
-                } else {
-                    194.
-                }))
-            })
-            .flex_shrink_0()
-            .bg(|| rgb(palette().daw_surface))
-            .border_r_1()
-            .border_color(|| rgb(palette().border))
-            .px(px(11.))
-            .py(px(24.))
-            .gap(px(5.))
-            .child(heron_native_ui::caption(move || {
-                message(CATEGORIES[i].0).to_uppercase()
-            }))
-            .child(
-                text(move || message(CATEGORIES[i].1))
-                    .mb(px(12.))
-                    .px(px(9.))
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::BOLD),
-            )
-            .child(
-                PAGES
-                    .into_iter()
-                    .filter(|(_, category, _, _)| *category == i)
-                    .map(|(id, _, label, desc)| {
-                        button()
-                            .style_with(move |s| if id == page.get() { s.shadow_sm() } else { s })
-                            .min_h(px(45.))
-                            .px(px(9.))
-                            .rounded(px(7.))
-                            .bg(move || {
-                                rgb(if id == page.get() {
-                                    palette().daw_raised
-                                } else {
-                                    palette().daw_surface
-                                })
-                            })
-                            .on_press(move || page.set(id))
-                            .child(
-                                view()
-                                    .w_full()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .child(dynamic(move || {
-                                        glyph(
-                                            match id {
-                                                Page::Devices => Icon::Cable,
-                                                Page::Recording => Icon::CircleDot,
-                                                Page::MidiControls => Icon::SlidersHorizontal,
-                                                Page::Mixer => Icon::Gauge,
-                                                _ => CATEGORIES[i].2,
-                                            },
-                                            16.,
-                                            palette().muted,
-                                        )
-                                    }))
-                                    .child(
-                                        view()
-                                            .flex_1()
-                                            .min_w(px(0.))
-                                            .gap(px(4.))
-                                            .child(
-                                                text(move || message(label))
-                                                    .text_size(px(9.))
-                                                    .font_weight(FontWeight::SEMIBOLD),
-                                            )
-                                            .child(welcome::copy(desc, 7.)),
-                                    ),
-                            )
-                    })
-                    .collect::<Vec<_>>(),
-            )
-    });
     let keys = shell.clone();
     let midi = crate::studio::midi_control::panel(
         shell.studio.clone(),
@@ -350,26 +402,8 @@ pub(super) fn panel(
     let engine = audio.clone();
     let record = shell.studio.clone();
     let on = move |p| tab.get() == Tab::Settings && page.get() == p;
-    let body = view()
-        .style_with(|s| {
-            s.px(px((window().width.0 * 0.045).clamp(30., 68.)))
-                .pt(px(38.))
-                .pb(px(60.))
-        })
-        .gap(px(16.))
-        .child(heron_native_ui::caption(move || {
-            let (_, i, label, _) = info(page.get());
-            format!(
-                "{}   /   {}",
-                message(CATEGORIES[i].0).to_uppercase(),
-                message(label).to_uppercase()
-            )
-        }))
-        .child(
-            text(move || message(info(page.get()).2))
-                .text_size(px(26.))
-                .font_weight(FontWeight::BOLD),
-        )
+    let content = view()
+        .gap(px(12.))
         .child(when(
             move || on(Page::Devices),
             move || {
@@ -491,27 +525,24 @@ pub(super) fn panel(
                         .flex_row()
                         .gap(px(8.))
                         .items_center()
-                        .child(action("Cancel", move || tab.set(Tab::Arrange)))
+                        .child(dialog::secondary("Cancel", move || tab.set(Tab::Arrange)))
                         .child(
-                            button()
-                                .h(px(26.))
-                                .px(px(14.))
-                                .rounded(px(14.))
-                                .items_center()
-                                .justify_center()
-                                .disabled(move || !can_apply.get() || (live.get() && !ready.get()))
-                                .bg(|| rgb(palette().text))
-                                .on_press(move || apply.update(|v| *v += 1))
-                                .child(
-                                    text(|| message("Apply audio"))
-                                        .text_size(px(11.))
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(|| rgb(palette().canvas)),
-                                ),
+                            dialog::primary("Apply audio", move || apply.update(|v| *v += 1))
+                                .disabled(move || !can_apply.get() || (live.get() && !ready.get())),
                         )
                         .into_element()
+                } else if matches!(
+                    page.get(),
+                    Page::Engine
+                        | Page::Recording
+                        | Page::Shortcuts
+                        | Page::MidiInput
+                        | Page::MidiControls
+                ) {
+                    // Applying changes on these pages is a separate action.
+                    dialog::secondary("Close", move || tab.set(Tab::Arrange)).into_element()
                 } else {
-                    action("Done", move || tab.set(Tab::Arrange)).into_element()
+                    dialog::primary("Done", move || tab.set(Tab::Arrange)).into_element()
                 }
             }),
         ))
@@ -519,9 +550,14 @@ pub(super) fn panel(
             view()
                 .flex_1()
                 .min_h(px(0.))
-                .flex_row()
-                .child(rail)
-                .child(sub)
-                .child(scroll().flex_1().min_w(px(0.)).child(body)),
+                .style_with(|s| {
+                    if window().width.0 < 680. {
+                        s
+                    } else {
+                        s.flex_row()
+                    }
+                })
+                .child(categories(page))
+                .child(body(pages(page), content)),
         )
 }

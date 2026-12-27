@@ -6,7 +6,10 @@ use heron_dsp_runtime::protocol::{
 };
 use nsh_core::prelude::*;
 
-use crate::{app::action, audio::AudioSession};
+use crate::{
+    app::{action, form_row as row},
+    audio::AudioSession,
+};
 
 #[derive(Clone, Copy)]
 struct Selection {
@@ -293,42 +296,6 @@ pub fn panel(
         )
 }
 
-fn row(title: &'static str, hint: &'static str, content: impl IntoElement) -> impl IntoElement {
-    view()
-        .py(px(25.))
-        .gap(px(48.))
-        .style_with(|s| {
-            if window().width.0 < 920. {
-                s
-            } else {
-                s.flex_row()
-            }
-        })
-        .border_t_1()
-        .border_color(|| rgb(heron_native_ui::palette().border))
-        .child(
-            view()
-                .style_with(|s| {
-                    if window().width.0 < 920. {
-                        s
-                    } else {
-                        s.w(px(230.))
-                    }
-                })
-                .gap_1()
-                .child(
-                    crate::i18n::caption(title)
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(
-                    crate::i18n::caption(hint)
-                        .text_size(px(11.))
-                        .text_color(|| rgb(heron_native_ui::palette().muted)),
-                ),
-        )
-        .child(view().flex_1().min_w(px(0.)).child(content))
-}
 fn device_list(selection: Selection, input: bool) -> impl IntoElement {
     dynamic(move || {
         let list = selection

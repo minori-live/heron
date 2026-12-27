@@ -75,8 +75,11 @@ declarations. Exercise the embedded source with `nsh-testing` for failures
 that depend on mounting, event dispatch and navigation. The
 `tsx_welcome_creates_studio_and_live_projects` test uses a child process per
 temporary profile, in-memory NSH preferences and a controlled save picker.
-It creates Studio and Live projects from the start page. In Studio it adds a
-track, cancels a close with unsaved changes and opens the piano roll.
+It creates Studio and Live projects from the start page. In Studio it previews
+a MIDI import, changes the target to Ignore, adds a track, cancels a close
+with unsaved changes, switches bounce to MP3 with
+variable bitrate and opens the piano roll. In Live it cancels a new set and
+checks that a pending sample rate survives a visit to MIDI settings.
 Avoid real user data and hardware dependencies in deterministic tests.
 
 Headless evidence does not establish platform window placement, native editor

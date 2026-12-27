@@ -1,13 +1,13 @@
 use super::{Session, capture, hierarchy, mixer, worker::State};
 use crate::{
-    app::action,
-    i18n::{caption, message},
+    app::{action, dialog},
+    i18n::message,
 };
 use heron_native_ui::{
     icons::{Icon, glyph},
     palette,
 };
-use nsh_base::{button, dialog};
+use nsh_base::button;
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
@@ -32,6 +32,7 @@ pub(super) struct Workspace {
     pub right: Signal<bool>,
     pub channel: Signal<String>,
     pub sheet: Signal<Option<Sheet>>,
+    pub device_draft: Signal<Option<super::hardware::Draft>>,
     pub selected: Signal<String>,
     pub switch_to: Signal<String>,
     pub mixer_width: Signal<f32>,
@@ -45,6 +46,7 @@ impl Workspace {
             left: signal(true),
             right,
             sheet: signal(None),
+            device_draft: signal(None),
             channel: signal("audio-1".into()),
             selected: signal("project".into()),
             mixer_width: signal(520.),
@@ -108,6 +110,51 @@ pub(super) fn tool(
         .tooltip(text(message(label)).into_element())
         .on_press(cb)
         .child(glyph(icon, 16., if active { p.action } else { p.subtle }))
+}
+
+pub(super) fn field(label: &'static str, control: impl IntoElement) -> impl IntoElement {
+    view()
+        .w_full()
+        .flex_row()
+        .items_center()
+        .gap(px(12.))
+        .child(
+            text(message(label))
+                .w(px(110.))
+                .flex_shrink_0()
+                .text_size(px(12.))
+                .text_color(rgb(palette().muted)),
+        )
+        .child(view().flex_1().min_w(px(0.)).child(control))
+}
+
+pub(super) fn entry(
+    label: &'static str,
+    value: Signal<String>,
+    w: Workspace,
+) -> nsh_core::element::Input {
+    let p = palette();
+    nsh_core::element::input()
+        .label(message(label))
+        .value(value)
+        .on_change(move |v: &str| value.set(v.to_owned()))
+        // NSH gives Escape to the focused text input before modal navigation.
+        .on_key_press(move |key: &str| {
+            if key == "Escape" {
+                w.sheet.set(None);
+            }
+        })
+        .w_full()
+        .h(px(32.))
+        .px(px(10.))
+        .rounded(px(5.))
+        .bg(rgb(p.sunken))
+        .border_1()
+        .border_color(rgb(p.strong))
+        .app_class(format!("focus:border-[#{:06x}]", p.action))
+        .caret_color(rgb(p.action))
+        .text_size(px(13.))
+        .text_color(rgb(p.text))
 }
 
 pub(super) fn document(s: Rc<Session>, state: State, w: Workspace) -> impl IntoElement {
@@ -294,15 +341,31 @@ pub(super) fn document(s: Rc<Session>, state: State, w: Workspace) -> impl IntoE
                 Sheet::Switch => "Activate patch",
                 Sheet::Layer(a) => a.title(),
             };
+            let close = popup.clone();
+            let dismiss = move || {
+                let parent = (sheet == Sheet::Midi).then(|| {
+                    if w.device_draft.with_untracked(Option::is_some) {
+                        Sheet::Devices
+                    } else {
+                        Sheet::Routing
+                    }
+                });
+                w.sheet.set(parent);
+                if close.midi_learn.get_untracked().is_some() {
+                    close.run(|s| async move {
+                        super::midi::configure(&s.audio, &[]).await?;
+                        s.midi_learn.set(None);
+                        Ok(())
+                    });
+                }
+            };
             let inner = match sheet {
-                Sheet::Devices => view()
-                    .gap_2()
-                    .child(super::hardware::choices(popup.clone(), w))
-                    .child(action("MIDI inputs and mappings", move || {
-                        w.sheet.set(Some(Sheet::Midi))
-                    }))
+                Sheet::Devices => super::hardware::choices(popup.clone(), w).into_element(),
+                Sheet::Midi => view()
+                    .gap(px(12.))
+                    .child(super::midi::panel(popup.clone(), &state))
+                    .child(dialog::actions().child(dialog::secondary("Done", dismiss.clone())))
                     .into_element(),
-                Sheet::Midi => super::midi::panel(popup.clone(), &state).into_element(),
                 Sheet::Insert => {
                     super::slots::rack(popup.clone(), &state, w.channel.get_untracked())
                         .into_element()
@@ -319,56 +382,35 @@ pub(super) fn document(s: Rc<Session>, state: State, w: Workspace) -> impl IntoE
                     hierarchy::edit_form(popup.clone(), &state, w, kind).into_element()
                 }
             };
-            let close = popup.clone();
-            let dismiss = Rc::new(move || {
-                w.sheet.set(None);
-                if close.midi_learn.get_untracked().is_some() {
-                    close.run(|s| async move {
-                        super::midi::configure(&s.audio, &[]).await?;
-                        s.midi_learn.set(None);
-                        Ok(())
-                    });
-                }
-            });
-            let cancel = dismiss.clone();
-            Some(
-                dialog()
-                    .label(message(heading))
-                    .on_cancel(move || cancel())
-                    .child(
-                        view()
-                            .w_full()
-                            .h_full()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                view()
-                                    .w(px(window().width.0.min(590.)))
-                                    .max_h(px((window().height.0 - 40.).max(160.)))
-                                    .bg(rgb(p.surface))
-                                    .border_1()
-                                    .border_color(rgb(p.strong))
-                                    .rounded(px(6.))
-                                    .child(
-                                        view()
-                                            .h(px(42.))
-                                            .px(px(12.))
-                                            .flex_row()
-                                            .items_center()
-                                            .border_b_1()
-                                            .border_color(rgb(p.border))
-                                            .child(caption(heading).flex_1())
-                                            .child(tool(
-                                                "Close",
-                                                Icon::ArrowLeft,
-                                                false,
-                                                move || dismiss(),
-                                            )),
-                                    )
-                                    .child(scroll().child(view().p(px(14.)).gap_2().child(inner))),
-                            ),
-                    ),
-            )
+            let width = match sheet {
+                Sheet::Layer(_) | Sheet::RemoveChannel => 440.,
+                Sheet::Leave | Sheet::Switch => 550.,
+                Sheet::Devices | Sheet::Fields | Sheet::Routing => 540.,
+                Sheet::Midi | Sheet::Parameters => 680.,
+                Sheet::Insert | Sheet::Capture => 600.,
+            };
+            let busy = popup.busy;
+            let status = popup.status;
+            let content = view()
+                .gap(px(10.))
+                .disabled(move || busy.get())
+                .child(inner)
+                .child(when(
+                    move || !status.with(String::is_empty),
+                    move || {
+                        text(move || status.get())
+                            .text_size(px(12.))
+                            .text_color(|| rgb(palette().warning))
+                            .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
+                    },
+                ));
+            Some(dialog::guarded(
+                heading,
+                width,
+                move || busy.get(),
+                dismiss,
+                content,
+            ))
         }))
 }
 

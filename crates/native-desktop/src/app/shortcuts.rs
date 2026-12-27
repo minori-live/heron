@@ -1,5 +1,6 @@
-use super::action;
+use super::dialog;
 use crate::i18n::{caption, message};
+use heron_native_ui::palette;
 use nsh_core::{
     element::{KeyOptions, desktop::MenuItem, input, keystroke_label, on_key_with},
     keymap::{Keystroke, When},
@@ -132,9 +133,13 @@ impl Bindings {
         self.0.with(|m| key_for(m, id, default).to_owned())
     }
     pub fn settings(self, status: Signal<String>) -> impl IntoElement {
-        let mut buttons = view().gap_1().child(caption(
-            "Use mod for Command or Ctrl. Leave a shortcut blank to clear it.",
-        ));
+        let mut buttons = view().gap(px(8.)).child(
+            caption("Use mod for Command or Ctrl. Leave a shortcut blank to clear it.")
+                .text_size(px(13.))
+                .line_height(px(20.))
+                .text_color(|| rgb(palette().muted))
+                .mb(px(6.)),
+        );
         let mut entries = Vec::new();
         for &(id, label, default) in COMMANDS {
             let draft = signal(self.get(id, default));
@@ -144,28 +149,44 @@ impl Bindings {
                     .flex_row()
                     .gap_2()
                     .items_center()
-                    .child(caption(label).w(px(185.)))
+                    .child(
+                        caption(label)
+                            .text_size(px(13.))
+                            .flex_1()
+                            .min_w(px(0.))
+                            .max_w(px(244.)),
+                    )
                     .child(
                         input()
                             .label(message(label))
                             .value(draft)
-                            .w(px(180.))
-                            .bg(|| rgb(heron_native_ui::palette().sunken))
+                            .flex_1()
+                            .min_w(px(0.))
+                            .max_w(px(340.))
+                            .h(px(32.))
+                            .px(px(10.))
+                            .rounded(px(5.))
+                            .text_size(px(13.))
+                            .border_1()
+                            .border_color(|| rgb(palette().strong))
+                            .bg(|| rgb(palette().sunken))
+                            .text_color(|| rgb(palette().text))
+                            .caret_color(|| rgb(palette().action))
+                            .app_class("focus-visible:outline-2")
                             .on_change(move |s: &str| draft.set(s.into())),
                     ),
             );
         }
         let defaults = entries.clone();
         buttons.child(
-            view()
-                .flex_row()
-                .gap_2()
-                .child(action("Restore defaults", move || {
+            dialog::actions()
+                .justify_start()
+                .child(dialog::secondary("Restore defaults", move || {
                     for &(_, default, draft) in &defaults {
                         draft.set(default.into());
                     }
                 }))
-                .child(action("Apply shortcuts", move || {
+                .child(dialog::primary("Apply shortcuts", move || {
                     let values = entries
                         .iter()
                         .filter_map(|&(id, default, draft)| {

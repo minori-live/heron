@@ -1,3 +1,4 @@
+use super::dialog;
 use crate::{
     audio::AudioSession,
     i18n::{caption, formatted, message},
@@ -7,7 +8,10 @@ use heron_dsp_runtime::protocol::{
     CompiledGraphNodeKind as Kind, CompiledGraphPluginState, CompiledGraphSignalWidth,
     ControlCommand, ControlResult,
 };
-use heron_native_ui::palette;
+use heron_native_ui::{
+    icons::{Icon, glyph},
+    palette,
+};
 use nsh_core::prelude::*;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -24,7 +28,10 @@ enum State {
     Error(String),
 }
 
-pub(super) fn panel(audio: Arc<AudioSession>) -> impl IntoElement {
+pub(super) fn overlay(
+    audio: Arc<AudioSession>,
+    dismiss: impl Fn() + Copy + 'static,
+) -> impl IntoElement {
     let state = signal(State::Loading);
     let camera = signal((0f32, 0f32, 1f32));
     let refresh = Rc::new(tokio::sync::Notify::new());
@@ -49,82 +56,93 @@ pub(super) fn panel(audio: Arc<AudioSession>) -> impl IntoElement {
             }
         }
     });
-    let button_refresh = refresh.clone();
-    let heading = view()
-        .flex_1()
-        .gap(px(3.))
-        .child(
-            caption("NATIVE COMPILE")
-                .font_weight(FontWeight::BOLD)
-                .text_size(px(10.))
-                .text_color(|| rgb(palette().accent)),
-        )
-        .child(
-            text(move || {
-                state.with(|s| match s {
-                    State::Ready(g) => formatted(
-                        "revision {revision} · build {build} · {sampleRate} Hz",
-                        &[
-                            ("revision", g.graph_revision.to_string()),
-                            ("build", g.build_generation.to_string()),
-                            ("sampleRate", format_rate(g.sample_rate)),
-                        ],
-                    ),
-                    _ => message("Waiting for a published graph"),
-                })
-            })
-            .font_family("Cascadia Mono")
-            .text_size(px(10.))
-            .text_color(|| rgb(palette().subtle)),
-        );
-    let toolbar = view()
-        .h(px(48.))
-        .flex_shrink_0()
-        .px(px(12.))
-        .flex_row()
-        .items_center()
-        .gap(px(7.))
-        .bg(|| rgb(palette().raised))
-        .border_b_1()
-        .border_color(|| rgb(palette().border))
-        .child(heading)
-        .child(super::action("Refresh", move || {
-            button_refresh.notify_one()
-        }))
-        .child(
-            view()
-                .disabled(move || !state.with(|s| matches!(s, State::Ready(_))))
-                .child(super::action("Reset view", move || {
-                    camera.set((0., 0., 1.))
-                })),
-        );
-    view().h(move || px((window().height.0-130.).clamp(90.,560.))).min_h(px(0.)).overflow_hidden()
-        .rounded(px(8.)).border_1().border_color(|| rgb(palette().border)).bg(||rgb(palette().surface))
-        .child(toolbar).child(dynamic(move || match state.get() {
-            State::Ready(g) => chart(g,camera).into_element(),
-            State::Loading => notice("Reading the published audio graph…","",None).into_element(),
-            State::Empty => notice("No published graph",&message("Open a project and start the audio engine to publish its compiled effect chain."),None).into_element(),
-            State::Error(detail) => notice("Audio engine unavailable",&detail,Some(refresh.clone())).into_element()
-        }))
+    let ready = computed(move || state.with(|s| matches!(s, State::Ready(_))));
+    dynamic(move || {
+        let width = if ready.get() { 980. } else { 484. };
+        let request = refresh.clone();
+        let content = dynamic(move || match state.get() {
+            State::Ready(g) => published(g, camera).into_element(),
+            State::Loading => {
+                notice("Reading the published audio graph…", String::new()).into_element()
+            }
+            State::Empty => {
+                let detail = message(
+                    "Open a project and start the audio engine to publish its compiled effect chain.",
+                );
+                notice("No published graph", detail).into_element()
+            }
+            State::Error(detail) => notice("Audio engine unavailable", detail).into_element(),
+        });
+        let refresh = dialog::secondary("Refresh", move || request.notify_one());
+        let panel = view()
+            .gap(px(12.))
+            .child(content)
+            .child(dialog::actions().child(refresh));
+        dialog::panel("Effect chain graph", width, dismiss, panel)
+    })
 }
 
-fn notice(
-    title: &'static str,
-    description: &str,
-    retry: Option<Rc<tokio::sync::Notify>>,
-) -> impl IntoElement + use<> {
+fn published(g: Rc<Snapshot>, camera: Signal<(f32, f32, f32)>) -> impl IntoElement {
+    let info = formatted(
+        "revision {revision} · build {build} · {sampleRate} Hz",
+        &[
+            ("revision", g.graph_revision.to_string()),
+            ("build", g.build_generation.to_string()),
+            ("sampleRate", format_rate(g.sample_rate)),
+        ],
+    );
     view()
-        .flex_1()
-        .justify_center()
-        .items_center()
-        .gap(px(8.))
-        .child(caption(title).font_weight(FontWeight::BOLD))
+        .gap(px(10.))
         .child(
-            text(description.to_owned())
-                .text_size(px(11.))
-                .text_color(|| rgb(palette().subtle)),
+            view()
+                .flex_row()
+                .items_center()
+                .flex_wrap()
+                .gap(px(8.))
+                .child(
+                    text(info)
+                        .text_size(px(12.))
+                        .text_color(|| rgb(palette().muted))
+                        .flex_1(),
+                )
+                .child(dialog::secondary("Reset view", move || {
+                    camera.set((0., 0., 1.))
+                })),
         )
-        .child(retry.map(|request| super::action("Retry", move || request.notify_one())))
+        .child(
+            view()
+                .h(move || px((window().height.0 - 236.).clamp(100., 490.)))
+                .overflow_hidden()
+                .rounded(px(6.))
+                .border_1()
+                .border_color(|| rgb(palette().border))
+                .child(chart(g, camera)),
+        )
+}
+
+fn notice(title: &'static str, description: String) -> impl IntoElement {
+    view()
+        .flex_row()
+        .gap(px(14.))
+        .pt(px(4.))
+        .child(glyph(Icon::Cable, 24., palette().action))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.))
+                .gap(px(6.))
+                .child(
+                    caption(title)
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(
+                    text(description)
+                        .text_size(px(13.))
+                        .line_height(px(20.))
+                        .text_color(|| rgb(palette().muted)),
+                ),
+        )
 }
 
 fn format_rate(rate: u32) -> String {

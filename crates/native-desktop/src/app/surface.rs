@@ -25,6 +25,8 @@ fn components() -> Registry {
     let mut registry = Registry::ui_set("heron");
     registry
         .register::<HeronFrame>()
+        .register::<HeronDialog>()
+        .register::<HeronDialogAction>()
         .register::<HeronSession>()
         .register::<HeronPane>()
         .register::<StudioPane>();
@@ -483,6 +485,54 @@ pub fn HeronFrame(props: FrameProps, _cx: Scope<NoEvent>) -> impl IntoElement {
         .bg(|| rgb(heron_native_ui::palette().canvas))
         .text_color(|| rgb(heron_native_ui::palette().text))
         .child(props.children)
+}
+
+#[derive(Clone, PartialEq, Props)]
+pub struct DialogProps {
+    pub title: String,
+    pub width: f32,
+    pub busy: Prop<bool>,
+    #[prop(default)]
+    pub children: Prop<Children>,
+}
+
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum DialogEvent {
+    Cancel,
+}
+
+#[component]
+pub fn HeronDialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
+    let busy = props.busy;
+    super::dialog::frame(
+        props.title,
+        props.width,
+        move || busy.get(),
+        move || cx.emit(DialogEvent::Cancel),
+        props.children,
+        None,
+    )
+}
+
+#[derive(Clone, PartialEq, Props)]
+pub struct DialogActionProps {
+    pub label: String,
+    pub tone: super::dialog::DialogTone,
+}
+
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum DialogActionEvent {
+    Press,
+}
+
+#[component]
+pub fn HeronDialogAction(
+    props: DialogActionProps,
+    cx: Scope<DialogActionEvent>,
+) -> impl IntoElement {
+    super::dialog::button_for(props.label, props.tone, move || {
+        cx.emit(DialogActionEvent::Press)
+    })
 }
 
 fn mounted(id: u32) -> Option<Rc<Workspace>> {

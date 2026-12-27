@@ -1,4 +1,4 @@
-use super::{action, settings::section};
+use super::{action, dialog, settings::section};
 use crate::{audio::AudioSession, i18n::message, preferences::options::Options};
 use heron_native_ui::choice;
 use nsh_core::{file_dialog::OpenDialog, prelude::*};
@@ -60,9 +60,11 @@ pub(super) fn engine(audio: Arc<AudioSession>, status: Signal<String>) -> impl I
                 .text_size(px(12.)),
             )
             .child(controls)
-            .child(action("Apply on next launch", move || {
-                save(status, &value.get_untracked());
-            })),
+            .child(
+                dialog::actions().child(dialog::primary("Apply on next launch", move || {
+                    save(status, &value.get_untracked());
+                })),
+            ),
     )
 }
 pub(super) fn recording(
@@ -163,7 +165,7 @@ pub(super) fn recording(
         ))
         .child(section("Low latency plug-in budget", budget))
         .child(section("Monitoring", monitoring))
-        .child(action("Apply", move || {
+        .child(dialog::actions().child(dialog::primary("Apply", move || {
             if save(status, &v.get_untracked()) && studio.has_document() {
                 let s = studio.clone();
                 tasks.spawn(async move {
@@ -172,5 +174,5 @@ pub(super) fn recording(
                     }
                 });
             }
-        }))
+        })))
 }

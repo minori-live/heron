@@ -476,21 +476,23 @@ pub fn panel(s: Rc<Session>, choose: Rc<dyn Fn(bool)>) -> impl IntoElement {
             choice.recovery.get().map(|path| {
                 let a = choice.clone();
                 let b = choice.clone();
-                let c = choice.clone();
+                let pending = choice.recovery;
                 let saved = path.clone();
-                view()
-                    .flex_row()
-                    .gap_2()
-                    .child(crate::i18n::caption("Recover unsaved Live edits?"))
-                    .child(action("Recover edits", move || {
+                crate::app::dialog::recovery(
+                    "Recover unsaved Live edits?",
+                    path.clone(),
+                    choice.busy,
+                    choice.status,
+                    move || pending.set(None),
+                    move || {
                         let p = path.clone();
                         a.run(move |s| async move { s.open(p, Some(OpenMode::Recover)).await })
-                    }))
-                    .child(action("Open saved", move || {
+                    },
+                    move || {
                         let p = saved.clone();
                         b.run(move |s| async move { s.open(p, Some(OpenMode::Saved)).await })
-                    }))
-                    .child(action("Cancel", move || c.recovery.set(None)))
+                    },
+                )
             })
         }))
         .child(dynamic(move || {

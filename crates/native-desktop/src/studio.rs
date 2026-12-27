@@ -86,28 +86,19 @@ impl Session {
     pub(crate) fn recovery_prompt(self: &Rc<Self>) -> impl IntoElement + use<> {
         let s = self.clone();
         dynamic(move || {
-            s.recover.get()?;
+            let path = s.recover.get()?;
             let recover = s.clone();
             let saved = s.clone();
-            let cancel = s.clone();
-            Some(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(crate::i18n::caption("Unsaved edits were found"))
-                    .child(action("Recover edits", move || {
-                        recover.choose_recovery(OpenMode::Recover)
-                    }))
-                    .child(action("Discard edits and open saved", move || {
-                        saved.choose_recovery(OpenMode::Saved)
-                    }))
-                    .child(action("Cancel", move || {
-                        if !cancel.busy.get_untracked() {
-                            cancel.recover.set(None);
-                        }
-                    })),
-            )
+            let pending = s.recover;
+            Some(crate::app::dialog::recovery(
+                "Unsaved edits were found",
+                path,
+                s.busy,
+                s.status,
+                move || pending.set(None),
+                move || recover.choose_recovery(OpenMode::Recover),
+                move || saved.choose_recovery(OpenMode::Saved),
+            ))
         })
     }
     pub fn update_idle(&self) -> bool {

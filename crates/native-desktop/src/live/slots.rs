@@ -1,10 +1,11 @@
 use super::{Session, worker::State};
 use crate::{
-    app::action,
+    app::{action, dialog},
     i18n::message,
     plugin_instance::{self, Choice},
 };
 use heron_dsp_runtime::protocol::{ControlCommand, ControlResult};
+use heron_native_ui::palette;
 use heron_project_document::live::*;
 use nsh_core::prelude::*;
 use std::rc::Rc;
@@ -40,10 +41,17 @@ pub(super) fn rack(s: Rc<Session>, state: &State, selected: String) -> impl Into
                 .flex_row()
                 .gap_2()
                 .items_center()
-                .child(text(c.name.clone()));
+                .child(
+                    text(c.name.clone())
+                        .min_w(px(90.))
+                        .flex_1()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .truncate(),
+                );
             for (label, bundled) in [("Add bundled plug-in", true), ("Browse plug-in", false)] {
                 let scan = s.clone();
-                row = row.child(action(label, move || {
+                row = row.child(dialog::secondary(label, move || {
                     scan.run(move |_| async move {
                         if let Some(choices) = if bundled {
                             Some(plugin_instance::bundled().await?)
@@ -97,46 +105,59 @@ pub(super) fn rack(s: Rc<Session>, state: &State, selected: String) -> impl Into
                 .any(|plugin| plugin.instrument && plugin.channel == selected);
             let stage = append.clone();
             rows.push(
-                row.child(dynamic(move || {
-                    options.get().map(|classes| {
-                        let mut list = Vec::new();
-                        for class in classes {
-                            let instrument = class.instrument;
-                            if instrument && !is_instrument {
-                                continue;
+                view()
+                    .gap(px(12.))
+                    .child(row)
+                    .child(dynamic(move || {
+                        options.get().map(|classes| {
+                            let mut list = Vec::new();
+                            for class in classes {
+                                let instrument = class.instrument;
+                                if instrument && !is_instrument {
+                                    continue;
+                                }
+                                let append = stage.clone();
+                                list.push(
+                                    action(class.name.clone(), move || {
+                                        options.set(None);
+                                        if instrument && replacing {
+                                            replace.set(Some(class.clone()));
+                                        } else {
+                                            append(class.clone());
+                                        }
+                                    })
+                                    .into_element(),
+                                );
                             }
-                            let append = stage.clone();
-                            list.push(
-                                action(class.name.clone(), move || {
-                                    options.set(None);
-                                    if instrument && replacing {
-                                        replace.set(Some(class.clone()));
-                                    } else {
-                                        append(class.clone());
-                                    }
-                                })
-                                .into_element(),
-                            );
-                        }
-                        list.push(action("Cancel", move || options.set(None)).into_element());
-                        view().gap_1().child(list)
-                    })
-                }))
-                .child(dynamic(move || {
-                    let class = replace.get()?;
-                    let append = append.clone();
-                    Some(
-                        view()
-                            .gap_1()
-                            .child(text(message("Replace the current instrument?")))
-                            .child(action("Replace instrument", move || {
-                                replace.set(None);
-                                append(class.clone());
-                            }))
-                            .child(action("Cancel", move || replace.set(None))),
-                    )
-                }))
-                .into_element(),
+                            view().gap(px(6.)).child(list).child(
+                                dialog::actions()
+                                    .child(dialog::secondary("Cancel", move || options.set(None))),
+                            )
+                        })
+                    }))
+                    .child(dynamic(move || {
+                        let class = replace.get()?;
+                        let append = append.clone();
+                        Some(
+                            view()
+                                .gap_2()
+                                .child(
+                                    text(message("Replace the current instrument?"))
+                                        .text_size(px(13.)),
+                                )
+                                .child(
+                                    dialog::actions()
+                                        .child(dialog::secondary("Cancel", move || {
+                                            replace.set(None)
+                                        }))
+                                        .child(dialog::danger("Replace instrument", move || {
+                                            replace.set(None);
+                                            append(class.clone());
+                                        })),
+                                ),
+                        )
+                    }))
+                    .into_element(),
             );
         }
         let sources = crate::plugin_routing::Sources::live(&state.rig);
@@ -163,7 +184,8 @@ pub(super) fn rack(s: Rc<Session>, state: &State, selected: String) -> impl Into
             let id = p.id.clone();
             let mut menu = view()
                 .flex_row()
-                .gap_1()
+                .flex_wrap()
+                .gap(px(6.))
                 .child(action("Remove plug-in", move || {
                     edit.edit(vec![LiveEdit::RemovePlugin { id: id.clone() }])
                 }));
@@ -196,8 +218,16 @@ pub(super) fn rack(s: Rc<Session>, state: &State, selected: String) -> impl Into
             }
             rows.push(
                 view()
-                    .gap_1()
-                    .child(text(p.locator.native_id.clone()))
+                    .gap_2()
+                    .pt(px(12.))
+                    .border_t_1()
+                    .border_color(rgb(palette().border))
+                    .child(
+                        text(p.locator.native_id.clone())
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .truncate(),
+                    )
                     .child(menu)
                     .child(controls)
                     .into_element(),
@@ -241,5 +271,5 @@ pub(super) fn rack(s: Rc<Session>, state: &State, selected: String) -> impl Into
             );
         }
     }
-    view().gap_2().child(rows)
+    view().gap(px(12.)).child(rows)
 }

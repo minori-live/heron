@@ -2,6 +2,8 @@ import { mount, Scroll, signal, Text, View, windowSize } from "nsh"
 import { Button } from "nsh/base"
 import { titleBar, Window } from "nsh/desktop"
 import {
+  HeronDialog,
+  HeronDialogAction,
   HeronFrame,
   HeronPane,
   HeronSession,
@@ -27,6 +29,7 @@ const messages = [
   "Save and continue",
   "Discard edits",
   "Keep for recovery",
+  "Keep for recovery lets you reopen these edits without changing the saved file.",
   "Cancel"
 ] as const
 type Message = (typeof messages)[number]
@@ -82,7 +85,7 @@ function TitleBar() {
   )
 }
 
-function Action(props: { label: Message; press: () => void; primary?: boolean; launch?: boolean }) {
+function LaunchAction(props: { label: Message; press: () => void; primary?: boolean }) {
   return (
     <Button
       accessibilityLabel={t(props.label)}
@@ -90,10 +93,10 @@ function Action(props: { label: Message; press: () => void; primary?: boolean; l
       style={{
         alignItems: "center",
         justifyContent: "center",
-        minHeight: props.launch ? 44 : 34,
+        minHeight: 44,
         paddingHorizontal: 14,
         borderWidth: 1,
-        borderRadius: props.launch ? 9 : 6,
+        borderRadius: 9,
         borderColor: props.primary ? theme().action : theme().border,
         backgroundColor: props.primary ? theme().action : theme().raised
       }}
@@ -107,7 +110,7 @@ function Action(props: { label: Message; press: () => void; primary?: boolean; l
       <Text
         style={{
           fontWeight: 600,
-          fontSize: props.launch ? 15 : 13,
+          fontSize: 15,
           color: props.primary ? theme().actionText : theme().text
         }}
       >
@@ -183,13 +186,13 @@ function Welcome() {
             <Text style={{ fontSize: 14, color: theme().muted }}>
               {t("Open an empty timeline and make the first sound.")}
             </Text>
-            <Action primary launch label="New Studio" press={() => host.newStudio()} />
-            <Action launch label="New Live" press={() => host.newLive()} />
+            <LaunchAction primary label="New Studio" press={() => host.newStudio()} />
+            <LaunchAction label="New Live" press={() => host.newLive()} />
             <View style={{ height: 1, backgroundColor: theme().border, marginVertical: 6 }} />
             <Text style={{ fontSize: 11, fontWeight: 700, color: theme().action }}>
               {t("Continue creating").toUpperCase()}
             </Text>
-            <Action launch label="Open a project" press={() => host.openProject()} />
+            <LaunchAction label="Open a project" press={() => host.openProject()} />
             <HeronPane workspace={handle()} kind="recent" />
           </View>
         </View>
@@ -200,44 +203,62 @@ function Welcome() {
 
 function ConfirmClose() {
   return (
-    <View
-      style={{
-        position: "absolute",
-        left: 0,
-        top: 0,
-        width: "100%",
-        height: "100%",
-        padding: 16,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: "#000000aa"
-      }}
+    <HeronDialog
+      title={t("The project has unsaved edits")}
+      width={590}
+      busy={screen().switching}
+      onCancel={() => host.cancel()}
     >
-      <View
-        disabled={screen().switching}
-        style={{
-          width: "100%",
-          maxWidth: 460,
-          gap: 16,
-          padding: 22,
-          borderRadius: 12,
-          backgroundColor: theme().surface,
-          borderWidth: 1,
-          borderColor: theme().border
-        }}
-      >
-        <Text style={{ fontSize: 20, fontWeight: 700 }}>{t("The project has unsaved edits")}</Text>
+      <View disabled={screen().switching} style={{ gap: 12 }}>
+        <Text style={{ fontSize: 14, fontWeight: 600, textOverflow: "ellipsis" }}>
+          {screen().title.replace(/ •$/, "")}
+        </Text>
+        <Text style={{ fontSize: 13, lineHeight: 20, color: theme().muted }}>
+          {t("Keep for recovery lets you reopen these edits without changing the saved file.")}
+        </Text>
         <If when={screen().status}>
           <Text style={{ fontSize: 12, color: theme().warning }}>{screen().status}</Text>
         </If>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          <Action primary label="Save and continue" press={() => host.save()} />
-          <Action label="Discard edits" press={() => host.discard()} />
-          <Action label="Keep for recovery" press={() => host.recover()} />
-          <Action label="Cancel" press={() => host.cancel()} />
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            gap: 8,
+            justifyContent: "space-between",
+            paddingTop: 4
+          }}
+        >
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <HeronDialogAction
+              tone="danger"
+              label={t("Discard edits")}
+              onPress={() => host.discard()}
+            />
+            <HeronDialogAction
+              tone="secondary"
+              label={t("Keep for recovery")}
+              onPress={() => host.recover()}
+            />
+          </View>
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              gap: 8,
+              justifyContent: "flex-end",
+              flexGrow: 1
+            }}
+          >
+            <HeronDialogAction tone="secondary" label={t("Cancel")} onPress={() => host.cancel()} />
+            <HeronDialogAction
+              tone="primary"
+              label={t("Save and continue")}
+              onPress={() => host.save()}
+            />
+          </View>
         </View>
       </View>
-    </View>
+    </HeronDialog>
   )
 }
 

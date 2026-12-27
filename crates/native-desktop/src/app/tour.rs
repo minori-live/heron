@@ -1,4 +1,8 @@
-use crate::{app::action, i18n::message, studio::Tab};
+use crate::{
+    app::{action, dialog},
+    i18n::{caption, message},
+    studio::Tab,
+};
 use heron_native_ui::palette;
 use nsh_core::{prelude::*, storage::Storage};
 
@@ -91,74 +95,104 @@ impl Tour {
         dynamic(move || {
             let n = self.step.get()?;
             let (title, description) = STEPS[n];
-            let anchor = element_ref();
-            spawn(async move {
-                timer(std::time::Duration::from_millis(30)).await;
-                anchor.focus();
-            });
-            let bounds = window();
-            let card_w = 340f32.min(bounds.width.0 - 24.);
-            let (x, y) = match n {
-                2 => (bounds.width.0 * 0.21, 91.),
-                3 => (bounds.width.0 * 0.4, 91.),
-                4 => (12., 91.),
-                5 => (80., 91.),
-                6 => (bounds.width.0 - card_w - 14., 91.),
-                _ => (0.5 * (bounds.width.0 - card_w), bounds.height.0 * 0.31),
-            };
-            Some(
-                view()
-                    .absolute()
-                    .left(px(0.))
-                    .top(px(0.))
-                    .w_full()
-                    .h_full()
-                    .bg(rgba(0x00000050))
-                    .focusable(true)
-                    .element_ref(&anchor)
-                    .on_key_down(move |e: &KeyEvent| {
-                        if e.key.as_ref() == "Escape" {
-                            self.close()
-                        }
-                    })
-                    .child(
+            let next = if n + 1 == STEPS.len() { "Done" } else { "Next" };
+            let card = view()
+                .absolute()
+                .style_with(move |s| {
+                    let bounds = window();
+                    let width = bounds.width.0;
+                    let height = bounds.height.0;
+                    let card_w = 384f32.min((width - 32.).max(1.));
+                    let (x, y) = match n {
+                        2 => (width * 0.21, 96.),
+                        3 => (width * 0.40, 96.),
+                        4 => (16., 96.),
+                        5 => (80., 96.),
+                        6 => (width - card_w - 16., 96.),
+                        _ => ((width - card_w) * 0.5, (height - 186.) * 0.5),
+                    };
+                    let top = y.clamp(16., (height - 226.).max(16.));
+                    s.left(px(x.clamp(16., (width - card_w - 16.).max(16.))))
+                        .top(px(top))
+                        .w(px(card_w))
+                        .max_h(px((height - top - 16.).max(1.)))
+                })
+                .rounded(px(12.))
+                .overflow_hidden()
+                .shadow_lg()
+                .bg(|| rgb(palette().surface))
+                .border_1()
+                .border_color(|| rgb(palette().border))
+                .child(
+                    view().h(px(3.)).bg(|| rgb(palette().raised)).child(
                         view()
-                            .absolute()
-                            .left(px(x.max(8.)))
-                            .top(px(y))
-                            .w(px(card_w))
-                            .p(px(18.))
-                            .rounded(px(8.))
-                            .shadow_lg()
-                            .bg(|| rgb(palette().surface))
-                            .gap(px(11.))
-                            .child(heron_native_ui::heading(move || message(title)))
-                            .child(super::welcome::copy(description, 13.))
+                            .h_full()
+                            .w(relative((n + 1) as f32 / STEPS.len() as f32))
+                            .bg(|| rgb(palette().action)),
+                    ),
+                )
+                .child(
+                    scroll().flex_shrink(1.).min_h(px(0.)).child(
+                        view()
+                            .px(px(20.))
+                            .pt(px(12.))
+                            .pb(px(16.))
+                            .gap(px(10.))
                             .child(
                                 view()
                                     .flex_row()
                                     .items_center()
-                                    .gap_2()
+                                    .gap(px(8.))
+                                    .child(
+                                        caption(title)
+                                            .flex_1()
+                                            .text_size(px(16.))
+                                            .font_weight(FontWeight::SEMIBOLD),
+                                    )
+                                    .child(dialog::close_button(|| false, move || self.close())),
+                            )
+                            .child(
+                                caption(description)
+                                    .text_size(px(13.))
+                                    .line_height(px(20.))
+                                    .text_color(|| rgb(palette().muted)),
+                            )
+                            .child(
+                                dialog::actions()
                                     .child(
                                         text(format!("{} / {}", n + 1, STEPS.len()))
-                                            .text_size(px(11.))
+                                            .text_size(px(12.))
+                                            .text_color(|| rgb(palette().muted))
                                             .flex_1(),
                                     )
-                                    .child(action("Close", move || self.close()))
                                     .child((n > 0).then(|| {
-                                        action("Previous", move || self.step.set(Some(n - 1)))
+                                        dialog::secondary("Previous", move || {
+                                            self.step.set(Some(n - 1))
+                                        })
                                     }))
-                                    .child(action(
-                                        if n + 1 == STEPS.len() { "Done" } else { "Next" },
-                                        move || {
-                                            if n + 1 == STEPS.len() {
-                                                self.close()
-                                            } else {
-                                                self.step.set(Some(n + 1));
-                                            }
-                                        },
-                                    )),
+                                    .child(dialog::primary(next, move || {
+                                        if n + 1 == STEPS.len() {
+                                            self.close()
+                                        } else {
+                                            self.step.set(Some(n + 1))
+                                        }
+                                    })),
                             ),
+                    ),
+                );
+            Some(
+                nsh_base::dialog()
+                    .label(message(title))
+                    .close_on_escape(false)
+                    .on_cancel(move || self.close())
+                    .child(
+                        view()
+                            .w_full()
+                            .h_full()
+                            .font_family("Inter")
+                            .text_color(|| rgb(palette().text))
+                            .bg(rgba(0x08090c60))
+                            .child(card),
                     ),
             )
         })

@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use heron_dsp_runtime::{
     protocol::{
-        BounceJobState, BounceOutputRenderRequest, ControlCommand, ControlResult, LiveMixerGraph,
+        BounceJobPhase, BounceJobState, BounceOutputRenderRequest, ControlCommand, ControlResult,
+        LiveMixerGraph,
     },
     tempo::TempoMap,
 };
@@ -15,92 +16,161 @@ use nsh_core::{
 };
 
 use super::Session;
-use crate::{app::action, arrangement, document::Snapshot};
+use crate::{
+    app::dialog,
+    arrangement,
+    document::Snapshot,
+    i18n::{formatted, message},
+};
+use heron_native_ui::palette;
 
 pub fn panel(session: Rc<Session>) -> impl IntoElement {
     let expanded = session.panels.export;
-    let settings = settings::Settings::new(
-        session
-            .state
-            .with_untracked(|s| s.as_ref().map_or(48_000, |v| v.configuration.sample_rate)),
-        session.selected.get_untracked(),
-    );
-    let form_session = session.clone();
+    let (rate, outputs) = session.state.with_untracked(|state| {
+        let Some(state) = state else {
+            return (48_000, Vec::new());
+        };
+        let outputs = state
+            .channels
+            .iter()
+            .filter(|c| c.kind == "output")
+            .map(|c| (c.id.clone(), c.name.clone()))
+            .collect();
+        (state.configuration.sample_rate, outputs)
+    });
+    let settings = settings::Settings::new(rate, session.selected.get_untracked());
     let cancelled = session.cancel_bounce;
     let active = session.bouncing;
-    view()
-        .gap_2()
-        .child(action("Bounce output", move || {
-            expanded.set(!expanded.get_untracked())
-        }))
+    let busy = session.busy;
+    let status = session.status;
+    let pending = signal(false);
+    let error = signal(String::new());
+    let dismiss = move || {
+        if !pending.get_untracked() && !active.get_untracked() {
+            expanded.set(false);
+        }
+    };
+    let start = move || {
+        if busy.get_untracked() {
+            return;
+        }
+        let Some(state) = session.state.get_untracked() else {
+            return;
+        };
+        let export = match settings.read() {
+            Ok(v) => v,
+            Err(e) => {
+                error.set(e);
+                return;
+            }
+        };
+        error.set(String::new());
+        pending.set(true);
+        busy.set(true);
+        let session = session.clone();
+        session.tasks.spawn(async move {
+            let result = choose_and_render(&session, state, export).await;
+            active.set(false);
+            busy.set(false);
+            // The operation belongs to the session. Its dialog may have been
+            // replaced while the platform picker or the render was running.
+            let mounted = pending.try_set(false);
+            match result {
+                Ok(Some(destination)) => {
+                    status.set(formatted(
+                        "Exported {path}",
+                        &[("path", destination.display().to_string())],
+                    ));
+                    if mounted {
+                        expanded.set(false);
+                    }
+                }
+                Ok(None) => {}
+                Err(reason) => {
+                    error.try_set(reason.clone());
+                    status.set(reason);
+                }
+            }
+        });
+    };
+
+    let content = view()
+        .disabled(move || active.get() || pending.get())
+        .child(settings.form(outputs, dismiss));
+    let footer = view()
+        .gap(px(8.))
         .child(when(
-            move || expanded.get(),
+            move || error.with(|s| !s.is_empty()),
             move || {
-                let state = form_session.state.get_untracked()?;
-                Some(
-                    settings.form(
-                        state
-                            .channels
-                            .into_iter()
-                            .filter(|c| c.kind == "output")
-                            .map(|c| (c.id, c.name))
-                            .collect(),
-                    ),
-                )
+                text(move || error.get())
+                    .text_size(px(12.))
+                    .text_color(|| rgb(palette().warning))
+                    .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
             },
         ))
-        .child(dynamic(move || {
-            let session = session.clone();
-            expanded.get().then(|| {
-                action("Export audio", move || {
-                    if session.busy.get_untracked() {
-                        return;
-                    }
-                    let Some(state) = session.state.get_untracked() else {
-                        return;
-                    };
-                    let export = match settings.read() {
-                        Ok(v) => v,
-                        Err(e) => {
-                            session.status.set(e);
-                            return;
-                        }
-                    };
-                    let session = session.clone();
-                    session.busy.set(true);
-                    session.tasks.spawn(async move {
-                        let result = async {
-                            let extension = export.extension();
-                            let selected = pick_save_path(
-                                SaveDialog::new()
-                                    .title(crate::i18n::message("Bounce output"))
-                                    .file_name(format!("Mix.{extension}"))
-                                    .filter(FileFilter::new(extension.to_uppercase(), [extension])),
-                            )
-                            .await?;
-                            let Some(path) = selected else {
-                                return Ok(String::new());
-                            };
-                            if !path
-                                .extension()
-                                .is_some_and(|suffix| suffix.eq_ignore_ascii_case(extension))
-                            {
-                                return Err(format!("Choose a .{extension} destination"));
-                            }
-                            active.set(true);
-                            cancelled.set(false);
-                            render(&session, state, path, cancelled, export).await
-                        }
-                        .await;
-                        session
-                            .status
-                            .set(result.unwrap_or_else(|error: String| error));
-                        active.set(false);
-                        session.busy.set(false);
-                    });
-                })
-            })
-        }))
+        .child(
+            when(
+                move || active.get(),
+                move || {
+                    dialog::actions()
+                        .child(
+                            text(move || status.get())
+                                .flex_1()
+                                .text_size(px(12.))
+                                .text_color(|| rgb(palette().text)),
+                        )
+                        .child(
+                            dialog::secondary("Cancel bounce", move || cancelled.set(true))
+                                .disabled(move || cancelled.get()),
+                        )
+                },
+            )
+            .otherwise(move || {
+                let start = start.clone();
+                dialog::actions()
+                    .child(dialog::secondary("Cancel", dismiss).disabled(move || pending.get()))
+                    .child(dialog::primary("Export audio", start).disabled(move || busy.get()))
+            }),
+        );
+    dialog::frame(
+        message("Bounce output"),
+        610.,
+        move || pending.get() || active.get(),
+        dismiss,
+        content,
+        Some(footer.into_element()),
+    )
+}
+
+async fn choose_and_render(
+    session: &Session,
+    state: Snapshot,
+    export: settings::Export,
+) -> Result<Option<PathBuf>, String> {
+    let extension = export.extension();
+    let Some(path) = pick_save_path(
+        SaveDialog::new()
+            .title(message("Bounce output"))
+            .file_name(format!("Mix.{extension}"))
+            .filter(FileFilter::new(extension.to_uppercase(), [extension])),
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    if !path
+        .extension()
+        .is_some_and(|suffix| suffix.eq_ignore_ascii_case(extension))
+    {
+        return Err(formatted(
+            "Choose a .{extension} destination",
+            &[("extension", extension.to_owned())],
+        ));
+    }
+    session.status.set(message("Preparing offline bounce"));
+    session.bouncing.set(true);
+    session.cancel_bounce.set(false);
+    render(session, state, path, session.cancel_bounce, export).await
 }
 
 fn end_frame(graph: &LiveMixerGraph, tempo: &TempoMap) -> Result<u64, String> {
@@ -125,7 +195,7 @@ fn end_frame(graph: &LiveMixerGraph, tempo: &TempoMap) -> Result<u64, String> {
         );
     }
     if end == 0 {
-        return Err("Place a clip before bouncing the arrangement".into());
+        return Err(message("Place a clip before bouncing the arrangement"));
     }
     Ok(end)
 }
@@ -136,7 +206,7 @@ async fn render(
     destination: PathBuf,
     cancelled: Signal<bool>,
     export: settings::Export,
-) -> Result<String, String> {
+) -> Result<Option<PathBuf>, String> {
     let doc = session
         .document
         .borrow()
@@ -156,12 +226,13 @@ async fn render(
         graph.sample_rate,
         end_frame(&graph, &tempo)?,
         export.bars,
-    )?;
+    )
+    .map_err(|error| message(&error))?;
     let output_channel_id = graph
         .channels
         .iter()
         .find(|c| c.kind == "output" && c.id == export.output)
-        .ok_or("No output channel")?
+        .ok_or_else(|| message("No output channel"))?
         .id
         .clone();
     let dir = destination
@@ -208,7 +279,8 @@ async fn render(
     let bounce = run_job(session, request, cancelled).await;
     session.rack.retire(&session.audio, &mut rack).await?;
     if !bounce? || cancelled.get_untracked() {
-        return Ok("Bounce cancelled".into());
+        session.status.set(message("Bounce cancelled"));
+        return Ok(None);
     }
     let target = destination.clone();
     blocking(move || -> std::io::Result<()> {
@@ -229,7 +301,7 @@ async fn render(
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
-    Ok(format!("Exported {}", destination.display()))
+    Ok(Some(destination))
 }
 
 async fn run_job(
@@ -265,10 +337,21 @@ async fn run_job(
             BounceJobState::Failed => {
                 return Err(status.error.unwrap_or_else(|| "Bounce failed".into()));
             }
-            BounceJobState::Running => session.status.set(format!(
-                "{:?}  {} / {}",
-                status.phase, status.completed_units, status.total_units
-            )),
+            BounceJobState::Running => {
+                let phase = message(match status.phase {
+                    BounceJobPhase::Preparing => "Preparing offline bounce",
+                    BounceJobPhase::Rendering => "Rendering offline",
+                    BounceJobPhase::Analyzing => "Analyzing peaks",
+                    BounceJobPhase::Encoding => "Encoding audio",
+                });
+                session.status.set(if status.total_units == 0 {
+                    phase
+                } else {
+                    let fraction = status.completed_units.min(status.total_units) as f64
+                        / status.total_units as f64;
+                    format!("{phase}  {:.0}%", fraction * 100.)
+                });
+            }
         }
         timer(Duration::from_millis(100)).await;
         command = if cancelled.get_untracked() && !cancellation_sent {
