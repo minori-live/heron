@@ -102,8 +102,7 @@ async fn suite(audio: &Arc<AudioSession>) -> Result<Report, String> {
     }
     let dsp = result?;
     cleanup?;
-    // Use the same workloads as the Electron diagnostics. Concurrent requests
-    // resolve independently through the Rust host's request IDs.
+    // The host matches concurrent requests by ID.
     let native = Arc::clone(audio);
     let (requests, concurrent, telemetry) = blocking(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()

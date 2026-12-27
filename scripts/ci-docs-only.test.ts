@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test, { type TestContext } from "node:test"
-import { classifyDocumentation, isDocumentationDiff } from "./ci-docs-only.ts"
+import { canUsePrSmokeBuild, classifyDocumentation, isDocumentationDiff } from "./ci-docs-only.ts"
 
 const sha = "a".repeat(40)
 const rawChange = (path: string, oldMode = "100644", newMode = "100644", status = "M") =>
@@ -36,7 +36,7 @@ await test("only explicit documentation content paths can skip heavy CI", () => 
     "docs/content/public/logo.svg",
     "docs/content/public/CNAME",
     "agents/docs/example.vue",
-    "apps/desktop/README.md",
+    "crates/native-desktop/README.md",
     "docs/content/manual/page.md\nsource.ts"
   ]) {
     assert.equal(isDocumentationDiff(rawChange(path)), false, path)
@@ -84,6 +84,26 @@ function repository(context: TestContext) {
   const initial = commit()
   return { cwd, git, write, commit, initial }
 }
+
+await test("each native installer or embedded UI build change requires the full PR matrix", (context) => {
+  const repo = repository(context)
+  let base = repo.initial
+  for (const path of [
+    "packaging/native/diagnostics/CMakeLists.txt",
+    "scripts/native-build.ts",
+    "scripts/native-appimage.ts",
+    "scripts/package-native-macos.ts",
+    "crates/native-desktop/build.rs",
+    "crates/native-desktop/Cargo.toml",
+    "crates/native-desktop/ui/App.tsx"
+  ]) {
+    repo.write(path, "changed\n")
+    const head = repo.commit()
+    const event = { pull_request: { base: { sha: base }, head: { sha: head } } }
+    assert.equal(canUsePrSmokeBuild(event, repo.cwd), false, path)
+    base = head
+  }
+})
 
 await test("PR classification includes earlier source changes and uses the merge base", (context) => {
   const repo = repository(context)

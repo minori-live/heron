@@ -427,14 +427,7 @@ pub(crate) fn panel(
     visible: impl Fn() -> bool + 'static,
     command: Rc<dyn Fn(&str)>,
 ) -> impl IntoElement {
-    let load = Storage::get_item(STORAGE_KEY)
-        .map(|s| serde_json::from_str(&s))
-        .or_else(|| {
-            crate::preferences::get()
-                .midi_control
-                .clone()
-                .map(serde_json::from_value)
-        });
+    let load = Storage::get_item(STORAGE_KEY).map(|s| serde_json::from_str(&s));
     let prefs = load
         .transpose()
         .map_err(|e| e.to_string())

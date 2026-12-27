@@ -1,7 +1,7 @@
-import { heronFontsOptions } from "@heron/ui/fonts"
 import Unfonts from "unplugin-fonts/vite"
 import { defineConfig, type HeadConfig, type MarkdownOptions, type PageData } from "vitepress"
 import { createBlogSidebar } from "./blog-sidebar.ts"
+import { heronFontsOptions } from "./fonts.ts"
 
 const markdown: MarkdownOptions = {
   config(md) {
@@ -88,10 +88,7 @@ export default defineConfig({
       __VUE_PROD_DEVTOOLS__: false,
       __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: false
     },
-    plugins: [Unfonts(heronFontsOptions)],
-    ssr: {
-      noExternal: ["pinia", "vue-i18n"]
-    }
+    plugins: [Unfonts(heronFontsOptions)]
   },
   head: [
     ["link", { rel: "icon", href: "/favicon.ico", sizes: "any" }],

@@ -39,5 +39,5 @@ CREATE TABLE live_history (
     undone INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE live_history_state (revision INTEGER NOT NULL, oid INTEGER NOT NULL, PRIMARY KEY(revision,oid));
-INSERT INTO live_document VALUES(1,4,randomblob(16),0);
+INSERT INTO live_document VALUES(1,5,randomblob(16),0);
 INSERT INTO live_layer VALUES ('project',NULL,'Project','project');

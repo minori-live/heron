@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 
 use super::{BounceJobState, LiveMixerGraph};
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TrackFreezeMode {
@@ -10,7 +9,6 @@ pub enum TrackFreezeMode {
     SourceOnly,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrackFreezeRenderRequest {
     pub operation_id: String,
@@ -23,7 +21,6 @@ pub struct TrackFreezeRenderRequest {
     pub output_path: String,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TrackFreezeJobPhase {
@@ -31,7 +28,6 @@ pub enum TrackFreezeJobPhase {
     Rendering,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrackFreezeJobStatus {
     pub operation_id: String,

@@ -19,7 +19,6 @@ let
 in
 {
   inherit pluginPlatform pluginRelease;
-  pluginFile = runtime.file;
   plugins = fetchurl {
     url = "https://github.com/${lock.repository}/releases/download/v${pluginRelease.version}/${runtime.file}";
     hash = runtime.sha256;

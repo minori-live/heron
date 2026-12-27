@@ -8,19 +8,13 @@ description: Arm tracks, monitor inputs, and capture audio or MIDI safely.
 Recording requires an active audio engine. Arm one or more audio tracks, instrument
 tracks, or both before pressing Record.
 
-### Record in native Studio
-
-Start the audio device, then select an instrument channel. **MIDI input** chooses the keyboard or controller and **MIDI channel** selects one of its 16 channels. **All inputs** and **All channels** accept any source. Select **Arm MIDI track** on each instrument to include it. Studio remembers these choices in the project.
-
-Place the playhead and select **Record MIDI**. Any armed audio tracks record their selected hardware inputs during the same pass. **Stop** places each MIDI region at the starting musical position. Saving includes its original event journal in the project file. If recording was interrupted, reopen the project and choose **Recover recording** for the group or **Recover take** for one track.
-
 ## Prepare the system
 
 1. Open **Settings → Audio → Devices**.
 2. Select the input and output devices.
-3. Apply the configuration and confirm that the status bar says **Audio active**.
+3. Choose **Apply audio** and confirm that the status bar says **Audio running**.
 4. In **Audio → Recording**, choose the recording format and swap location.
-5. For MIDI hardware, open **Settings → MIDI Input & sync** and confirm the
+5. For MIDI hardware, open **Settings → MIDI → Input** and confirm the
    expected ports are available.
 
 Use a buffer that is small enough to monitor comfortably but large enough to
@@ -39,7 +33,7 @@ have a hardware or application input, before input monitoring becomes available.
 
 ### Record an application's audio
 
-In the channel's **Input** menu, open **Applications** and select an application
+Select the audio track, choose **Choose application audio**, and select an application
 that is currently producing audio. Heron captures the selected application and
 its helper processes as one stereo source. This is supported by WASAPI Process
 Loopback on Windows and by Core Audio Process Tap on macOS 14.2 or later.
@@ -68,19 +62,20 @@ captured application back into itself.
 ## Prepare an instrument track
 
 1. Open the **Mixer** and add an **Instrument** track.
-2. Open the **Inspector**, select the track, and choose its MIDI input port and channel, or leave
-   **All Inputs** and **Omni** selected.
-3. Turn on **Record enable** for the track.
-4. Turn on **Input monitoring** if you want live MIDI to reach the instrument
-   while you play.
+2. In the **Inspector**, choose **MIDI input** to select a keyboard or controller
+   and **MIDI channel** to select one of its 16 channels. **All inputs** and
+   **All channels** accept any source.
+3. Select **Arm MIDI track** on each instrument you want to record. Studio saves
+   these choices with the project.
 
 Recording does not require monitoring. An armed instrument still journals MIDI
 even when monitoring is off.
 
 ## Capture
 
-Move the playhead to the start position, then select **Record** or press
-<kbd>R</kbd>. Record-enabled audio tracks capture their selected inputs.
+Move the playhead to the start position. Choose **Record MIDI** in the
+Inspector, select **Record** on the transport, or press <kbd>R</kbd>.
+Record-enabled audio tracks capture their selected inputs.
 Record-enabled instrument tracks capture matching MIDI into a durable journal
 and commit a MIDI clip when you stop.
 
@@ -104,8 +99,9 @@ finalization dialog is active.
 
 During capture, audio and MIDI journals are written to the configured swap
 directory. This allows Heron to recover a take if recording or the application
-stops before the project archive is saved. Recovered MIDI takes close any
-notes that were still held when capture ended.
+stops before the project archive is saved. Reopen the project and select
+**Recover recording** for the group or **Recover take** for one track.
+Recovered MIDI takes close any notes still held when capture ended.
 
 After a successful capture:
 

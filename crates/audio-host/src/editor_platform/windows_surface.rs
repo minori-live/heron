@@ -181,7 +181,7 @@ impl SurfaceState {
             IsWindowVisible(owner) != 0 && IsIconic(owner) == 0
         } && available_width > 0
             && available_height > 0;
-        // Clip to the current owner client area while Electron is still handling
+        // Clip to the current owner client area while the host is still handling
         // a native resize. Its next layout supplies the final plug-in extent.
         let width = extent(geometry.frame_width).min(available_width.max(1));
         let height = extent(geometry.frame_height).min(available_height.max(1));
@@ -195,7 +195,7 @@ impl SurfaceState {
             };
         unsafe {
             // SAFETY: coordinates are in the owner's DPI context (physical pixels
-            // for Electron's per-monitor-aware HWND). Win32 ownership maintains
+            // for the host's per-monitor-aware HWND). Win32 ownership maintains
             // ordering above the owner without raising it over another app.
             SetWindowPos(
                 hwnd,
@@ -275,7 +275,7 @@ fn extent(value: u32) -> i32 {
 unsafe fn retain_state(reference_data: usize) -> Rc<SurfaceState> {
     let pointer = reference_data as *const SurfaceState;
     // SAFETY: the installed subclass guarantees one live Surface-owned Rc at
-    // callback entry. Retain before calling Win32/Electron, which can close and
+    // callback entry. Retain before calling Win32, which can close and
     // drop the Surface synchronously while this callback is still unwinding.
     unsafe { Rc::increment_strong_count(pointer) };
     // SAFETY: the increment above transfers exactly one reference to this guard.

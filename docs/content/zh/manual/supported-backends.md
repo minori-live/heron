@@ -29,7 +29,7 @@ Audio Unit 等插件格式则是另一层兼容机制，用于加载乐器与效
 | JACK       | 已计划  | 已计划 | 已计划 | 三个平台均计划增加独立的 JACK 后端。                       |
 | PipeWire   | —       | —      | 已计划 | 未来版本将增加原生 PipeWire 集成。                         |
 | PulseAudio | —       | —      | 已计划 | 未来版本将增加独立的 PulseAudio 后端。                     |
-| 模拟       | 已支持  | 已支持 | 已支持 | 无需音频硬件即可运行引擎；捕获为静音，播放会被丢弃。       |
+| 模拟       | 已支持  | 已支持 | 已支持 | 无需音频硬件，将播放信号回送给模拟输入。                   |
 
 在独立的 JACK、PipeWire 与 PulseAudio 后端完成之前，如果系统提供兼容桥接，
 相应设备仍可能通过 ALSA 出现。
@@ -65,11 +65,11 @@ ASIO 驱动的输入与输出。WASAPI、CoreAudio 与 ALSA 可以独立选择�
 | ----------------- | --------------------- | ------ | ------------------------------------------------------------------------- |
 | VST® 3            | Windows、macOS、Linux | 已支持 | 支持乐器、效果、状态保存与编辑器窗口。                                    |
 | 带 ARA 2 的 VST 3 | Windows、macOS、Linux | 已支持 | 当 VST 3 插件提供 ARA 2 扩展时可用；ARA 不会作为独立格式扫描。            |
-| CLAP              | Windows、macOS、Linux | 已计划 | 当前版本不会扫描或加载。                                                  |
+| CLAP              | Windows、macOS、Linux | 已支持 | 可在音频插件设置中扫描 CLAP 模块。                                        |
 | Audio Unit（AU）  | macOS                 | 已计划 | 当前不会扫描或加载 `.component` 包；如产品提供 VST 3 版本，请改用该版本。 |
 | VST 2 与 AAX      | —                     | 不支持 | 不会扫描或加载这些格式。                                                  |
 
-当前插件目录只扫描 VST 3 位置。Heron 内置的 EQ、Gain、Sine、Metronome、Revox 与
+插件目录会扫描 VST 3 和 CLAP 位置。Heron 内置的 EQ、Gain、Sine、Metronome、Revox 与
 Repitch 处理器也以 VST 3 插件形式提供。如果只安装了某个产品的 Audio Unit 版本，它不会
 出现在 Heron 中。
 
@@ -79,4 +79,4 @@ Heron 可以回退到通用参数编辑器；原生 Wayland 编辑器路径仍�
 :::
 
 有关扫描、插入与排查受支持插件的操作，请参阅
-[VST 3 插件](plugins.md)。
+[VST 3 和 CLAP 插件](plugins.md)。

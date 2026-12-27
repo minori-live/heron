@@ -1,8 +1,8 @@
-//! In-process audio-host runtime used by the Electron N-API addon.
+//! In-process audio-host runtime used by the native desktop.
 //!
 //! This adapter deliberately stops at the native library boundary. Control
 //! requests use bounded in-process channels, telemetry reads the engine
-//! directly, and Electron's main thread drains bounded native UI work.
+//! directly, and the host's main thread drains bounded native UI work.
 //! No process bootstrap, OS IPC, shared-memory descriptor, or helper watchdog
 //! participates in this path.
 
@@ -22,8 +22,8 @@ use std::{
 use super::{
     ActorRequest, Arc as RuntimeArc, AtomicU64 as RuntimeAtomicU64, BounceJobRegistry,
     EmbeddedUiHost, GraphParameterHandles, HashMap as RuntimeHashMap, MIDI_INPUT,
-    Mutex as RuntimeMutex, NativeUiContext, RuntimeConfig, TrackFreezeJobRegistry, UiEvent,
-    UiMailboxWaker, Vst3ActorDeps, audio_plugin_actor, background_io_actor, clap, dispatch_actor,
+    Mutex as RuntimeMutex, NativeUiContext, TrackFreezeJobRegistry, UiEvent, UiMailboxWaker,
+    Vst3ActorDeps, audio_plugin_actor, background_io_actor, clap, dispatch_actor,
     dispatch_parameter, editor_platform, engine, engine_actor, is_background_io_command,
     is_vst3_command, mpsc, slow_request_threshold, stable_runtime_handle, std_mpsc as runtime_mpsc,
     vst3,
@@ -59,34 +59,7 @@ thread_local! {
 
 static NEXT_RUNTIME_ID: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Debug, Clone, Copy)]
-pub struct EmbeddedRuntimeConfig {
-    pub worker_threads: usize,
-    pub max_blocking_threads: usize,
-}
-
-impl EmbeddedRuntimeConfig {
-    #[must_use]
-    pub fn auto() -> Self {
-        let config = RuntimeConfig::auto();
-        Self {
-            worker_threads: config.worker_threads,
-            max_blocking_threads: config.max_blocking_threads,
-        }
-    }
-
-    fn validate(self) -> Result<RuntimeConfig, EmbeddedRuntimeError> {
-        RuntimeConfig {
-            worker_threads: self.worker_threads,
-            max_blocking_threads: self.max_blocking_threads,
-            // Egress does not exist in the embedded runtime. Keep this valid
-            // only because RuntimeConfig is also used to construct Tokio.
-            egress_concurrency: 1,
-        }
-        .validate()
-        .map_err(EmbeddedRuntimeError::Configuration)
-    }
-}
+pub use super::runtime_config::EmbeddedRuntimeConfig;
 
 #[derive(Debug)]
 pub enum EmbeddedRuntimeError {
@@ -223,7 +196,9 @@ impl EmbeddedAudioHost {
         _editor_owner_window: Option<usize>,
         ui_wake: Option<EmbeddedUiWake>,
     ) -> Result<Self, EmbeddedRuntimeError> {
-        let runtime_config = config.validate()?;
+        let runtime_config = config
+            .validate()
+            .map_err(EmbeddedRuntimeError::Configuration)?;
         let already_running = UI_RUNTIMES.with(|runtimes| !runtimes.borrow().is_empty());
         if already_running {
             return Err(EmbeddedRuntimeError::AlreadyRunning);
@@ -287,7 +262,6 @@ impl EmbeddedAudioHost {
 
         let protocol_engine = Arc::clone(&audio_engine);
         let protocol_processors = Arc::clone(&processors);
-        let protocol_winit_generation = Arc::clone(&winit_generation);
         let protocol_proxy = proxy.clone();
         let slow_requests = Arc::new(AtomicU64::new(0));
         let protocol_slow_requests = Arc::clone(&slow_requests);
@@ -317,7 +291,6 @@ impl EmbeddedAudioHost {
                         protocol_proxy,
                         protocol_processors,
                         protocol_engine,
-                        protocol_winit_generation,
                         background_sender,
                         background_inbox,
                         session_epoch,
@@ -435,24 +408,10 @@ impl EmbeddedAudioHost {
                 let (callback_generation, transport_state) =
                     self.state.audio_engine.heartbeat_snapshot();
                 PriorityResult::Heartbeat {
-                    ipc_generation: 0,
                     tokio_generation: self.state.control_generation.load(Ordering::Relaxed),
                     winit_generation: self.state.winit_generation.load(Ordering::Acquire),
                     callback_generation,
                     transport_state,
-                    egress_active: 0,
-                    egress_queue_depth: 0,
-                    egress_queue_high_water: 0,
-                    egress_batches: 0,
-                    blocking_jobs: 0,
-                    arena_regions: 0,
-                    arena_capacity_bytes: 0,
-                    arena_used_bytes: 0,
-                    arena_high_water_bytes: 0,
-                    arena_offers: 0,
-                    arena_busy: 0,
-                    arena_quarantined_regions: 0,
-                    arena_copied_bytes: 0,
                 }
             }
             PriorityCommand::ParameterBoundary { command } => {
@@ -770,7 +729,6 @@ async fn run_direct_actor(
     ui_proxy: UiMailboxWaker,
     processors: Arc<Mutex<HashMap<String, vst3::AudioPluginProcessorHandle>>>,
     audio_engine: Arc<engine::AudioEngine>,
-    _winit_generation: Arc<AtomicU64>,
     background_sender: mpsc::Sender<ActorRequest>,
     background_inbox: mpsc::Receiver<ActorRequest>,
     session_epoch: u64,

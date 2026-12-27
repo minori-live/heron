@@ -109,106 +109,107 @@ async fn reopened_ara_archive_bounces_both_sources_from_private_offline_graph() 
         .await
         .unwrap();
     let rack = Rack::default();
-    let run =
-        async {
-            audio
-                .request(ControlCommand::StartAudioEngine {
-                    config: AudioEngineConfig {
-                        backend: "mock".into(),
-                        input_device_id: "custom:mock-duplex".into(),
-                        output_device_id: "custom:mock-duplex".into(),
-                        buffer_size: 128,
-                        session_sample_rate: Some(48_000),
-                    },
-                })
+    let run = async {
+        audio
+            .request(ControlCommand::StartAudioEngine {
+                config: AudioEngineConfig {
+                    backend: "mock".into(),
+                    input_device_id: "custom:mock-duplex".into(),
+                    output_device_id: "custom:mock-duplex".into(),
+                    buffer_size: 128,
+                    session_sample_rate: Some(48_000),
+                },
+            })
+            .await
+            .unwrap();
+        rack.deploy(&audio, &doc, &state, "live".into())
+            .await
+            .unwrap();
+        rack.capture(&audio, &doc, &mut state, "capture".into())
+            .await
+            .unwrap();
+        let archive = doc
+            .plugin_state("ara".into(), state.revision)
+            .await
+            .unwrap();
+        assert!(
+            archive
+                .chunks
+                .iter()
+                .any(|c| c.key == "ara-document" && !c.bytes.bytes.is_empty())
+        );
+        let copy = temp.path().join("moved.hrs");
+        doc.edit(Edit::SaveCopy(copy.clone()), &state, "copy".into())
+            .await
+            .unwrap();
+        rack.release(&audio, &state, "release".into())
+            .await
+            .unwrap();
+        doc.close(true).await.unwrap();
+        let (doc, state) = Document::open(copy, recovery, Some(OpenMode::Ask))
+            .await
+            .unwrap();
+        assert_eq!(
+            state.plugins[0].slot.ara_factory_class_id.as_deref(),
+            Some(factory.as_str())
+        );
+        assert_eq!(
+            doc.plugin_state("ara".into(), state.revision)
                 .await
-                .unwrap();
-            rack.deploy(&audio, &doc, &state, "live".into())
-                .await
-                .unwrap();
-            rack.capture(&audio, &doc, &mut state, "capture".into())
-                .await
-                .unwrap();
-            let archive = doc
-                .plugin_state("ara".into(), state.revision)
-                .await
-                .unwrap();
-            assert!(
-                archive.chunks.iter().any(|c| c.key == "ara-document"
-                    && c.bytes.as_inline().is_some_and(|b| !b.is_empty()))
-            );
-            let copy = temp.path().join("moved.hrs");
-            doc.edit(Edit::SaveCopy(copy.clone()), &state, "copy".into())
-                .await
-                .unwrap();
-            rack.release(&audio, &state, "release".into())
-                .await
-                .unwrap();
-            doc.close(true).await.unwrap();
-            let (doc, state) = Document::open(copy, recovery, Some(OpenMode::Ask))
-                .await
-                .unwrap();
-            assert_eq!(
-                state.plugins[0].slot.ara_factory_class_id.as_deref(),
-                Some(factory.as_str())
-            );
-            assert_eq!(
-                doc.plugin_state("ara".into(), state.revision)
-                    .await
-                    .unwrap(),
-                archive
-            );
-            rack.deploy(&audio, &doc, &state, "restore".into())
-                .await
-                .unwrap();
-            let mut graph = arrangement::graph(&state, 48_000).unwrap();
-            let mut offline = rack
-                .prepare(&audio, &doc, &state, 48_000, "export".into())
-                .await
-                .unwrap();
-            graph.plugins = std::mem::take(&mut offline.plugins);
-            let output = temp.path().join("bounce.wav");
-            let mut command = ControlCommand::StartBounceOutput {
-                request: Box::new(BounceOutputRenderRequest {
-                    operation_id: "bounce".into(),
-                    graph_revision: state.revision as u64,
-                    target_sample_rate: 48_000,
-                    graph,
-                    output_channel_id: "output-1-2".into(),
-                    start_frame: 0,
-                    end_frame: 9600,
-                    channel_mode: BounceChannelMode::Stereo,
-                    include_tail: false,
-                    encoding: BounceEncoding::WavFloat,
-                    normalization: BounceNormalization::Off,
-                    scratch_path: temp.path().join("scratch").to_str().unwrap().into(),
-                    encoded_path: output.to_str().unwrap().into(),
-                }),
-            };
-            loop {
-                let ControlResult::BounceOutput { status } = audio.request(command).await.unwrap()
-                else {
-                    panic!("missing bounce status")
-                };
-                if status.state == BounceJobState::Completed {
-                    break;
-                }
-                assert_eq!(status.state, BounceJobState::Running, "{status:?}");
-                tokio::time::sleep(Duration::from_millis(6)).await;
-                command = ControlCommand::BounceOutputStatus {
-                    operation_id: "bounce".into(),
-                };
-            }
-            let bytes = fs::read(output).unwrap();
-            let (first, second) = (sample(&bytes, 2400), sample(&bytes, 7200));
-            assert!(
-                first > 0.1 && second < -0.2 && (second / first + 2.).abs() < 0.001,
-                "wrong ARA sources {first}, {second}"
-            );
-            rack.retire(&audio, &mut offline).await.unwrap();
-            rack.release(&audio, &state, "close".into()).await.unwrap();
-            doc.close(true).await.unwrap();
+                .unwrap(),
+            archive
+        );
+        rack.deploy(&audio, &doc, &state, "restore".into())
+            .await
+            .unwrap();
+        let mut graph = arrangement::graph(&state, 48_000).unwrap();
+        let mut offline = rack
+            .prepare(&audio, &doc, &state, 48_000, "export".into())
+            .await
+            .unwrap();
+        graph.plugins = std::mem::take(&mut offline.plugins);
+        let output = temp.path().join("bounce.wav");
+        let mut command = ControlCommand::StartBounceOutput {
+            request: Box::new(BounceOutputRenderRequest {
+                operation_id: "bounce".into(),
+                graph_revision: state.revision as u64,
+                target_sample_rate: 48_000,
+                graph,
+                output_channel_id: "output-1-2".into(),
+                start_frame: 0,
+                end_frame: 9600,
+                channel_mode: BounceChannelMode::Stereo,
+                include_tail: false,
+                encoding: BounceEncoding::WavFloat,
+                normalization: BounceNormalization::Off,
+                scratch_path: temp.path().join("scratch").to_str().unwrap().into(),
+                encoded_path: output.to_str().unwrap().into(),
+            }),
         };
+        loop {
+            let ControlResult::BounceOutput { status } = audio.request(command).await.unwrap()
+            else {
+                panic!("missing bounce status")
+            };
+            if status.state == BounceJobState::Completed {
+                break;
+            }
+            assert_eq!(status.state, BounceJobState::Running, "{status:?}");
+            tokio::time::sleep(Duration::from_millis(6)).await;
+            command = ControlCommand::BounceOutputStatus {
+                operation_id: "bounce".into(),
+            };
+        }
+        let bytes = fs::read(output).unwrap();
+        let (first, second) = (sample(&bytes, 2400), sample(&bytes, 7200));
+        assert!(
+            first > 0.1 && second < -0.2 && (second / first + 2.).abs() < 0.001,
+            "wrong ARA sources {first}, {second}"
+        );
+        rack.retire(&audio, &mut offline).await.unwrap();
+        rack.release(&audio, &state, "close".into()).await.unwrap();
+        doc.close(true).await.unwrap();
+    };
     tokio::pin!(run);
     tokio::time::timeout(Duration::from_secs(60),async {
         loop { tokio::select!{ () = &mut run => break, () = tokio::time::sleep(Duration::from_millis(2))=>{audio.host.drain_ui_work().unwrap();} } }

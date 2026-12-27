@@ -35,17 +35,19 @@ use windows::{
                 GetClientRect, GetWindow, IsWindow, IsWindowVisible, MSG, PM_REMOVE, PeekMessageW,
                 SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW,
                 SetWindowPos, ShowWindow, TranslateMessage, WM_DPICHANGED, WM_KEYDOWN, WM_KEYUP,
-                WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WS_CLIPCHILDREN, WS_EX_NOACTIVATE,
-                WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
+                WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_TIMER, WM_USER, WS_CLIPCHILDREN,
+                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
             },
         },
     },
     core::w,
 };
 
+const SAMPLE_RATE: f64 = 48_000.0;
+const BAND_HZ: f64 = 1_000.0;
 const WM_MOUSELEAVE: u32 = 0x02a3;
 thread_local! {
-    static FRAME_TICKS: Cell<u32> = const { Cell::new(0) };
+    static LAST_FRAME: Cell<Option<HWND>> = const { Cell::new(None) };
 }
 
 #[test]
@@ -106,12 +108,18 @@ fn hosted_eq_controls_follow_visible_positions_after_repeated_native_resizes() {
     verify_close_and_reopen(&mut editor, parent.0, display_scale);
 }
 
+// The visible EQ plot spans 10 Hz to Nyquist between 42- and 28-point gutters.
+fn band_x(width: u32, hz: f64) -> f64 {
+    const MIN_HZ: f64 = 10.0;
+    let position = (hz / MIN_HZ).ln() / (SAMPLE_RATE * 0.5 / MIN_HZ).ln();
+    42.0 + position * (f64::from(width) - 70.0)
+}
+
 fn verify_controls(editor: &AttachedEditor, _parent: HWND, width: u32, height: u32, scale: f64) {
     let child = editor.child();
     eprintln!(
-        "native EQ logical={width}x{height}, content scale={scale}, child={:?}, frame ticks={}",
-        client_extent(child),
-        FRAME_TICKS.with(Cell::get)
+        "native EQ logical={width}x{height}, content scale={scale}, child={:?}",
+        client_extent(child)
     );
     diagnostic_window(child);
 
@@ -121,11 +129,8 @@ fn verify_controls(editor: &AttachedEditor, _parent: HWND, width: u32, height: u
     editor.wait_value(1, 1.0 - old_bypass, 1.0e-9);
     assert_balanced_gesture(editor.plugin.take_editor_parameter_gestures(), 1);
 
-    editor.plugin.set_parameter_plain(104, 0.0, true).unwrap();
-    pump_for(Duration::from_millis(80));
-    // The graph has a 44-point top bar and a 40-point footer. Its
-    // logarithmic 10 Hz..30 kHz plot leaves 42/28-point side gutters.
-    let node_x = 42.0 + (1000.0_f64 / 10.0).ln() / 3000.0_f64.ln() * (f64::from(width) - 70.0);
+    editor.reset_gain();
+    let node_x = band_x(width, BAND_HZ);
     let node_y = f64::from(height) * 0.5 + 2.0;
     let plot_height = f64::from(height) - 148.0;
     let node_start = physical(node_x, node_y, scale);
@@ -146,7 +151,7 @@ fn verify_controls(editor: &AttachedEditor, _parent: HWND, width: u32, height: u
         "band drag changed global output"
     );
     assert!(
-        (editor.value(103) - 1000.0).abs() < 2.0,
+        (editor.value(103) - BAND_HZ).abs() < 2.0,
         "vertical drag changed frequency"
     );
 
@@ -158,7 +163,8 @@ fn verify_controls(editor: &AttachedEditor, _parent: HWND, width: u32, height: u
     let gain_before = editor.value(104);
     let frequency_before = editor.value(103);
     let q_before = editor.value(105);
-    drag(child, gain_start, gain_end);
+    editor.start_gain_drag(gain_start, gain_end);
+    pointer(child, WM_LBUTTONUP, gain_end, false);
     editor.wait_value(104, gain_before + 6.0, 0.25);
     assert_balanced_gesture(editor.plugin.take_editor_parameter_gestures(), 104);
     assert!((editor.value(103) - frequency_before).abs() < 1.0e-6);
@@ -168,13 +174,10 @@ fn verify_controls(editor: &AttachedEditor, _parent: HWND, width: u32, height: u
 
 fn verify_cancellation(editor: &AttachedEditor, parent: HWND, scale: f64) {
     let child = editor.child();
-    // The previous Gain gesture clicked this same rotary. Let its double-click
-    // interval expire so this independent gesture exercises drag cancellation.
-    pump_for(Duration::from_millis(600));
     let gain_start = physical(555.0, 620.0, scale);
     let gain_end = physical(555.0, 602.0, scale);
     let retained_gain = editor.value(104);
-    start_drag(child, gain_start, gain_end);
+    editor.start_gain_drag(gain_start, gain_end);
     editor.wait_value(104, retained_gain + 6.0, 0.25);
     escape(child);
     editor.wait_value(104, retained_gain, 1.0e-9);
@@ -183,9 +186,8 @@ fn verify_cancellation(editor: &AttachedEditor, parent: HWND, scale: f64) {
 
     // Real focus transfer drives Windows' WM_KILLFOCUS mapping. A node edit
     // must restore its initial values and relinquish its pointer ownership.
-    editor.plugin.set_parameter_plain(104, 0.0, true).unwrap();
-    pump_for(Duration::from_millis(80));
-    let node_x = 42.0 + (1000.0_f64 / 10.0).ln() / 3000.0_f64.ln() * 1050.0;
+    editor.reset_gain();
+    let node_x = band_x(1120, BAND_HZ);
     let node_start = physical(node_x, 382.0, scale);
     let node_end = physical(node_x, 305.5, scale);
     start_drag(child, node_start, node_end);
@@ -206,7 +208,7 @@ fn verify_close_and_reopen(editor: &mut AttachedEditor, parent: HWND, scale: f64
     let start = physical(555.0, 620.0, scale);
     let end = physical(555.0, 611.0, scale);
     let previous = editor.value(104);
-    start_drag(child, start, end);
+    editor.start_gain_drag(start, end);
     editor.wait_value(104, previous + 3.0, 0.25);
     let retained = editor.value(104);
     let retained_frequency = editor.value(103);
@@ -255,7 +257,7 @@ fn verify_close_and_reopen(editor: &mut AttachedEditor, parent: HWND, scale: f64
             "readiness input changed band presence {id}"
         );
     }
-    let node_x = 42.0 + (1000.0_f64 / 10.0).ln() / 3000.0_f64.ln() * 1050.0;
+    let node_x = band_x(1120, retained_frequency);
     click(
         editor.child(),
         physical(node_x, 382.0 - retained / 24.0 * 612.0, scale),
@@ -266,7 +268,8 @@ fn verify_close_and_reopen(editor: &mut AttachedEditor, parent: HWND, scale: f64
         "reselection must not mutate the retained gain"
     );
     assert!(editor.plugin.take_editor_parameter_gestures().is_empty());
-    drag(editor.child(), start, end);
+    editor.start_gain_drag(start, end);
+    pointer(editor.child(), WM_LBUTTONUP, end, false);
     editor.wait_value(104, retained + 3.0, 0.25);
     assert_balanced_gesture(editor.plugin.take_editor_parameter_gestures(), 104);
 }
@@ -406,6 +409,7 @@ struct AttachedEditor {
     container: Rc<RefCell<NativeContainer>>,
     plugin: HostedPlugin,
     attached: bool,
+    last_gain_press: Cell<Option<Instant>>,
 }
 
 impl AttachedEditor {
@@ -421,7 +425,7 @@ impl AttachedEditor {
         let (plugin, module_lease) = HostedPlugin::create_with_layout_and_hook(
             bundle,
             class,
-            48_000.0,
+            SAMPLE_RATE,
             PluginKind::Effect,
             AudioLayout::Stereo,
             |module, _| Ok(Rc::clone(module)),
@@ -438,7 +442,7 @@ impl AttachedEditor {
         );
         for (id, value) in [
             (100, 1.0),
-            (103, 1000.0),
+            (103, BAND_HZ),
             (836, 1.0),
             (839, 6000.0),
             (840, -4.0),
@@ -473,6 +477,7 @@ impl AttachedEditor {
             container,
             plugin,
             attached: false,
+            last_gain_press: Cell::new(None),
         };
         result.open();
         result
@@ -567,6 +572,24 @@ impl AttachedEditor {
         }
     }
 
+    fn start_gain_drag(&self, from: (i32, i32), to: (i32, i32)) {
+        // The rotary compares clicks in its own coordinates, even across
+        // resizes. A double-click opens text entry instead of starting a drag.
+        if let Some(previous) = self.last_gain_press.get() {
+            pump_for(Duration::from_millis(600).saturating_sub(previous.elapsed()));
+        }
+        start_drag(self.child(), from, to);
+        self.last_gain_press.set(Some(Instant::now()));
+    }
+
+    fn reset_gain(&self) {
+        // Give the editor a redraw to reconcile its last gesture before a
+        // host edit replaces the gain. Idle timer ticks can skip rendering.
+        pointer(self.child(), WM_MOUSEMOVE, (1, 1), false);
+        self.plugin.set_parameter_plain(104, 0.0, true).unwrap();
+        self.wait_value(104, 0.0, 1.0e-9);
+    }
+
     fn value(&self, id: u32) -> f64 {
         self.plugin
             .parameters()
@@ -634,6 +657,7 @@ fn physical(x: f64, y: f64, scale: f64) -> (i32, i32) {
 }
 
 fn pointer(hwnd: HWND, message: u32, point: (i32, i32), held: bool) {
+    LAST_FRAME.set(None);
     let packed = u32::from(point.0 as i16 as u16) | (u32::from(point.1 as i16 as u16) << 16);
     unsafe {
         // SAFETY: the real EQ child HWND is live; coordinates fit LPARAM's signed words.
@@ -666,7 +690,9 @@ fn pointer(hwnd: HWND, message: u32, point: (i32, i32), held: bool) {
             );
         }
     }
-    pump_for(Duration::from_millis(25));
+    // Events consumed in one frame share a cursor position. Keep the
+    // pointer still until this specific child processes the input.
+    pump_until(|| LAST_FRAME.get() == Some(hwnd), "EQ pointer frame");
 }
 
 fn click(hwnd: HWND, point: (i32, i32)) {
@@ -725,8 +751,11 @@ fn pump_once() {
             if !PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
                 break;
             }
-            if message.message == 0x0402 {
-                FRAME_TICKS.with(|ticks| ticks.set(ticks.get() + 1));
+            // Baseview posts WM_USER + 2 or uses the fallback window timer.
+            if message.message == WM_USER + 2
+                || (message.message == WM_TIMER && message.wParam.0 == 4242)
+            {
+                LAST_FRAME.set(Some(message.hwnd));
             } else if message.message == WM_MOUSELEAVE {
                 eprintln!("native queued mouse-leave hwnd={:?}", message.hwnd);
             }

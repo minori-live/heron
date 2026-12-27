@@ -63,11 +63,7 @@ pub(crate) fn release_authority(bin: &Path) -> bool {
             || k.starts_with("PW_TEST_")
             || matches!(
                 k.as_ref(),
-                "CI" | "JEST_WORKER_ID"
-                    | "NODE_TEST_CONTEXT"
-                    | "HERON_E2E_EXECUTABLE"
-                    | "ELECTRON_RUN_AS_NODE"
-                    | "HERON_RENDERER_URL"
+                "CI" | "JEST_WORKER_ID" | "NODE_TEST_CONTEXT" | "HERON_E2E_EXECUTABLE"
             )
     }) {
         return false;

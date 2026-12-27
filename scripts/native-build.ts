@@ -18,40 +18,34 @@ interface NativeBuildOptions {
   target: string
   workspace?: string
   env?: NodeJS.ProcessEnv
-  desktop?: boolean
 }
 
-const PROBES = [
+const PROGRAMS = [
+  { package: "heron-native-desktop", binary: "heron-native-desktop" },
   { package: "heron-vst3-host", binary: "heron-vst3-probe" },
   { package: "heron-clap-host", binary: "heron-clap-probe" }
 ] as const
 
-function programs(desktop?: boolean) {
-  return desktop
-    ? [...PROBES, { package: "heron-native-desktop", binary: "heron-native-desktop" }]
-    : PROBES
-}
-
 function nativeArtifactPath(
   options: NativeBuildOptions,
-  probe: { package: string; binary: string }
+  program: { package: string; binary: string }
 ) {
   const workspace = options.workspace ?? WORKSPACE_ROOT
   const targetDirectory = resolve(
     workspace,
     (options.env ?? process.env).CARGO_TARGET_DIR ?? "target"
   )
-  const executable = `${probe.binary}${options.target.includes("-windows-") ? ".exe" : ""}`
+  const executable = `${program.binary}${options.target.includes("-windows-") ? ".exe" : ""}`
   return {
-    packageName: probe.package,
-    binary: probe.binary,
+    packageName: program.package,
+    binary: program.binary,
     source: join(targetDirectory, options.target, options.profile, executable),
     staged: join(workspace, "target", options.profile, executable)
   }
 }
 
 export function nativeArtifactPaths(options: NativeBuildOptions) {
-  return programs(options.desktop).map((probe) => nativeArtifactPath(options, probe))
+  return PROGRAMS.map((program) => nativeArtifactPath(options, program))
 }
 
 export async function nativeBuild(
@@ -66,6 +60,7 @@ export async function nativeBuild(
       cargoExecutable(options.env),
       [
         "build",
+        "--locked",
         "--target",
         options.target,
         ...(options.profile === "release" ? ["--release"] : []),
@@ -89,9 +84,9 @@ export async function nativeUniversalMacos(
   const x64 = { ...options, target: "x86_64-apple-darwin" }
   await nativeBuild(arm64, run)
   await nativeBuild(x64, run)
-  for (const probe of programs(options.desktop)) {
-    const arm64Artifact = nativeArtifactPath(arm64, probe)
-    const x64Artifact = nativeArtifactPath(x64, probe)
+  for (const program of PROGRAMS) {
+    const arm64Artifact = nativeArtifactPath(arm64, program)
+    const x64Artifact = nativeArtifactPath(x64, program)
     await run(
       "lipo",
       ["-create", arm64Artifact.source, x64Artifact.source, "-output", arm64Artifact.staged],
@@ -108,8 +103,7 @@ async function main(): Promise<void> {
     allowPositionals: true,
     options: {
       profile: { type: "string", default: "debug" },
-      target: { type: "string" },
-      desktop: { type: "boolean", default: false }
+      target: { type: "string" }
     }
   })
   if (values.profile !== "debug" && values.profile !== "release") {
@@ -119,11 +113,10 @@ async function main(): Promise<void> {
   if (positionals[0] === "build") {
     await nativeBuild({
       profile: values.profile,
-      target: values.target ?? (await rustTarget()),
-      desktop: values.desktop
+      target: values.target ?? (await rustTarget())
     })
   } else if (positionals[0] === "universal-macos" && values.target === undefined) {
-    await nativeUniversalMacos({ profile: values.profile, desktop: values.desktop })
+    await nativeUniversalMacos({ profile: values.profile })
   } else {
     throw new Error("Expected build [--target <triple>] or universal-macos")
   }

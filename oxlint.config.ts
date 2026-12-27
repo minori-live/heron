@@ -261,48 +261,8 @@ export default defineConfig({
       }
     },
     {
-      files: ["**/*.stories.ts", "apps/design-system/.storybook/**/*.ts"],
-      rules: {
-        "typescript/no-unsafe-argument": "off",
-        "typescript/no-unsafe-assignment": "off",
-        "typescript/no-unsafe-call": "off",
-        "typescript/no-unsafe-member-access": "off",
-        "typescript/no-unsafe-return": "off"
-      }
-    },
-    {
-      files: [
-        "apps/desktop/src/renderer/src/main.ts",
-        "apps/desktop/src/renderer/src/plugin-analysis.ts",
-        "apps/desktop/src/renderer/src/plugin-analysis-eq-fit.ts"
-      ],
-      rules: {
-        "typescript/no-unsafe-argument": "off"
-      }
-    },
-    {
-      files: [
-        "*.config.{cjs,js,mjs,ts}",
-        "apps/desktop/e2e/**/*.ts",
-        "apps/desktop/scripts/**/*.{cjs,js,mjs,ts}",
-        "apps/desktop/src/main/**/*.ts",
-        "apps/desktop/src/preload/**/*.ts",
-        "docs/.vitepress/**/*.ts",
-        "scripts/**/*.ts",
-        "packages/project-db/**/*.ts"
-      ],
-      env: {
-        node: true
-      }
-    },
-    {
-      files: ["apps/desktop/src/renderer/**/*.{ts,vue}"],
-      globals: {
-        __APP_VERSION__: "readonly"
-      },
-      env: {
-        browser: true
-      }
+      files: ["*.config.{cjs,js,mjs,ts}", "docs/.vitepress/**/*.ts", "scripts/**/*.ts"],
+      env: { node: true }
     }
   ]
 })

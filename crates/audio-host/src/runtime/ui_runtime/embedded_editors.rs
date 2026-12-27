@@ -25,7 +25,7 @@ use super::{
 #[path = "embedded_editors/native_editor.rs"]
 mod native_editor;
 
-use native_editor::{EmbeddedNativeEditor, electron_dimension};
+use native_editor::{EmbeddedNativeEditor, logical_dimension};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::runtime) enum EditorPluginState {
@@ -230,13 +230,13 @@ impl EmbeddedEditorHost {
     fn snapshot(&self, instance_id: &str) -> EmbeddedEditorHostSnapshot {
         let (width, height, resizable, attached) = self.attachment.as_ref().map_or(
             (
-                electron_dimension(self.width, self.display_scale),
-                electron_dimension(self.height, self.display_scale),
+                logical_dimension(self.width, self.display_scale),
+                logical_dimension(self.height, self.display_scale),
                 false,
                 false,
             ),
             |attachment| {
-                let (width, height) = attachment.electron_extent();
+                let (width, height) = attachment.logical_extent();
                 (width, height, attachment.resizable, true)
             },
         );
@@ -314,7 +314,7 @@ fn attach_embedded_native_editor(
         host.top_inset,
         Rc::clone(events),
     )?;
-    let (width, height) = attachment.electron_extent();
+    let (width, height) = attachment.logical_extent();
     events.borrow_mut().push_back(EmbeddedEditorHostEvent {
         instance_id: instance_id.to_owned(),
         width,
@@ -343,11 +343,11 @@ impl EmbeddedUiHost {
             return Err("the native plug-in editor is already attached".into());
         }
         let parent = unsafe {
-            // SAFETY: the N-API caller owns this live Electron window and unregisters it
+            // SAFETY: the caller owns this live native window and unregisters it
             // only after the plug-in has detached.
             NativeParentHandle::from_raw(registration.parent_window)
         }
-        .ok_or_else(|| "the Electron editor parent handle is null".to_owned())?;
+        .ok_or_else(|| "the editor parent handle is null".to_owned())?;
         self.embedded_editor_hosts.insert(
             registration.instance_id,
             EmbeddedEditorHost {
@@ -382,7 +382,7 @@ impl EmbeddedUiHost {
         let host = self
             .embedded_editor_hosts
             .get_mut(instance_id)
-            .ok_or_else(|| "the Electron editor host surface is not registered".to_owned())?;
+            .ok_or_else(|| "the editor host surface is not registered".to_owned())?;
         host.width = width.max(1);
         host.height = height.max(1);
         host.top_inset = top_inset;
@@ -506,7 +506,7 @@ impl EmbeddedUiHost {
         );
         let host = hosts
             .get_mut(instance_id)
-            .ok_or_else(|| "the Electron editor host surface is not registered".to_owned())?;
+            .ok_or_else(|| "the editor host surface is not registered".to_owned())?;
         match action {
             PluginEditorAction::Mode { mode } => {
                 if mode != host.preference.mode {
@@ -634,7 +634,7 @@ impl EmbeddedUiHost {
                 host.preference.zoom_percent = zoom_percent;
                 if let Some(attachment) = host.attachment.as_mut() {
                     attachment.set_zoom(zoom_percent);
-                    let (width, height) = attachment.electron_extent();
+                    let (width, height) = attachment.logical_extent();
                     events.borrow_mut().push_back(EmbeddedEditorHostEvent {
                         instance_id: instance_id.to_owned(),
                         width,
@@ -716,7 +716,7 @@ impl EmbeddedUiHost {
         let plugin_type_key = runtime.plugin_type_key(instance_id).map(str::to_owned);
         let host = hosts
             .get_mut(instance_id)
-            .ok_or_else(|| "the Electron editor host surface is not registered".to_owned())?;
+            .ok_or_else(|| "the editor host surface is not registered".to_owned())?;
         match action {
             PluginEditorAction::Mode { mode } => {
                 if mode != host.preference.mode {
@@ -926,7 +926,7 @@ impl EmbeddedUiHost {
         };
         let Some(host) = self.embedded_editor_hosts.get_mut(&instance_id) else {
             return control_error! {
-                message: "Electron editor host surface is not registered".into(),
+                message: "Native editor host surface is not registered".into(),
             };
         };
         if !host.open {
@@ -988,7 +988,7 @@ impl EmbeddedUiHost {
         };
         let Some(host) = hosts.get_mut(&instance_id) else {
             return control_error! {
-                message: "Electron editor host surface is not registered".into(),
+                message: "Native editor host surface is not registered".into(),
             };
         };
         if !host.open {

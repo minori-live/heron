@@ -1,9 +1,6 @@
 use super::Targets;
 use super::{Edit, Grid, PROJECT_SAMPLE_RATE, Session, Snapshot};
-use heron_dsp_runtime::{
-    protocol::{LiveMidiClip, MidiNoteBatch},
-    tempo::TempoMap,
-};
+use heron_dsp_runtime::{protocol::LiveMidiClip, tempo::TempoMap};
 use heron_native_ui::palette;
 use heron_project_document::{Asset, AudioClip, AudioPlacement, Channel, midi::MidiPlacement};
 use nsh_core::{element::View, prelude::*};
@@ -116,9 +113,7 @@ pub(super) fn regions(
                 .bg(rgb(pal.surface))
                 .on_press(move |e: &PressEvent| {
                     sel.selected.set(channel.clone());
-                    sel.selected_region.set(id.clone());
-                    sel.roll.open.set(Default::default());
-                    sel.selected_midi.set(String::new());
+                    sel.select_audio_clip(Some(id.clone()));
                     if e.clicks >= 2 {
                         sel.panels.inspector.set(true);
                     }
@@ -223,12 +218,11 @@ pub(super) fn regions(
                     })
                 })
                 .bg(rgb(super::tint(pal.surface, color, 30)))
+                .on_context_menu(super::commands::midi_menu(s, clip, map.clone()))
                 .on_press(move |e: &PressEvent| {
                     sel.selected.set(ch.id.clone());
                     let additive = e.modifiers.shift || e.modifiers.ctrl || e.modifiers.cmd;
-                    let selected = sel.roll.choose_clip(&id, additive);
-                    sel.selected_midi.set(selected);
-                    sel.selected_region.set(String::new());
+                    sel.select_midi_clip(&id, additive);
                     if e.clicks >= 2 {
                         if let Some(start) = sel.state.with_untracked(|state| {
                             state
@@ -340,20 +334,18 @@ fn miniature(clip: &LiveMidiClip, g: Grid, x: f32, w: f32, h: f32, color: u32) -
         .stroke_color(rgba(color << 8 | 230))
         .line_width(2.)
         .begin_path();
-    if let MidiNoteBatch::Inline { notes } = &clip.notes {
-        for n in notes {
-            let start =
-                clip.start_tick as i128 + n.start_tick as i128 - clip.source_offset_ticks as i128;
-            let end = start + n.duration_ticks as i128;
-            if end <= 0 {
-                continue;
-            }
-            let l = (g.x(start.max(0) as u64) - x).max(0.);
-            let r = (g.x(end as u64) - x).min(w);
-            if l < r {
-                let y = h * (0.92 - f32::from(n.key) / 127. * 0.72) - 1.;
-                art = art.move_to(l, y).line_to(r, y);
-            }
+    for n in &clip.notes {
+        let start =
+            clip.start_tick as i128 + n.start_tick as i128 - clip.source_offset_ticks as i128;
+        let end = start + n.duration_ticks as i128;
+        if end <= 0 {
+            continue;
+        }
+        let l = (g.x(start.max(0) as u64) - x).max(0.);
+        let r = (g.x(end as u64) - x).min(w);
+        if l < r {
+            let y = h * (0.92 - f32::from(n.key) / 127. * 0.72) - 1.;
+            art = art.move_to(l, y).line_to(r, y);
         }
     }
     canvas(art.stroke())
@@ -433,7 +425,7 @@ fn audio_drag(
         }
         if p != original {
             s.selected.set(p.channel_id.clone());
-            s.selected_region.set(id.clone());
+            s.select_audio_clip(Some(id.clone()));
             s.edit(Edit::Region(id.clone(), Some(p)));
         }
     }
@@ -487,7 +479,7 @@ fn midi_drag(
         }
         if p != original {
             s.selected.set(p.channel_id.clone());
-            s.selected_midi.set(id.clone());
+            s.select_midi_clip(&id, false);
             s.edit(Edit::MidiPlacement {
                 clip: id.clone(),
                 placement: p,

@@ -41,6 +41,21 @@ pub(super) use inspector::region_inspector;
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
+impl Session {
+    // Keep the arrangement selection current even when the piano roll is unmounted.
+    pub(super) fn select_midi_clip(&self, id: &str, additive: bool) {
+        self.selected_region.set(String::new());
+        self.selected_midi.set(self.roll.choose_clip(id, additive));
+    }
+
+    pub(super) fn select_audio_clip(&self, id: Option<String>) {
+        self.roll.open.set(Default::default());
+        self.roll.select_notes(Default::default());
+        self.selected_midi.set(String::new());
+        self.selected_region.set(id.unwrap_or_default());
+    }
+}
+
 pub(super) fn panel(session: Rc<Session>) -> impl IntoElement {
     let v = session.viewport;
     let marker_session = session.clone();
@@ -139,8 +154,7 @@ pub(super) fn panel(session: Rc<Session>) -> impl IntoElement {
                     .border_color(rgb(p.border))
                     .on_press(move |e: &PressEvent| {
                         s.selected.set(track.clone());
-                        s.selected_region.set(String::new());
-                        s.selected_midi.set(String::new());
+                        s.select_audio_clip(None);
                         if midi && e.clicks >= 2 {
                             let tick = g.tick(e.position.x.0);
                             let start = tick / QUARTER * QUARTER;

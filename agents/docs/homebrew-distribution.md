@@ -1,24 +1,25 @@
 # Homebrew distribution
 
-Heron's macOS Cask is maintained in
-[`minori-live/homebrew-tap`](https://github.com/minori-live/homebrew-tap).
-Application versions and build artifacts remain owned here. This document owns
-the publication contract, setup and recovery.
+Heron builds the signed universal macOS DMG. The repository's manifest
+promotion generates the native Cask, and
+[the Homebrew tap](https://github.com/minori-live/homebrew-tap) owns review and
+distribution through the public tap. Treat those as separate release checks.
 
 ## Release flow
 
-1. Update VERSION and synchronize package versions using existing release tooling.
-2. Push the matching v-prefixed tag. The publish workflow validates, signs,
-   notarizes, and uploads installers to a draft Release.
-3. Publish the reviewed Release. `notify-homebrew-tap.yml` notifies the Tap for
-   non-prerelease v-prefixed releases independently of update-manifest promotion.
-4. The Tap re-reads the latest stable Release, validates its asset metadata,
-   and updates its single release PR. The required Tap utility check gates auto-merge.
+1. Push the matching v-prefixed tag. The [release workflow](ci.md#creating-a-release)
+   validates the version, signs and notarizes macOS and stages the update feed.
+2. Publish the reviewed GitHub Release. For a newer stable release, manifest
+   promotion writes `current/native/Casks/heron-native.rb` alongside the
+   channel JSON in the same commit. Pages serves the
+   [generated Cask](https://heron.minori.live/updates/native/Casks/heron-native.rb).
+3. `notify-homebrew-tap.yml` independently dispatches a tap notification for
+   stable v-prefixed releases containing `*-Darwin-universal.dmg`. Check the
+   tap's actual Cask and PR before recommending a tap installation.
 
-Preparing an unreleased development version does not update the Cask. Drafts
-and prereleases do not advance it. Preserve published assets; the Tap rejects
-same-version asset digest changes and automatic downgrades. The Tap reads the
-DMG digest supplied by GitHub's release API and writes it into the Cask.
+The generated Cask installs `Heron Native.app`. Validate the exact asset name,
+version and SHA-256 against the release. The application requires macOS 14.2
+or later. Drafts and prereleases do not advance the stable Cask.
 
 ## Setup and recovery
 
@@ -65,18 +66,3 @@ and Cask Ruby syntax. Installed upgrades and device behavior still require macOS
 evidence. Publication has no atomic commit across repositories: notifications may
 lag, credentials expire and manual dispatch reconciles the latest state. Renew
 the scoped PAT and preserve required checks. Scheduled polling remains omitted.
-
-## Opt-in native Cask
-
-When a stable release includes the native installers, the manifest promotion
-also generates `current/native/Casks/heron-native.rb` from the signed universal
-DMG's filename, version and SHA-256. Pages serves the file at
-`https://heron.minori.live/updates/native/Casks/heron-native.rb`. The Cask
-installs `Heron Native.app` under its own name. A prerelease, an Electron-only
-release or promotion of an older tag leaves the native Cask at its last stable
-version. Both the native feed and its Cask advance in the same manifest commit.
-
-A tap maintainer can review that file and place it under `Casks/heron-native.rb`
-in a local or published tap. The official tap owns the separate review and merge
-for the new token. Its existing `heron` notification, Cask, and DMG stay on the
-current distribution path.

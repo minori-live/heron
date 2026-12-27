@@ -564,9 +564,6 @@ impl EmbeddedUiHost {
                 }
                 let (callback_generation, transport_state) = self.audio_engine.heartbeat_snapshot();
                 ControlResult::Heartbeat {
-                    ipc_generation: 0,
-                    tokio_generation: 0,
-                    winit_generation: 0,
                     callback_generation,
                     transport_state,
                 }

@@ -41,7 +41,7 @@ local in each repository so either can be developed independently.
 - [Built-in plug-in distribution](builtin-plugin-distribution.md)
 - [EQ host integration and fitted-preset interchange](heron-eq.md)
 - [Plugin development standards](https://github.com/minori-live/heron-plugins/blob/main/agents/docs/README.md)
-- [Legacy built-in project fixture](legacy-builtin-project-fixture.md)
+- [Native menu behavior](menu-design.md)
 - [Crash reporting operations](crash-reporting.md)
 - [Design system](design-system.md)
 - [Desktop localization](localization.md)

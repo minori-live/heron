@@ -136,9 +136,10 @@ impl Field {
             (Self::PluginState { .. }, FieldValue::State(state)) => {
                 let mut keys = std::collections::BTreeSet::new();
                 state.version == 1
-                    && state.chunks.iter().all(|c| {
-                        !c.key.is_empty() && keys.insert(&c.key) && c.bytes.as_inline().is_some()
-                    })
+                    && state
+                        .chunks
+                        .iter()
+                        .all(|c| !c.key.is_empty() && keys.insert(&c.key))
             }
             _ => false,
         };

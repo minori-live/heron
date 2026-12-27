@@ -31,9 +31,6 @@ jobs:
           version: 2026.11.12
           cache: true
 
-      - name: Install workspace dependencies
-        run: mise run install
-
       - name: Promote manifests
         shell: bash
         env:
@@ -43,11 +40,11 @@ jobs:
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git fetch origin refs/heads/update-manifests:refs/remotes/origin/update-manifests
           git worktree add --detach "$RUNNER_TEMP/update-manifests" origin/update-manifests
-          node apps/desktop/scripts/promote-update-manifests.ts \
+          node scripts/promote-update-manifests.ts \
             "$RUNNER_TEMP/update-manifests" "$TAG_NAME"
           cask="$RUNNER_TEMP/update-manifests/current/native/Casks/heron-native.rb"
           if [[ -f "$cask" ]]; then ruby -c "$cask"; fi
-          git -C "$RUNNER_TEMP/update-manifests" add current
+          git -C "$RUNNER_TEMP/update-manifests" add current/native
           if ! git -C "$RUNNER_TEMP/update-manifests" diff --cached --quiet; then
             git -C "$RUNNER_TEMP/update-manifests" commit \
               -m "Publish update manifests for $TAG_NAME"

@@ -44,7 +44,7 @@ const CATEGORIES: [(&str, &str, Icon, Page); 6] = [
     ("Keyboard", "Shortcuts", Icon::Keyboard, Page::Shortcuts),
 ];
 const PAGES: [(Page, usize, &str, &str); 12] = [
-    (Page::Engine, 0, "Engine", "Async workers and IPC egress"),
+    (Page::Engine, 0, "Engine", "Worker and blocking threads"),
     (Page::Updates, 0, "Updates", ""),
     (
         Page::Devices,

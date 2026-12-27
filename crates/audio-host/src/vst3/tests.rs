@@ -1,5 +1,5 @@
 use super::*;
-use heron_dsp_runtime::protocol::{PluginLocator, PluginStateChunk, PluginStateEnvelope};
+use heron_dsp_runtime::protocol::{PluginLocator, PluginStateEnvelope};
 
 #[test]
 fn invalid_preferences_are_rejected_before_window_creation() {
@@ -231,14 +231,17 @@ fn empty_runtime_rejects_stale_editor_parameter_and_state_requests() {
 #[test]
 fn execute_rejects_invalid_load_and_parameter_envelopes_before_native_loading() {
     let mut runtime = Vst3Runtime::new();
-    let load = |locator, state| ControlCommand::LoadPlugin {
+    let load = |locator| ControlCommand::LoadPlugin {
         instance_id: "test".to_owned(),
         locator,
         plugin_kind: "effect".to_owned(),
         audio_mode: PluginAudioMode::Stereo,
         active_aux_inputs: Vec::new(),
         sample_rate: 48_000.0,
-        state,
+        state: PluginStateEnvelope {
+            version: 1,
+            chunks: Vec::new(),
+        },
         ara_factory_class_id: None,
     };
     let locator = PluginLocator {
@@ -248,44 +251,11 @@ fn execute_rejects_invalid_load_and_parameter_envelopes_before_native_loading() 
     };
 
     let cases = [
-        load(
-            PluginLocator {
-                format: heron_dsp_runtime::protocol::PluginFormat::Clap,
-                ..locator.clone()
-            },
-            PluginStateEnvelope {
-                version: 1,
-                chunks: Vec::new(),
-            },
-        ),
-        load(
-            locator.clone(),
-            PluginStateEnvelope {
-                version: 1,
-                chunks: vec![PluginStateChunk {
-                    key: "component".to_owned(),
-                    bytes: BinaryPayload::Shared {
-                        reference: heron_dsp_runtime::protocol::SharedBlobRef {
-                            session_epoch: 1,
-                            region_id: 1,
-                            region_generation: 1,
-                            slot: 1,
-                            allocation_generation: 1,
-                            offset: 0,
-                            length: 1,
-                            lease_id: 1,
-                        },
-                    },
-                }],
-            },
-        ),
-        load(
-            locator,
-            PluginStateEnvelope {
-                version: 1,
-                chunks: Vec::new(),
-            },
-        ),
+        load(PluginLocator {
+            format: heron_dsp_runtime::protocol::PluginFormat::Clap,
+            ..locator.clone()
+        }),
+        load(locator),
         ControlCommand::PluginParameters {
             instance_id: "missing".to_owned(),
         },
@@ -324,15 +294,11 @@ fn execute_rejects_invalid_load_and_parameter_envelopes_before_native_loading() 
 }
 
 #[test]
-fn helper_mappings_cover_payloads_ports_tails_and_bounded_queues() {
+fn helper_mappings_cover_ports_tails_and_bounded_queues() {
     assert_eq!(vst3_input_index("vst3:audio:input:0"), Some(0));
     assert_eq!(vst3_input_index("vst3:audio:input:42"), Some(42));
     assert_eq!(vst3_input_index("vst3:audio:output:0"), None);
     assert_eq!(vst3_input_index("vst3:audio:input:nope"), None);
-    assert_eq!(
-        inline_bytes(BinaryPayload::inline(vec![1, 2])),
-        Ok(vec![1, 2])
-    );
     assert_eq!(max_tail(None, Some(1)), None);
     assert_eq!(max_tail(None, None), None);
 

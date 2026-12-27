@@ -23,22 +23,16 @@ Existing installations also see setup once when upgrading to this version.
 Reporting is optional and off by default. Enabling it takes effect after restarting
 Heron; disabling it stops new uploads immediately. Reports already in flight may
 finish. Change the preference anytime under **System settings → Display → General**.
-Reports cover Electron main-process errors and process crashes, including crashes
-in the embedded native audio addon. Native reports can be sent on the next launch
-and may contain file paths and crash memory. Reports from a revoked consent period
-are discarded. Heron does not send performance data, project files, or recordings
-as attachments. Development and test runs use separate profiles and do not upload
-reports, including ordinary CI packages. Only production release builds can report
-with your consent.
+Crash reports from the desktop application may be sent on the next launch
+and can include file paths and crash memory. Withdrawing consent clears pending
+reports. Heron does not send performance data or attach projects or recordings.
+Only production releases send reports with your consent.
 
 ## Audio engine
 
-The engine page controls how the isolated native audio service runs. Use the
-resolved values shown by Heron when diagnosing which runtime configuration is
-actually active.
-
-If you change runtime options, let Heron restart the audio helper before
-resuming playback or recording.
+Open **System settings → System → Engine** to see the current worker and
+blocking thread counts. The audio engine runs inside Heron. To change thread
+counts, choose **Apply on next launch** and reopen the application.
 
 ## Audio devices
 
@@ -60,13 +54,13 @@ device clocks and sample rates usually gives the simplest low-latency setup.
 
 The backend list ends with **Mock**, which is always available and needs no
 driver. It runs the engine, transport, mixer, and plug-ins normally, but it
-never opens a real device: capture is silent and playback is discarded.
+routes playback back into a simulated input without opening a real device.
 
 Use it to keep working when no interface is connected, when another application
 is holding the device, or when you want to edit a project without producing
 sound. Heron selects it automatically only when no other backend can be reached.
 
-Mock devices run at 48 kHz in stereo and route playback back into capture, so
+Mock devices run at 48 kHz in stereo, so
 metering and the round-trip latency measurement still respond. Switch back to a
 hardware backend when you need to hear the session.
 
@@ -127,17 +121,11 @@ the device boundary when the hardware runs at a different rate.
 
 ## Application updates
 
-Open **System settings → System → Application updates** to check for a newer
-version. Installed tagged releases check automatically and start downloading
-when playback, recording and export are idle. Development and ordinary CI
-builds do not update automatically.
+Open **System settings → System → Updates** and choose **Check for updates**.
+Eligible releases check automatically and download available updates after
+audio has been idle for 30 seconds.
 
-When a download is ready, choose **Restart and update**. Heron asks you to save
-or discard unsaved project changes before closing. Cancelling leaves the update
-ready for later. Heron waits for its audio and project services to close before
-starting installation; simply quitting does not authorize an update.
-
-If a check or download fails, use **Check for updates** to retry. If Heron cannot
-confirm a safe shutdown, quit and reopen the application before retrying.
-Linux updates require running the AppImage. Heron 0.5.1 and earlier need one
-manual installation when moving to the website-hosted update feed.
+Once the download is ready, stop playback and recording, save and close the
+project, then choose **Restart and update**. If a check or download fails,
+choose **Check for updates** to retry. On Linux, in-app updates require the
+AppImage. Update Nix installations through Nix.

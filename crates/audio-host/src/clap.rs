@@ -122,13 +122,10 @@ impl ClapRuntime {
                     Ok(instance) => instance,
                     Err(error) => return control_error_result(error),
                 };
-                if let Some(chunk) = state.chunks.iter().find(|chunk| chunk.key == "main") {
-                    let Some(bytes) = chunk.bytes.as_inline() else {
-                        return control_error_result("CLAP state was not resolved inline");
-                    };
-                    if let Err(error) = instance.load_state(bytes) {
-                        return control_error_result(error);
-                    }
+                if let Some(chunk) = state.chunks.iter().find(|chunk| chunk.key == "main")
+                    && let Err(error) = instance.load_state(&chunk.bytes.bytes)
+                {
+                    return control_error_result(error);
                 }
                 let parameter_tokens = match allocate_parameter_tokens(&instance) {
                     Ok(tokens) => tokens,
@@ -442,13 +439,9 @@ impl ClapRuntime {
             .iter()
             .find(|chunk| chunk.key == "main")
             .ok_or_else(|| "CLAP state does not contain a main chunk".to_owned())?;
-        let bytes = chunk
-            .bytes
-            .as_inline()
-            .ok_or_else(|| "CLAP editor state was not resolved inline".to_owned())?;
         record
             .instance
-            .load_state(bytes)
+            .load_state(&chunk.bytes.bytes)
             .map_err(|error| error.to_string())
     }
 

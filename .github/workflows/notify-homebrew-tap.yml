@@ -14,7 +14,8 @@ jobs:
       ${{ github.repository == 'minori-live/heron' &&
           (github.event_name == 'workflow_dispatch' ||
            (!github.event.release.draft && !github.event.release.prerelease &&
-            startsWith(github.event.release.tag_name, 'v'))) }}
+            startsWith(github.event.release.tag_name, 'v') &&
+            contains(join(github.event.release.assets.*.name, ','), '-Darwin-universal.dmg'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

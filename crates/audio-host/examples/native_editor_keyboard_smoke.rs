@@ -1,7 +1,7 @@
 //! macOS native-container keyboard regression. Run in a logged-in desktop:
 //! `cargo run -p heron-audio-host --example native_editor_keyboard_smoke`.
 //! This checks key-window eligibility and synthetic native text input. Actual
-//! foreground activation needs a manual check in Electron. The entry point keeps
+//! foreground activation needs a manual check in the desktop host. The entry point keeps
 //! all AppKit operations on the process main thread.
 
 #[cfg(target_os = "macos")]

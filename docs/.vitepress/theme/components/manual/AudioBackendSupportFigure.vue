@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { UiSegmentedControl } from "@heron/ui"
-import type { UiSegmentedOption } from "@heron/ui"
 import { useData } from "vitepress"
 import { computed, shallowRef, watch } from "vue"
 import AudioBackendNode from "./AudioBackendNode.vue"
@@ -111,8 +109,8 @@ const backendEntries: readonly AudioBackendEntry[] = [
     systems: ["windows", "macos", "linux"],
     status: "supported",
     detail: {
-      en: "Runs the complete engine without hardware: capture is silent and playback is discarded.",
-      zh: "无需硬件即可运行完整引擎：捕获为静音，播放会被丢弃。"
+      en: "Loops playback into a simulated input without opening an audio device.",
+      zh: "将播放信号回送给模拟输入，无需打开音频设备。"
     }
   }
 ]
@@ -147,11 +145,11 @@ const copyByLocale: Record<"en" | "zh", AudioBackendFigureCopy> = {
   }
 }
 
-const osOptions: readonly UiSegmentedOption[] = [
+const osOptions = [
   { label: "Windows", value: "windows" },
   { label: "macOS", value: "macos" },
   { label: "Linux", value: "linux" }
-]
+] as const
 
 const { localeIndex } = useData()
 const locale = computed<"en" | "zh">(() => (localeIndex.value === "zh" ? "zh" : "en"))
@@ -179,13 +177,17 @@ watch(selectedOs, () => {
 <template>
   <ManualDemoFrame :eyebrow="copy.eyebrow" :title="copy.title" :description="copy.description">
     <template #controls>
-      <UiSegmentedControl
-        v-model="selectedOs"
-        class="backend-figure__os-selector"
-        :label="copy.osLabel"
-        :options="osOptions"
-        size="sm"
-      />
+      <div class="backend-figure__os-selector" role="group" :aria-label="copy.osLabel">
+        <button
+          v-for="os in osOptions"
+          :key="os.value"
+          type="button"
+          :aria-pressed="selectedOs === os.value"
+          @click="selectedOs = os.value"
+        >
+          {{ os.label }}
+        </button>
+      </div>
     </template>
 
     <div class="backend-figure__host-rail" aria-hidden="true">
@@ -224,7 +226,36 @@ watch(selectedOs, () => {
 
 <style scoped>
 .backend-figure__os-selector {
+  display: flex;
   max-width: 100%;
+  padding: 3px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+  background: var(--vp-c-bg);
+}
+
+.backend-figure__os-selector button {
+  flex: 1;
+  padding: 0.35rem 0.8rem;
+  border-radius: 5px;
+  color: var(--vp-c-text-2);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.backend-figure__os-selector button:hover {
+  background: var(--vp-c-bg-soft);
+}
+
+.backend-figure__os-selector button[aria-pressed="true"] {
+  color: #071315;
+  background: var(--heron-cyan);
+}
+
+.backend-figure__os-selector button:focus-visible {
+  outline: 2px solid var(--heron-cyan);
+  outline-offset: 2px;
 }
 
 .backend-figure__host-rail {

@@ -57,44 +57,37 @@ an explicit Studio-to-Live path instead of becoming unrelated products.
 
 ## Current direction
 
-The foundation is in place: a native real-time audio engine with ASIO® support
-on Windows, project persistence, arrangement and mixer workflows, audio
-recording, MIDI clips, and VST® 3 hosting. Live performance readiness is closed
-in v0.5.0, with maintainer-confirmed workflow and two-hour hardware validation
-on Windows, macOS, and Linux. The current product focus is Live project
-delivery: standalone `.hrl` Live documents, hierarchical Set/Patch authoring,
-project-owned controls, and a declarative performance UI. It also owns the
-unfinished governance, documentation, automated validation, and evidence-record
-work carried forward from v0.5.0. Studio creation completion follows that Live
-project milestone. Large plug-in-format and built-in-rack expansions remain
-backlog work unless they block that user path.
+Heron supports audio recording, MIDI clips, arrangement, mixing and VST® 3
+hosting. Its native real-time audio engine supports ASIO® on Windows. The
+current desktop still needs two-hour hardware validation on Windows, macOS
+and Linux.
 
-<img src="packages/ui/src/assets/VST_Compatible_Logo_Steinberg.svg" alt="VST Compatible" width="128">
+The current milestone focuses on Live projects, including Set/Patch editing,
+project-owned controls and a declarative performance UI. It also covers the
+validation and documentation work carried forward from v0.5.0. Completing
+Studio workflows comes next.
+
+<img src="assets/branding/VST_Compatible_Logo_Steinberg.svg" alt="VST Compatible" width="128">
 
 VST is a registered trademark of Steinberg Media Technologies GmbH.
 
-<img src="packages/ui/src/assets/ASIO_Compatible_Logo_Steinberg_BW.svg" alt="ASIO Compatible" width="128">
+<img src="assets/branding/ASIO_Compatible_Logo_Steinberg_BW.svg" alt="ASIO Compatible" width="128">
 
 ASIO is a registered trademark of Steinberg Media Technologies GmbH.
 
-Until 1.0, project formats and compatibility may change without a migration
-guarantee. See the [roadmap](agents/docs/roadmap.md) for milestones and priorities.
+See the [roadmap](agents/docs/roadmap.md) for milestones and priorities.
 
-## Native desktop preview
+## Desktop and projects
 
-The native desktop on this branch can create and open single-file Studio
-(`.hrs`, `.heron`) and Live (`.hrl`) projects. To run it from the checkout,
-launch the host with the locked built-in plug-ins.
+Heron uses NSH 0.8. A bundled TSX view arranges the workspace. Rust controls
+handle editing and drawing, and the embedded audio host handles playback.
 
-```sh
-mise run dev
-```
+Studio (`.hrs` or `.heron`) and Live (`.hrl`) each save a project in a single file.
+Copy a saved file to another installation of the same version to take it with
+you. Install any required third-party plug-ins on the destination machine.
 
-Copy a saved file to open it on another installation. The native format and
-the published 0.9.1 Electron format are separate. Keep the published app
-available for existing 0.9.1 projects. The [migration plan](agents/docs/native-desktop-storage-refactor-plan.md)
-tracks the release checks. Use `mise run dev:electron` to start the earlier
-desktop from the same checkout.
+**Only current project formats are supported.** Heron does not import or
+convert older projects. Keep backups before changing versions.
 
 ## User manual
 
@@ -104,10 +97,7 @@ troubleshooting.
 
 ## Install
 
-- **macOS:** `brew install --cask minori-live/tap/heron` (see the
-  [Homebrew tap](https://github.com/minori-live/homebrew-tap)), or Nix:
-  `nix run github:minori-live/heron`
-- **Linux (Nix):** `nix run github:minori-live/heron` or
+- **macOS and Linux (Nix):** `nix run github:minori-live/heron` or
   `nix profile install github:minori-live/heron`
 - **Windows / macOS / Linux installers:** download from
   [Releases](https://github.com/minori-live/heron/releases)

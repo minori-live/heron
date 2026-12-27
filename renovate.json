@@ -24,12 +24,6 @@
       "groupName": "update"
     },
     {
-      "description": "Storybook 10's Vitest addon requires Vitest 4; other tests use the default catalog.",
-      "matchDepTypes": ["pnpm.catalog.storybook"],
-      "matchPackageNames": ["vitest", "@vitest/browser-playwright"],
-      "allowedVersions": "<5"
-    },
-    {
       "description": "minimatch 3 requires brace-expansion's legacy CommonJS function export.",
       "matchDepNames": ["minimatch@3.1.5>brace-expansion"],
       "allowedVersions": "<2"

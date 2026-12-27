@@ -12,7 +12,7 @@ JavaScript and Rust workspaces:
 - Node.js
 - pnpm
 - Rust, including Cargo
-- CMake 4.3 for building the pinned VST3 SDK test fixtures
+- CMake 4.3 for native desktop packaging and the pinned VST3 SDK test fixtures
 
 The requested versions and version policies are defined in the repository-root
 `mise.toml`. `mise.lock` resolves those policies to concrete tool versions and
@@ -32,18 +32,44 @@ with:
 mise run install
 ```
 
-Run `mise run dev` to stage the locked built-in VST3s and launch the native
-desktop. `mise run dev:electron` launches the Electron development watchers. Linux needs GTK
-4.14 or later, ALSA development headers and the X11/XCB development packages
-listed in the setup-build action. The Windows build uses the same ASIO SDK as
-the embedded Electron audio host. Package Windows with
-`mise run package:native-desktop`, Linux with
-`mise run package:native-desktop:appimage`, and macOS with
-`mise run package:native-desktop:universal`. The output directory is
-`release/native`.
+The default desktop tasks use NSH 0.8. Cargo runs `nsh-bundler` to compile
+`crates/native-desktop/ui/App.tsx` and embeds the result in the executable.
+Rerun `mise run dev` after editing the view.
 
-JavaScript, N-API, Electron, and documentation tasks depend on `install` when
-they need workspace packages. Rust-only tasks such as `check-fast` and the
+| Command                         | Result                                                                          |
+| ------------------------------- | ------------------------------------------------------------------------------- |
+| `mise run dev`                  | Stage locked plug-ins, build the probes and start the native desktop.           |
+| `mise run build`                | Build the release desktop and probes and stage the plug-ins.                    |
+| `mise run pack`                 | Install an unpacked app under `release/native/unpacked`.                        |
+| `mise run package`              | Write a Windows NSIS installer, Linux tarball or macOS DMG to `release/native`. |
+| `mise run check:native-ui`      | Generate Rust component declarations and type-check the NSH view.               |
+| `mise run test:native-desktop`  | Run the Rust workspace tests. This is an alias for `mise run rust:test`.        |
+| `mise run test:plugin-analysis` | Measure the bundled Gain VST3 with the desktop analysis engine.                 |
+| `mise run test:builtin-vst3`    | Run Gain analysis and exercise Studio, Live, MIDI bindings and EQ.              |
+| `mise run test:vst3-fixtures`   | Build and process the Steinberg AGain and NoteExpressionSynth examples.         |
+
+The built-in and analysis tasks prepare the pinned bundles. The fixture task
+uses the Steinberg SDK examples directly. On a Windows desktop with a GPU,
+run `mise run test:windows-eq-editor` to verify hosted EQ resizing, pointer
+gestures and zoom. The device playback test requires a separate
+[hardware run](benchmarks.md#studio-import-and-multitrack-playback).
+
+For the Linux AppImage use `mise run package:native-desktop:appimage`.
+For a universal macOS DMG use `mise run package:native-desktop:universal`.
+Linux needs GTK 4.14 or later, ALSA development headers and the X11/XCB
+development packages listed in the setup-build action. Windows packaging
+requires NSIS.
+
+After changing TSX or the Rust component API, run `mise run check:native-ui`.
+The task installs the locked workspace dependencies and runs the ignored
+`emit_ui_types` test to generate `crates/native-desktop/ui/target/heron.d.ts`.
+It then runs the NSH 0.8.0 CLI through `mise x` with the workspace TypeScript
+compiler (`tsc.cmd` on Windows). Oxlint checks the view after these declarations
+exist, separately from the JS-only lint job. No global CLI installation is needed.
+`mise run check` includes this task. CI runs it once on Linux x64.
+
+Website, script and packaging tasks depend on `install` when they need
+workspace packages. Rust-only tasks such as `check-fast` and the
 `rust:*` task family do not install pnpm dependencies. Their TypeScript helpers
 run directly with the locked Node.js 26 runtime and use only built-in modules.
 
@@ -78,13 +104,13 @@ Keep machine-specific paths in this local file rather than `mise.toml`.
 The Cargo dev profile builds `libflac-sys` with optimization and debug symbols,
 which selects CMake `RelWithDebInfo`. CMake `Debug` selects the debug MSVC CRT
 (`/MDd`, `MSVCRTD`) for FLAC, conflicting with Rust's release CRT (`/MD`) and
-causing LNK4098 in audio-host tests and the native addon. Keep this package
+causing LNK4098 in audio-host tests. Keep this package
 override for dev and test builds; do not suppress the conflict with
 `/NODEFAULTLIB:MSVCRTD`. After changing the profile, Cargo rebuilds the affected
 dependency automatically.
 
 The production VST3 probe and host are Rust binaries. CMake and the C++ workload
-are only required when building Steinberg SDK fixtures such as AGain and
+also build Steinberg SDK fixtures such as AGain and
 NoteExpressionSynth from the recursive `third_party/vst3sdk` submodule.
 
 ## Running Commands
@@ -103,16 +129,12 @@ mise run format
 mise run format-check
 mise run lint
 mise run test
-mise run coverage
-```
-
-Other repository tasks include:
-
-```sh
+mise run rust:test
+mise run check:native-ui
 mise run pack
-mise run native
-mise run bench:quick
-mise run version:check
+mise run package
+mise run docs
+mise run docs-build
 ```
 
 AI agents, automation, IDE subprocesses, and other non-interactive command
@@ -136,20 +158,9 @@ checked into git for fresh checkouts. Keep regenerating them with
 `apm install --frozen` when dependencies change; leave `apm_modules/`
 git-ignored as the local package cache.
 
-Use pnpm workspace filters for package-level commands:
-
-```sh
-pnpm --filter @heron/desktop test:unit
-pnpm --filter @heron/project-db test:integration
-pnpm --filter @heron/dsp-node build
-pnpm format:check
-pnpm lint
-mise run rust:test
-```
-
 mise owns repository task dependencies and shared prerequisites. Use the
 `rust:*` mise tasks for Rust workspace work and root mise tasks whenever
-JavaScript, Rust, N-API, or packaging steps must be composed. pnpm scripts are
+JavaScript, Rust or packaging steps must be composed. pnpm scripts are
 JavaScript ecosystem leaf tasks; Cargo owns crate dependencies and incremental
 compilation. TypeScript scripts handle host-target discovery, native artifact
 staging, and the coverage subprocess environment without compiling a Rust task
@@ -164,21 +175,17 @@ not perform type checking.
 Prefer the root `mise run check` task before handing off a completed change
 because it is the repository's full validation path.
 
-`mise run check-fast` is the edit-loop path: Rust formatting, workspace lib/bin
-Clippy, and library tests. It deliberately skips NAPI builds, integration tests,
-examples, and benchmark compilation; `mise run check` remains the merge gate.
+Use `mise run check-fast` for quick Rust formatting, Clippy and library
+checks during editing. Run the full task for the host view and integration
+tests.
 
 `scripts/cargo-host.ts` discovers `rustc -vV`'s host triple through
 `scripts/rust-target.ts` and passes an explicit `--target` to Cargo, preserving
-build output under `target/<host-triple>/<profile>`. The `native:*` mise tasks
-combine the package-local `@heron/dsp-node` napi-rs build with VST3 and CLAP
-probe builds and `plugins:prepare`. `scripts/native-build.ts` stages the probes
-into `target/debug` or `target/release`; the preparation task downloads the
-version-locked producer release into `target/bundles`. The macOS universal CI
-task builds both Apple target triples and uses the same native-build script to
-merge the probes with `lipo`, then verifies the downloaded universal plug-ins
-before Electron packaging. See
-[built-in plug-in distribution](builtin-plugin-distribution.md).
+build output under `target/<host-triple>/<profile>`. `scripts/native-build.ts`
+stages the desktop and VST3 and CLAP probes. `plugins:prepare` downloads the
+version-locked producer release into `target/bundles`. Universal macOS
+packaging builds both Apple target triples and merges binaries with `lipo`.
+See [built-in plug-in distribution](builtin-plugin-distribution.md).
 
 VST3 SDK bindings are generated into Cargo's `OUT_DIR` by
 `heron-vst3-host-sys/build.rs` and are not checked into Git. A clean build
@@ -191,29 +198,6 @@ generated bindings are formatted with the repository-managed rustfmt. Its
 optional prettyplease formatter is disabled because independent resolution of
 Bindgen's and prettyplease's `syn` major versions can break compilation during
 lockfile updates, as in [PR #180](https://github.com/minori-live/heron/pull/180).
-
-`mise run check`, `mise run lint`, and the platform-native CI task build debug
-N-API bindings before type-aware Oxlint, residual Vue ESLint, package
-TypeScript checks, and tests that resolve `@heron/dsp-node`, so the gitignored
-loaders and typings exist in CI and clean checkouts.
-
-Within `check:static`, formatting and script/configuration type checks have no
-native-build prerequisite. Checks that resolve native declarations depend on
-their generation explicitly. Cargo tasks sharing the normal target directory
-use mise's `wait_for` ordering when scheduled together, without making a
-standalone `rust:*` task install JavaScript dependencies or build the addon.
-
-Oxfmt formats the tracked TypeScript, JavaScript, Vue, JSON, YAML, Markdown,
-and CSS sources. Oxlint performs the primary type-aware TypeScript and Vue
-script checks, while residual ESLint covers Vue templates and typed Vue
-scripts. `eslint-plugin-oxlint` disables native rule overlap without disabling
-the typed rules that Oxlint cannot yet execute inside Vue SFCs. Keep `oxlint`
-and `eslint-plugin-oxlint` on matching versions when updating this toolchain.
-
-rustfmt and Clippy cover every Rust workspace crate. Generated napi-rs loaders
-and typings (gitignored under the native addon crates), Drizzle migration
-metadata, lockfiles, build output, and third-party sources are excluded from
-the JavaScript formatting and linting paths.
 
 ## Dependency Versions
 
@@ -234,15 +218,9 @@ mise install
 Commit the resulting `mise.lock` update together with the `mise.toml` change so
 the runtime policy and its resolution stay synchronized.
 
-Product version is lockstep across the monorepo. The repository-root `VERSION`
-file is the single source of truth; `mise run version:sync` copies it into root
-`Cargo.toml` (`[workspace.package].version`) and every versioned workspace
-`package.json`, then rebuilds the N-API bindings. That rebuild regenerates the
-gitignored JavaScript loaders and typings
-(`crates/*/index.js`, `crates/*/index.d.ts`) from each package manifest, so
-those files are never committed. `mise run version:check` (part of
-`mise run check`) fails if any mirrored manifest version drifts. Do not edit
-those mirrored version fields by hand.
+The repository-root `VERSION` file is the source of truth for product
+versions. Keep the Cargo workspace and versioned JavaScript manifests in
+sync. Check the version before creating a release tag.
 
 JavaScript dependency versions belong in the applicable `package.json`, with
 resolved dependency changes committed in `pnpm-lock.yaml`. Use the
@@ -261,21 +239,7 @@ profile in `HERON_NOTARY_PROFILE` are also supported.
 
 ## Coupled toolchain dependencies
 
-Dependency manifests, catalogs and locks own exact versions. Plain `tsc` consumers
-use the `@typescript/native` alias; programmatic compiler API consumers, Vue
-checking and typed ESLint use the `typescript` compatibility alias. Declare the
-native compiler in each workspace invoking it directly. Do not replace type checks
-with transpilation to bypass API incompatibility.
-
-Application/shared tests use the default Vitest catalog; Storybook's Vitest and
-Playwright provider stay together in the named `storybook` catalog while its
-stable addon requires the older family. Move them together when compatibility is
-established. Keep `windows-core` compatible with `windows` because COM derive
-expansions use its traits. The minimatch 3 override retains a callable CommonJS
-brace-expansion export. Renovate's scoped constraints protect these edges.
-
-Earlier dependency records described a temporary Bindgen/syn/prettyplease lock
-repair. The current configuration instead disables prettyplease and uses rustfmt,
-as described above. Preserve process cleanup when updating pnpm: the historical
-12.6 child-process-group behavior could leave Storybook pipes open after tests
-finished. Current versions remain in mise and workspace locks, not this prose.
+Use the locked TypeScript compiler for the NSH view and tooling. Keep
+`windows-core` compatible with `windows` because COM derive expansions use
+its traits. Keep generated VST3 binding formatting on rustfmt as described
+above. Validate process cleanup and tool resolution when changing pnpm.

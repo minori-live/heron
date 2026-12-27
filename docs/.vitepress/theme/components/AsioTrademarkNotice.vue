@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue"
 import { useData } from "vitepress"
-import { AsioCompatibleLogo } from "@heron/ui"
+import AsioCompatibleLogo from "./AsioCompatibleLogo.vue"
 
 const { localeIndex } = useData()
 const title = computed(() => (localeIndex.value === "zh" ? "ASIO® 兼容性" : "ASIO® compatibility"))

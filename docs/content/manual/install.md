@@ -14,15 +14,10 @@ release.
 
 1. Open [Heron Releases](https://github.com/minori-live/heron/releases).
 2. Choose the newest release and expand **Assets**.
-3. Download the file for your system:
+3. Look for a file starting with `Heron-Native-` for your system.
    - **Windows x64:** `.exe`
    - **macOS Apple silicon or Intel:** universal `.dmg`
    - **Linux x64 or arm64:** `.AppImage`
-
-If you have Heron 0.5.1 or earlier, install the first release using the new
-update feed manually. Those versions look for update metadata in GitHub Release
-assets; newer releases provide it through the Heron website instead. Automatic
-updates resume after that installation.
 
 ::: tip No release listed?
 Heron is experimental. If the Releases page has no published installer yet,
@@ -44,26 +39,7 @@ came from the official repository before continuing.
 
 Heron requires macOS 14.2 or later and supports Apple silicon and Intel Macs.
 
-Install using the [project-maintained Homebrew Tap](https://github.com/minori-live/homebrew-tap):
-
-```sh
-brew install --cask minori-live/tap/heron
-```
-
-Heron can download and install updates from inside the application. To upgrade
-through Homebrew instead, close Heron and run:
-
-```sh
-brew update
-brew upgrade --cask --greedy-auto-updates minori-live/tap/heron
-```
-
-Uninstall with `brew uninstall --cask minori-live/tap/heron`. This removes the
-application while preserving projects and application data.
-
-Alternatively, download the Universal DMG from the release page.
-
-Open the `.dmg` and move Heron to Applications. The first launch may require
+Open the downloaded `.dmg` and move `Heron Native.app` to Applications. The first launch may require
 confirmation in **System Settings → Privacy & Security**, especially for an
 experimental or unsigned build.
 
@@ -109,7 +85,7 @@ module and enable the program:
 Use `x86_64-darwin` on an Intel Mac, and pin that configuration's nixpkgs to
 `github:NixOS/nixpkgs/nixpkgs-26.05-darwin`. nixos-unstable no longer evaluates
 Intel Macs; 26.05 is the last nixpkgs release with that toolchain. After
-`darwin-rebuild switch`, `heron` is on `PATH` and nix-darwin copies `Heron.app`
+`darwin-rebuild switch`, `heron` is on `PATH` and nix-darwin copies `Heron Native.app`
 to `/Applications/Nix Apps`. The
 same home-manager module used on Linux also works on macOS:
 
@@ -120,17 +96,12 @@ same home-manager module used on Linux also works on macOS:
 }
 ```
 
-When home-manager's Darwin app linking is enabled, it links `Heron.app` into
+When home-manager's Darwin app linking is enabled, it links `Heron Native.app` into
 the user Applications folder. The flake builds `aarch64-darwin` and
 `x86_64-darwin` from the selected source revision. Bundled VST 3 plug-ins stay
 inside the app, as they do on NixOS; the module does not install Audio Unit
-bundles. The Nix build is ad-hoc signed, so the first launch may need the same
-Privacy & Security confirmation as an unsigned disk image, including microphone
-access. Building it runs `/bin/ps`, `codesign`, `plutil`, and `ditto`. Nix's
-Darwin default leaves the sandbox off. If `/etc/nix/nix.conf` sets
-`sandbox = true`, change that to `sandbox = false` or `sandbox = relaxed` and
-restart the Nix daemon before `darwin-rebuild` or `nix build`. Update by updating the Heron input and running `darwin-rebuild switch`,
-or by updating your Nix profile or home-manager configuration. See
+bundles. To upgrade, update the Heron input and run `darwin-rebuild switch`,
+or update your Nix profile or home-manager configuration. See
 [Nix distribution](https://github.com/minori-live/heron/blob/main/agents/docs/nix-distribution.md)
 for the source build and dependency pins.
 
@@ -191,8 +162,8 @@ for the source build and dependency pins.
 Make the AppImage executable, then run it:
 
 ```sh
-chmod +x Heron-*.AppImage
-./Heron-*.AppImage
+chmod +x Heron-Native-*.AppImage
+./Heron-Native-*.AppImage
 ```
 
 Your desktop audio configuration determines which devices are available. Make
@@ -200,8 +171,8 @@ sure the user running Heron can access the selected device.
 
 ## First launch
 
-Heron scans the system and user VST® 3 locations, starts its isolated audio
-services, and opens the project workspace. A large plug-in collection can make
-the first scan take longer than later launches.
+Choose a language, theme, and crash reporting preference. Choose **Continue**,
+or **Save and restart** if you enabled reports. On the welcome screen, create
+a Studio project or Live document, or open an existing file.
 
 Continue with [Your first project](first-project.md).

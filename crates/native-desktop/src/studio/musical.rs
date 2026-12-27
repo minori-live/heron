@@ -267,7 +267,7 @@ fn import(
                 .await?;
             s.state.set(Some(next.clone()));
             s.selected.set(selected);
-            s.selected_midi.set(clip);
+            s.select_midi_clip(&clip, false);
             pending.set(None);
             if s.needs_playback_graph(&next) {
                 s.deploy(&doc, &next).await?;

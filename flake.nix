@@ -3,8 +3,7 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    # nixos-unstable dropped the x86_64-darwin toolchain. 26.05 is the last
-    # release that still builds Rust, Node, and Electron for Intel Macs.
+    # Keep the Rust toolchain for Intel Macs after nixos-unstable dropped it.
     nixpkgs-intel-darwin.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
   };
 
@@ -38,25 +37,23 @@
     {
       packages = forAllSystems (system: {
         heron = packageFor system;
-        heron-native = (pkgsFor system).callPackage ./nix/native-package.nix { pkgs = pkgsFor system; };
-        default = packageFor system;
+        heron-native = self.packages.${system}.heron;
+        default = self.packages.${system}.heron;
       });
 
       apps = forAllSystems (system: {
         heron = {
           type = "app";
+          meta.description = self.packages.${system}.heron.meta.description;
           program = "${self.packages.${system}.heron}/bin/heron";
         };
         default = self.apps.${system}.heron;
-        heron-native = {
-          type = "app";
-          program = "${self.packages.${system}.heron-native}/bin/heron-native-desktop";
-        };
+        heron-native = self.apps.${system}.heron;
       });
 
       overlays.default = final: _prev: {
         heron = final.callPackage ./nix/package.nix { pkgs = final; };
-        heron-native = final.callPackage ./nix/native-package.nix { pkgs = final; };
+        heron-native = final.heron;
       };
 
       nixosModules.default =
@@ -102,7 +99,6 @@
         in
         {
           heron = self.packages.${system}.heron;
-          heron-native = self.packages.${system}.heron-native;
           darwin-module = import ./nix/darwin-module-check.nix {
             inherit (nixpkgs) lib;
             inherit pkgs;

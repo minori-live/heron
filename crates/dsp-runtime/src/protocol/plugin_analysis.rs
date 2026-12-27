@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PluginAnalysisSettings {
@@ -99,7 +98,6 @@ impl PluginAnalysisSettings {
     }
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginAnalysisResponse {
     pub input: u32,
@@ -117,7 +115,6 @@ pub struct PluginAnalysisResponse {
 }
 
 /// H2 through H8 in orders_db are dB relative to the measured fundamental; null above Nyquist.
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginAnalysisHarmonics {
     pub channel: u32,
@@ -127,7 +124,6 @@ pub struct PluginAnalysisHarmonics {
     pub fundamental_gain_db: Vec<Option<f64>>,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginAnalysisModel {
     pub channel: u32,
@@ -144,7 +140,6 @@ pub struct PluginAnalysisModel {
 }
 
 /// magnitude_dbfs is a column-major Hann-windowed output spectrum, peak dBFS, floor -160 dBFS.
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginAnalysisSpectrogram {
     pub channel: u32,
@@ -157,14 +152,12 @@ pub struct PluginAnalysisSpectrogram {
 }
 
 /// Single-tone THD/THD+N and two-tone intermodulation distortion.
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginAnalysisSpectrum {
     pub frequency_hz: Vec<f64>,
     pub magnitude_dbfs: Vec<f64>,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginAnalysisDistortion {
     pub channel: u32,
@@ -178,7 +171,6 @@ pub struct PluginAnalysisDistortion {
 
 /// One standard test waveform captured at the chain output. `input` and `output`
 /// are aligned and equally downsampled for time-domain and waveshaping views.
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginAnalysisOscilloscopeWaveform {
     pub waveform: String,
@@ -187,7 +179,6 @@ pub struct PluginAnalysisOscilloscopeWaveform {
 }
 
 /// Captured standard waveforms plus the delay needed to align input and output.
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginAnalysisOscilloscope {
     pub channel: u32,
@@ -202,7 +193,6 @@ pub struct PluginAnalysisOscilloscope {
 }
 
 /// One level of the static transfer curve, both in dBFS peak.
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginAnalysisDynamicsPoint {
     pub input_dbfs: f64,
@@ -210,7 +200,6 @@ pub struct PluginAnalysisDynamicsPoint {
 }
 
 /// Static level ramp plus an attack/release envelope.
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginAnalysisDynamics {
     pub channel: u32,
@@ -221,7 +210,6 @@ pub struct PluginAnalysisDynamics {
     pub segment_seconds: [f64; 3],
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginAnalysisBlockPerformance {
     pub block_size: u32,
@@ -232,7 +220,6 @@ pub struct PluginAnalysisBlockPerformance {
     pub measured_blocks: u32,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginAnalysisPerformance {
     pub reported_latency_samples: u32,
@@ -247,7 +234,6 @@ pub struct PluginAnalysisPerformance {
     pub block_sizes: Vec<PluginAnalysisBlockPerformance>,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginAnalysisReport {
     pub settings: PluginAnalysisSettings,
@@ -261,7 +247,6 @@ pub struct PluginAnalysisReport {
     pub performance: PluginAnalysisPerformance,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PluginAnalysisFailure {
@@ -275,7 +260,6 @@ pub enum PluginAnalysisFailure {
     MissingJob,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum PluginAnalysisJobStatus {

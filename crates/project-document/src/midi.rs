@@ -8,15 +8,12 @@ use std::{
 
 mod edit;
 mod names;
-pub(crate) use names::LegacyNames;
 pub mod takes;
 pub use edit::{MidiClipGesture, MidiNoteChange, MidiPlacement};
 
 use heron_dsp_runtime::{
     midi::{MidiFileFormat, NormalizedMidiTrack, NormalizedSmf, normalize_smf},
-    protocol::{
-        BinaryPayload, LiveMidiClip, LiveMidiEvent, LiveMidiNote, MidiEventBatch, MidiNoteBatch,
-    },
+    protocol::{BinaryPayload, LiveMidiClip, LiveMidiEvent, LiveMidiNote},
     tempo::{TempoEvent, TempoMap, TimeSignatureEvent},
 };
 use heron_project_container::{Extent, ProjectWriter};
@@ -84,8 +81,7 @@ pub enum MidiImportSource {
 
 #[derive(Serialize, Deserialize)]
 struct ClipEvents {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    name: Option<String>,
+    name: String,
     notes: Vec<LiveMidiNote>,
     events: Vec<LiveMidiEvent>,
 }
@@ -93,7 +89,7 @@ struct ClipEvents {
 impl From<NormalizedMidiTrack> for ClipEvents {
     fn from(track: NormalizedMidiTrack) -> Self {
         Self {
-            name: Some(names::track_name(track.name, track.source_track)),
+            name: names::track_name(track.name, track.source_track),
             notes: track
                 .notes
                 .into_iter()
@@ -222,27 +218,24 @@ impl StudioDocument {
         let mut clip_names = BTreeMap::new();
         for row in query(
             tx.connection(),
-            "SELECT c.id,c.channel_id,c.start_tick,c.length_ticks,c.events,coalesce(o.source_offset,0),c.rowid,c.source_id,c.source_track FROM midi_clip c JOIN musical_edit e ON e.id=c.edit_id LEFT JOIN midi_clip_origin o ON o.clip_id=c.id LEFT JOIN midi_clip_hidden h ON h.clip_id=c.id WHERE e.visible=1 AND coalesce(h.hidden,0)=0 ORDER BY c.start_tick,c.id",
+            "SELECT c.id,c.channel_id,c.start_tick,c.length_ticks,c.events,coalesce(o.source_offset,0)
+             FROM midi_clip c JOIN musical_edit e ON e.id=c.edit_id
+             LEFT JOIN midi_clip_origin o ON o.clip_id=c.id
+             LEFT JOIN midi_clip_hidden h ON h.clip_id=c.id
+             WHERE e.visible=1 AND coalesce(h.hidden,0)=0 ORDER BY c.start_tick,c.id",
             [],
         )? {
             let content: ClipEvents = unpack(&row[4])?;
             let id = stored_string(&row[0])?;
-            let name =
-                self.legacy_midi_names
-                    .resolve(&tx, content.name, &row[6], &row[7], &row[8])?;
-            clip_names.insert(id.clone(), name);
+            clip_names.insert(id.clone(), content.name);
             midi_clips.push(LiveMidiClip {
                 id,
                 channel_id: stored_string(&row[1])?,
                 start_tick: stored_tick(&row[2])?,
                 length_ticks: stored_tick(&row[3])?,
                 source_offset_ticks: stored_tick(&row[5])?,
-                notes: MidiNoteBatch::Inline {
-                    notes: content.notes,
-                },
-                events: MidiEventBatch::Inline {
-                    events: content.events,
-                },
+                notes: content.notes,
+                events: content.events,
             });
         }
         let mut note_ids = edit::apply_changes(&tx, &mut midi_clips)?;
@@ -319,16 +312,8 @@ impl StudioDocument {
         Ok(bytes)
     }
 
-    pub fn copy_midi_source(&self, id: &str, output: impl Write) -> Result<()> {
+    pub fn copy_midi_source(&self, id: &str, mut output: impl Write) -> Result<()> {
         let tx = self.working.db().read_transaction()?;
-        Self::copy_midi_source_from(&tx, id, output)
-    }
-
-    fn copy_midi_source_from(
-        tx: &StorageTransaction<'_>,
-        id: &str,
-        mut output: impl Write,
-    ) -> Result<()> {
         let rows = query(
             tx.connection(),
             "SELECT lo_open(media_oid,262144) FROM midi_source WHERE id=?1",

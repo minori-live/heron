@@ -10,9 +10,7 @@ use std::path::PathBuf;
 struct Reservation {
     track: String,
     start_tick: u64,
-    #[serde(default)]
     group: Option<String>,
-    #[serde(default)]
     input: crate::MidiTrackInput,
 }
 

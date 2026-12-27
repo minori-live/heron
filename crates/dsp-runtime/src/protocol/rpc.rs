@@ -1,29 +1,15 @@
 use serde::{Deserialize, Serialize};
 
-pub const IPC_PROTOCOL_VERSION: u8 = 2;
+pub const GRAPH_PROTOCOL_VERSION: u8 = 2;
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ResourceKind {
-    PluginAnalysis,
-    DesktopSession,
-    ApplicationSettings,
-    ProjectSession,
     ProjectGraph,
     PluginInstance,
-    Asset,
-    RecordingSession,
-    AudioHost,
-    AudioDeviceRecovery,
     AudioEngine,
-    GraphDeployment,
-    Transport,
-    MidiRuntime,
-    ProjectWorker,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceRef {
@@ -33,7 +19,6 @@ pub struct ResourceRef {
     pub generation: u32,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RpcMutationMeta {
@@ -41,7 +26,6 @@ pub struct RpcMutationMeta {
     pub idempotency_key: String,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RpcRequestMeta {
@@ -55,7 +39,6 @@ pub struct RpcRequestMeta {
     pub mutation: Option<RpcMutationMeta>,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RpcErrorCode {
@@ -72,7 +55,6 @@ pub enum RpcErrorCode {
     InvariantViolation,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RpcErrorCategory {
@@ -87,7 +69,6 @@ pub enum RpcErrorCategory {
     InvariantViolation,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RpcMutationOutcome {
@@ -96,7 +77,6 @@ pub enum RpcMutationOutcome {
     Quarantined,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RpcRetry {
@@ -105,17 +85,12 @@ pub enum RpcRetry {
     AfterReconcile,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RpcComponent {
-    Main,
-    Preload,
-    ProjectWorker,
     AudioHost,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RpcStaleReason {
@@ -125,7 +100,6 @@ pub enum RpcStaleReason {
     ParentInvalid,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -186,7 +160,6 @@ pub enum RpcErrorDetails {
     },
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RpcError {
@@ -202,7 +175,6 @@ pub struct RpcError {
     pub details: Option<RpcErrorDetails>,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RpcWarning {
@@ -262,11 +234,9 @@ impl<'de> Deserialize<'de> for RpcFalse {
     }
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RpcSuccess<T> {
-    #[cfg_attr(feature = "ts-export", ts(type = "true"))]
     ok: RpcTrue,
     pub request_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -297,11 +267,9 @@ impl<T> RpcSuccess<T> {
     }
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RpcFailure {
-    #[cfg_attr(feature = "ts-export", ts(type = "false"))]
     ok: RpcFalse,
     pub request_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -321,7 +289,6 @@ impl RpcFailure {
     }
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum RpcResult<T> {
@@ -329,105 +296,9 @@ pub enum RpcResult<T> {
     Failure(RpcFailure),
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RpcEvent<T> {
-    pub protocol_version: u8,
-    pub source_epoch: String,
-    pub sequence: u64,
-    pub resource_revision: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub operation_id: Option<String>,
-    pub payload: T,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn desktop_ref() -> ResourceRef {
-        ResourceRef {
-            kind: ResourceKind::DesktopSession,
-            id: "desktop".to_owned(),
-            epoch: "18446744073709551615".to_owned(),
-            generation: 3,
-        }
-    }
-
-    fn mutation_meta() -> RpcRequestMeta {
-        RpcRequestMeta {
-            protocol_version: IPC_PROTOCOL_VERSION,
-            request_id: "request-7".to_owned(),
-            target: Some(desktop_ref()),
-            expected_revision: Some(11),
-            mutation: Some(RpcMutationMeta {
-                operation_id: "operation-9".to_owned(),
-                idempotency_key: "open:C:/music/demo.heron".to_owned(),
-            }),
-        }
-    }
-
-    #[test]
-    fn request_json_matches_the_typescript_snapshot() {
-        assert_eq!(
-            serde_json::to_string(&mutation_meta()).expect("snapshot must serialize"),
-            concat!(
-                "{\"protocolVersion\":2,\"requestId\":\"request-7\",\"target\":{\"kind\":",
-                "\"desktop-session\",\"id\":\"desktop\",\"epoch\":\"18446744073709551615\",",
-                "\"generation\":3},\"expectedRevision\":11,\"mutation\":{\"operationId\":",
-                "\"operation-9\",\"idempotencyKey\":\"open:C:/music/demo.heron\"}}"
-            )
-        );
-    }
-
-    #[test]
-    fn result_json_matches_the_typescript_snapshots() {
-        let success = RpcResult::Success(RpcSuccess::new(
-            "request-7".to_owned(),
-            Some("operation-9".to_owned()),
-            None,
-            serde_json::json!({ "projectId": "project-1" }),
-            vec![],
-        ));
-        assert_eq!(
-            serde_json::to_string(&success).expect("success must serialize"),
-            concat!(
-                "{\"ok\":true,\"requestId\":\"request-7\",\"operationId\":\"operation-9\",",
-                "\"value\":{\"projectId\":\"project-1\"},\"warnings\":[]}"
-            )
-        );
-
-        let failure: RpcResult<()> = RpcResult::Failure(RpcFailure::new(
-            "request-7".to_owned(),
-            Some("operation-9".to_owned()),
-            RpcError {
-                code: RpcErrorCode::RevisionConflict,
-                category: RpcErrorCategory::Conflict,
-                outcome: RpcMutationOutcome::NotCommitted,
-                retry: RpcRetry::AfterReconcile,
-                correlation_id: "correlation-2".to_owned(),
-                user_message_key: "errors.revisionConflict".to_owned(),
-                resource: Some(desktop_ref()),
-                details: Some(RpcErrorDetails::RevisionConflict {
-                    expected_revision: 11,
-                    actual_revision: 12,
-                }),
-            },
-        ));
-        assert_eq!(
-            serde_json::to_string(&failure).expect("failure must serialize"),
-            concat!(
-                "{\"ok\":false,\"requestId\":\"request-7\",\"operationId\":\"operation-9\",",
-                "\"error\":{\"code\":\"revision-conflict\",\"category\":\"conflict\",\"outcome\":",
-                "\"not-committed\",\"retry\":\"after-reconcile\",\"correlationId\":",
-                "\"correlation-2\",\"userMessageKey\":\"errors.revisionConflict\",\"resource\":",
-                "{\"kind\":\"desktop-session\",\"id\":\"desktop\",\"epoch\":",
-                "\"18446744073709551615\",\"generation\":3},\"details\":{\"type\":",
-                "\"revision-conflict\",\"expectedRevision\":11,\"actualRevision\":12}}}"
-            )
-        );
-    }
 
     #[test]
     fn result_discriminants_reject_the_wrong_boolean() {

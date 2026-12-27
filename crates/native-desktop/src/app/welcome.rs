@@ -1,10 +1,6 @@
 use super::{Destination, Shell};
 use crate::i18n::message;
-use heron_native_ui::{
-    brand::logo,
-    icons::{Icon, glyph},
-    palette,
-};
+use heron_native_ui::{brand::logo, palette};
 use nsh_base::button;
 use nsh_core::{
     element::{ImageSrc, set_color_scheme, svg},
@@ -30,72 +26,6 @@ pub(super) fn copy(label: &'static str, size: f32) -> nsh_core::element::Text {
     text(move || message(label))
         .text_size(px(size))
         .text_color(|| rgb(palette().muted))
-}
-
-fn eyebrow(name: &'static str) -> impl IntoElement {
-    text(move || message(name).to_uppercase())
-        .text_size(px(12.))
-        .font_weight(FontWeight::BOLD)
-        .text_color(|| rgb(palette().accent))
-}
-fn launch(
-    label: &'static str,
-    icon: Icon,
-    primary: bool,
-    pressed: impl Fn() + 'static,
-) -> impl IntoElement {
-    button()
-        .w_full()
-        .h(px(56.))
-        .justify_center()
-        .px(px(18.))
-        .rounded(px(27.))
-        .border_1()
-        .border_color(move || {
-            rgb(if primary {
-                palette().text
-            } else {
-                palette().border
-            })
-        })
-        .bg(move || {
-            rgb(if primary {
-                palette().text
-            } else {
-                palette().sunken
-            })
-        })
-        .on_press(pressed)
-        .child(
-            view()
-                .w_full()
-                .flex_row()
-                .items_center()
-                .gap(px(10.))
-                .child(
-                    text(move || message(label))
-                        .text_size(px(14.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(move || {
-                            rgb(if primary {
-                                palette().canvas
-                            } else {
-                                palette().text
-                            })
-                        }),
-                )
-                .child(dynamic(move || {
-                    glyph(
-                        icon,
-                        16.,
-                        if primary {
-                            palette().canvas
-                        } else {
-                            palette().text
-                        },
-                    )
-                })),
-        )
 }
 
 pub(super) fn setup(
@@ -221,15 +151,7 @@ pub(super) fn setup(
     )
 }
 
-pub(super) fn rule() -> impl IntoElement {
-    view()
-        .h(px(1.))
-        .w_full()
-        .bg(|| rgb(palette().border))
-        .flex_shrink_0()
-}
-
-fn atmosphere(illustrated: bool) -> impl IntoElement {
+pub(super) fn atmosphere(illustrated: bool) -> impl IntoElement {
     dynamic(move || {
         let b = window();
         let w = b.width.0.max(1.);
@@ -277,168 +199,60 @@ fn atmosphere(illustrated: bool) -> impl IntoElement {
     })
 }
 
-pub(super) fn projects(shell: Rc<Shell>) -> impl IntoElement {
+pub(super) fn recent(shell: Rc<Shell>) -> impl IntoElement {
     let recent = shell.recent;
-    let studio = shell.clone();
-    let live = shell.clone();
-    let browse = shell.clone();
-    let panel = view()
-        .style_with(|s| {
-            if window().width.0 <= 900. {
-                s.w_full()
-            } else {
-                s.w(px(((window().width.0
-                    - 2. * (window().width.0 * 0.055).clamp(34., 76.)
-                    - (window().width.0 * 0.06).clamp(32., 96.))
-                    * 0.4)
-                    .max(330.)))
-            }
-        })
-        .p(move || px((window().width.0 * 0.03).clamp(22., 38.)))
-        .gap(px(0.))
-        .rounded(px(18.))
-        .shadow_lg()
-        .border_1()
-        .border_color(|| rgb(palette().border))
-        .bg(|| rgb(palette().surface))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(10.))
-                .child(
-                    view()
-                        .w(px(24.))
-                        .h(px(24.))
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(12.))
-                        .border_1()
-                        .border_color(|| rgb(palette().accent))
-                        .child(dynamic(|| glyph(Icon::Plus, 13., palette().accent))),
-                )
-                .child(eyebrow("Start here")),
-        )
-        .child(
-            text(|| message("New project"))
-                .mt(px(26.))
-                .mb(px(9.))
-                .text_size(px(38.))
-                .font_weight(FontWeight::BOLD),
-        )
-        .child(copy(
-            "Open an empty timeline and make the first sound.",
-            13.,
-        ))
-        .child(
-            view()
-                .mt(px(28.))
-                .child(launch("New Studio", Icon::ArrowRight, true, move || {
-                    studio.pick_kind(true, false)
-                })),
-        )
-        .child(view().mt(px(10.)).mb(px(30.)).child(launch(
-            "New Live",
-            Icon::ArrowRight,
-            false,
-            move || live.pick_kind(true, true),
-        )))
-        .child(rule())
-        .child(
-            view()
-                .mt(px(28.))
-                .mb(px(16.))
-                .h(px(32.))
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .child(eyebrow("Continue creating"))
-                .child(
-                    button().on_press(move || browse.pick(false)).child(
-                        text(|| message("Open a project"))
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(|| rgb(palette().accent)),
-                    ),
-                ),
-        )
-        .child(dynamic(move || {
-            let paths = recent.get();
-            let shell = shell.clone();
-            if paths.is_empty() {
-                return view()
-                    .w_full()
-                    .rounded(px(12.))
-                    .bg(|| rgb(palette().sunken))
-                    .p(px(18.))
-                    .child(copy(
-                        "Your recent projects will appear here when you start creating.",
-                        14.,
-                    ))
-                    .into_element();
-            }
-            view()
-                .gap_1()
-                .child(
-                    paths
-                        .into_iter()
-                        .take(5)
-                        .map(|path| {
-                            let open = shell.clone();
-                            let name = path
-                                .file_stem()
-                                .unwrap_or_default()
-                                .to_string_lossy()
-                                .into_owned();
-                            let location = path.display().to_string();
-                            button()
-                                .w_full()
-                                .p(px(5.))
-                                .on_press(move || open.request(Destination::Open(path.clone())))
-                                .child(
-                                    view()
-                                        .w_full()
-                                        .gap_1()
-                                        .child(
-                                            text(name)
-                                                .text_size(px(14.))
-                                                .font_weight(FontWeight::SEMIBOLD),
-                                        )
-                                        .child(
-                                            text(location)
-                                                .truncate()
-                                                .text_size(px(11.))
-                                                .text_color(|| rgb(palette().subtle)),
-                                        ),
-                                )
-                        })
-                        .collect::<Vec<_>>(),
-                )
-                .into_element()
-        }));
-    let hero=view().flex_1().min_w(px(0.)).gap(px(16.))
-        .child(view().flex_row().items_center().gap(px(8.)).child(logo(24.)).child(text("Heron").text_size(px(16.)).font_weight(FontWeight::BOLD).text_color(||rgb(palette().muted))))
-        .child(view().h(move||px((window().height.0*0.10).min(110.))))
-        .child(text(||message("From sketch to stage.").to_uppercase()).text_size(px(12.)).font_weight(FontWeight::BOLD).text_color(||rgb(palette().midi)))
-        .child(view().child(text(||message("Make sound")).text_size(move ||px((window().width.0*0.076).clamp(42.,98.))).line_height(move||px((window().width.0*0.076).clamp(42.,98.))).font_weight(FontWeight::BOLD))
-            .child(text(||message("your own.")).italic().text_size(move ||px((window().width.0*0.076).clamp(42.,98.))).line_height(move||px((window().width.0*0.076).clamp(42.,98.))).font_weight(FontWeight::BOLD).text_color(||rgb(palette().action_hover))))
-        .child(copy("A free, open-source workspace for recording, arranging, and mixing music on Windows, macOS, and Linux.",17.).line_height(px(27.)).max_w(px(560.)))
-        .child(view().h(move||px((window().height.0*0.21).clamp(130.,230.))));
-
-    scroll().flex_1().child(
+    dynamic(move || {
+        let paths = recent.get();
+        let shell = shell.clone();
+        if paths.is_empty() {
+            return view()
+                .w_full()
+                .rounded(px(12.))
+                .bg(|| rgb(palette().sunken))
+                .p(px(18.))
+                .child(copy(
+                    "Your recent projects will appear here when you start creating.",
+                    14.,
+                ))
+                .into_element();
+        }
         view()
-            .min_h(move || px(window().height.0 - 36.))
-            .style_with(|s| {
-                let pad = (window().width.0 * 0.055).clamp(24., 76.);
-                let s = s.p(px(pad)).gap(px(pad));
-                if window().width.0 <= 900. {
-                    s
-                } else {
-                    s.flex_row().items_center()
-                }
-            })
-            .child(atmosphere(true))
-            .child(hero)
-            .child(panel),
-    )
+            .gap_1()
+            .child(
+                paths
+                    .into_iter()
+                    .take(5)
+                    .map(|path| {
+                        let open = shell.clone();
+                        let name = path
+                            .file_stem()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned();
+                        let location = path.display().to_string();
+                        button()
+                            .w_full()
+                            .p(px(5.))
+                            .on_press(move || open.request(Destination::Open(path.clone())))
+                            .child(
+                                view()
+                                    .w_full()
+                                    .gap_1()
+                                    .child(
+                                        text(name)
+                                            .text_size(px(14.))
+                                            .font_weight(FontWeight::SEMIBOLD),
+                                    )
+                                    .child(
+                                        text(location)
+                                            .truncate()
+                                            .text_size(px(11.))
+                                            .text_color(|| rgb(palette().subtle)),
+                                    ),
+                            )
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .into_element()
+    })
 }

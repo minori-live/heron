@@ -91,17 +91,11 @@ pub fn channel(v: &Version) -> Result<&'static str, Failure> {
         _ => Err(Failure::Metadata),
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum FromHost {
-    Native,
-    Electron,
-}
 
 fn parse(
     bytes: &[u8],
     current: &Version,
     platform: (&str, &str),
-    host: FromHost,
 ) -> Result<Option<Offer>, Failure> {
     let feed: Feed = serde_json::from_slice(bytes).map_err(|_| Failure::Metadata)?;
     let version = Version::parse(&feed.version).map_err(|_| Failure::Metadata)?;
@@ -112,7 +106,7 @@ fn parse(
     {
         return Err(Failure::Metadata);
     }
-    if version < *current || (version == *current && host == FromHost::Native) {
+    if version <= *current {
         return Ok(None);
     }
     let asset = feed.assets.get(platform.0).ok_or(Failure::Metadata)?;
@@ -141,20 +135,19 @@ fn agent() -> ureq::Agent {
         .build()
         .into()
 }
-pub fn check(current: &Version, host: FromHost) -> Result<Option<Offer>, Failure> {
+pub fn check(current: &Version) -> Result<Option<Offer>, Failure> {
     let platform = platform().ok_or(Failure::Metadata)?;
     let url = format!(
         "https://heron.minori.live/updates/native/{}.json",
         channel(current)?
     );
-    fetch(&agent(), &url, current, platform, host)
+    fetch(&agent(), &url, current, platform)
 }
 fn fetch(
     agent: &ureq::Agent,
     url: &str,
     current: &Version,
     platform: (&str, &str),
-    host: FromHost,
 ) -> Result<Option<Offer>, Failure> {
     let mut body = agent
         .get(url)
@@ -166,7 +159,7 @@ fn fetch(
         .limit(32 * 1024)
         .read_to_vec()
         .map_err(|_| Failure::Metadata)?;
-    parse(&bytes, current, platform, host)
+    parse(&bytes, current, platform)
 }
 fn copy_verified(
     mut source: impl Read,

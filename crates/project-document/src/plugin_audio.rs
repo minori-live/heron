@@ -168,6 +168,3 @@ pub(crate) fn read(tx: &Tx<'_>, id: &str) -> Result<PluginAudio> {
     )?;
     PluginAudio::decode(rows.first().and_then(|r| r[0].to_blob()))
 }
-
-pub(crate) const TABLE: &str =
-    "CREATE TABLE IF NOT EXISTS plugin_audio(slot_id TEXT PRIMARY KEY, routing BLOB NOT NULL)";

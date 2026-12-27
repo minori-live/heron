@@ -59,7 +59,7 @@ fn native_surface_retains_owner_geometry_visibility_focus_and_cleanup() {
         assert_eq!(
             style & WS_CHILD.0,
             0,
-            "a child surface is occluded by Electron's DirectComposition visual"
+            "a child surface is occluded by the host's DirectComposition visual"
         );
         assert_ne!(style & WS_POPUP.0, 0, "native surface needs its own visual");
         assert_eq!(GetWindow(surface, GW_OWNER).unwrap(), owner.0);

@@ -101,7 +101,7 @@ impl Container {
         }
         let child_window = if use_child_window {
             let parent_window = unsafe {
-                // SAFETY: parent is Electron's live content NSView.
+                // SAFETY: parent is the host's live content NSView.
                 send_id(parent, sel_registerName(c"window".as_ptr()))
             };
             if parent_window.is_null() {
@@ -109,7 +109,7 @@ impl Container {
                     // SAFETY: balances initWithFrame: before returning the error.
                     send_void(view, sel_registerName(c"release".as_ptr()));
                 }
-                return Err("Electron editor parent has no AppKit window".into());
+                return Err("Native editor parent has no AppKit window".into());
             }
             let window_class = match editor_window_class() {
                 Ok(class) => class,
@@ -148,7 +148,7 @@ impl Container {
             }
             unsafe {
                 // SAFETY: these are live AppKit objects on the main thread. The child is
-                // retained by this Container and removed before the Electron parent dies.
+                // retained by this Container and removed before the parent dies.
                 send_void_bool(
                     child_window,
                     sel_registerName(c"setReleasedWhenClosed:".as_ptr()),
@@ -211,7 +211,7 @@ impl Container {
 
     pub fn resize(&mut self, geometry: NativeContainerGeometry) {
         // SAFETY: all stored AppKit objects remain live until Container::drop, and resize
-        // runs on the Electron main thread that owns them.
+        // runs on the UI thread that owns them.
         unsafe {
             if self.child_window.is_null() {
                 // SAFETY: view is live and setFrame: accepts one NSRect by value.
@@ -253,7 +253,7 @@ impl Container {
             let superview = send_id(self.view, sel_registerName(c"superview".as_ptr()));
             if self.child_window.is_null() && !superview.is_null() {
                 // SAFETY: re-adding an existing subview with NSWindowAbove only updates its
-                // sibling order. This keeps Electron's bridge views from winning hit tests.
+                // sibling order. This keeps the host's bridge views from winning hit tests.
                 send_void_id_isize_id(
                     superview,
                     sel_registerName(c"addSubview:positioned:relativeTo:".as_ptr()),
@@ -407,7 +407,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn electron_bottom_left_parent_keeps_top_toolbar_clear() {
+    fn bottom_left_parent_keeps_top_toolbar_clear() {
         let geometry = NativeContainerGeometry {
             x: 0,
             y: 60,

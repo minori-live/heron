@@ -25,9 +25,12 @@ runs:
         for attempt in 1 2 3; do
           if sudo apt-get update &&
             sudo apt-get install --yes --no-install-recommends \
+              clang \
+              cmake \
               g++ \
               libasound2-dev \
               libcairo2-dev \
+              libclang-dev \
               libfontconfig1-dev \
               libfreetype-dev \
               libglib2.0-dev \
@@ -69,6 +72,18 @@ runs:
         cache_save: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'true' || 'false' }}
         # Explicit empty input suppresses mise-action's automatic token default.
         github_token: ${{ inputs.github-token }}
+
+    - name: Configure the macOS SDK and libclang for native bindings
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        clang_dir="$(dirname "$(xcrun --find clang)")"
+        sdk="$(xcrun --sdk macosx --show-sdk-path)"
+        {
+          echo "SDKROOT=$sdk"
+          echo "LIBCLANG_PATH=$clang_dir/../lib"
+          echo 'MACOSX_DEPLOYMENT_TARGET=14.2'
+        } >> "$GITHUB_ENV"
 
     - name: Expose libclang on Windows
       if: runner.os == 'Windows'
@@ -210,36 +225,6 @@ runs:
       with:
         path: ${{ steps.cache-paths.outputs.pnpm-store }}
         key: ${{ steps.pnpm-store.outputs.cache-primary-key }}
-
-    - name: Restore Electron downloads
-      id: electron-downloads
-      uses: actions/cache/restore@v6
-      with:
-        path: |
-          ~/.cache/electron
-          ~/.cache/electron-builder
-          ~/Library/Caches/electron
-          ~/Library/Caches/electron-builder
-          ~/AppData/Local/electron/Cache
-          ~/AppData/Local/electron-builder/Cache
-        key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
-        restore-keys: |
-          electron-${{ runner.os }}-${{ runner.arch }}-
-
-    - name: Save Electron downloads
-      if: >-
-        (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) &&
-        steps.electron-downloads.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v6
-      with:
-        path: |
-          ~/.cache/electron
-          ~/.cache/electron-builder
-          ~/Library/Caches/electron
-          ~/Library/Caches/electron-builder
-          ~/AppData/Local/electron/Cache
-          ~/AppData/Local/electron-builder/Cache
-        key: ${{ steps.electron-downloads.outputs.cache-primary-key }}
 
     - name: Fetch pinned VST3 SDK
       shell: bash

@@ -22,13 +22,7 @@ function rustFiles(root: string): string[] {
   })
 }
 
-/**
- * `Native*` names belong to the napi boundary in `dsp-node`.
- *
- * The engine carried a parallel set of identically shaped `Native*` models
- * joined to the protocol types by hand-written converters. They are gone; a new
- * one would mean the same duplication is returning.
- */
+/** Keep protocol models out of the runtime-agnostic engine. */
 export function findNativeMirrors(root = ENGINE_SOURCE_ROOT): NativeMirrorViolation[] {
   const pattern = /\bpub\s+(?:struct|enum)\s+(Native[A-Z]\w*)/gu
   return rustFiles(root).flatMap((path) => {

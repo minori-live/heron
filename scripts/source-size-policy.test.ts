@@ -17,7 +17,7 @@ await test("counts physical lines without treating the final newline as another 
 
 await test("classifies production sources at the review and hard thresholds", () => {
   const review = classifySourceSize(
-    "apps/desktop/src/feature.ts",
+    "crates/native-desktop/ui/Feature.tsx",
     "line\n".repeat(REVIEW_LINE_LIMIT + 1)
   )
   const violation = classifySourceSize(
@@ -26,7 +26,7 @@ await test("classifies production sources at the review and hard thresholds", ()
   )
 
   assert.deepEqual(review, {
-    path: "apps/desktop/src/feature.ts",
+    path: "crates/native-desktop/ui/Feature.tsx",
     lines: REVIEW_LINE_LIMIT + 1,
     severity: "review"
   })
@@ -38,21 +38,18 @@ await test("classifies production sources at the review and hard thresholds", ()
 })
 
 await test("does not report a production source at the review threshold", () => {
-  assert.equal(
-    classifySourceSize("packages/contracts/src/small.ts", "line\n".repeat(REVIEW_LINE_LIMIT)),
-    null
-  )
+  assert.equal(classifySourceSize("scripts/small.ts", "line\n".repeat(REVIEW_LINE_LIMIT)), null)
 })
 
 await test("exempts tests and generated declarations from the source-size policy", () => {
   for (const path of [
-    "apps/desktop/src/feature.test.ts",
-    "apps/desktop/e2e/feature.spec.ts",
-    "packages/model/src/__tests__/large.ts",
+    "scripts/feature.test.ts",
+    "scripts/feature.spec.ts",
+    "scripts/__tests__/large.ts",
     "crates/audio-engine/tests/large.rs",
     "crates/audio-engine/src/tests.rs",
-    "crates/dsp-node/index.d.ts",
-    "packages/contracts/src/generated/schema.ts"
+    "crates/native-desktop/ui/.nsh/index.d.ts",
+    "scripts/generated/schema.ts"
   ]) {
     assert.equal(isTestOrGeneratedSource(path), true, path)
     assert.equal(classifySourceSize(path, "line\n".repeat(HARD_LINE_LIMIT + 1)), null)

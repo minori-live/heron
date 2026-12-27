@@ -34,9 +34,7 @@ unsafe extern "system" {
     fn SetCurrentProcessExplicitAppUserModelID(application_id: *const u16) -> i32;
 }
 
-/// A native presentation surface owned by an Electron editor window. The plug-in
-/// view is attached below the sandboxed web toolbar without giving the plug-in
-/// ownership of the host window.
+/// The editor window owns this surface and places the plug-in view below its toolbar.
 pub struct NativeContainer {
     inner: platform::Container,
 }
@@ -47,7 +45,7 @@ pub struct NativeParentHandle(NonZeroUsize);
 impl NativeParentHandle {
     /// # Safety
     ///
-    /// `value` must identify a live Electron content view/window for the current
+    /// `value` must identify a live native content view/window for the current
     /// platform. The caller must keep that parent alive until every associated
     /// [`NativeContainer`] has been dropped, and all operations must occur on
     /// the platform UI thread that owns the parent.

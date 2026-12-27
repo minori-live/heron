@@ -1,34 +1,27 @@
 ---
-title: VST® 3 plug-ins
-description: Discover, add, configure, and troubleshoot VST 3 instruments and effects.
+title: VST® 3 and CLAP plug-ins
+description: Discover, add, configure, and troubleshoot VST 3 and CLAP instruments and effects.
 vstTrademark: true
 ---
 
-# VST® 3 plug-ins
+# VST® 3 and CLAP plug-ins
 
-Heron discovers VST 3 instruments and effects from standard system and user
-locations. Plug-ins run inside the embedded native audio runtime owned by the
-application. Load failures are reported to the interface, while fatal native
-plug-in faults terminate the application instead of leaving a disconnected UI
-and audio process behind.
+Heron discovers VST 3 and CLAP instruments and effects in standard system and
+user folders. Loaded plug-ins run in Heron's audio engine. A fatal fault in an
+active plug-in can close the application.
 
-Audio Unit, CLAP, VST 2, and AAX plug-ins are not currently scanned. See
-[Supported backends and plug-in formats](supported-backends.md) for the full
-platform matrix and planned formats.
+For Audio Unit, VST 2, and AAX compatibility, see
+[Supported backends and plug-in formats](supported-backends.md).
 
 ## Scan the catalog
 
-Heron scans on startup. To look again after installing a plug-in:
+Open **System settings → Plugins → Audio plug-ins**. The first scan checks
+the system and user folders and saves the results. Choose **Rescan plug-ins**
+after installing or updating a plug-in.
 
-1. open **Library**;
-2. choose the plug-in catalog;
-3. select **Rescan VST3**.
-
-The startup and scan views report discovered bundles, available plug-ins, and
-modules that could not be loaded.
-
-Before first loading a plug-in, Heron checks its supported channel layouts. If
-a package contains several plug-ins, this check applies to the one you selected.
+Heron uses separate probes to inspect VST 3 and CLAP modules and their channel
+layouts. The settings page shows scan progress, available plug-ins, and modules
+that could not be loaded.
 
 ## Add an instrument
 
@@ -121,7 +114,7 @@ change leaves it untouched and displays a warning. If the project was saved but
 the audio graph could not be deployed completely, the new selection remains
 the project value and the editor reports the degraded audio state.
 
-In native Studio, open **Audio layout and sidechain** on the plug-in slot. In
+In Studio, open **Audio layout and sidechain** on the plug-in slot. In
 Live, stop Perform and open the same control in the rack. Heron scans the
 installed class and shows its supported layouts. Choose a source track under
 the auxiliary input to use its post-pan audio as the key. Select **None** to
@@ -129,7 +122,7 @@ disconnect it. The saved project or show includes both selections.
 
 ## Missing or failed plug-ins
 
-In native Studio, an unavailable effect passes audio through. A missing instrument
+In Studio, an unavailable effect passes audio through. A missing instrument
 stays silent while the other tracks play. The Mixer shows the cause on the slot.
 Reinstall the same plug-in at its saved location and choose **Retry plug-in** to
 restore its saved parameters. Opening and playing the project preserves the slot

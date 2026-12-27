@@ -17,7 +17,7 @@ use std::{
     rc::Rc,
     sync::Arc,
 };
-pub(crate) use workspace::{Dock, RightPanel, Tab, WorkspacePanels, panel};
+pub(crate) use workspace::{Dock, RightPanel, StudioPart, Tab, WorkspacePanels, workspace_part};
 
 use heron_dsp_runtime::protocol::{ControlCommand, ControlResult};
 use heron_project_document::OpenMode;
@@ -729,14 +729,13 @@ impl Session {
                 Ok(updated) => {
                     session.state.set(Some(updated.clone()));
                     if let Some(id) = new_audio {
-                        session.selected_region.set(id);
-                        session.selected_midi.set(String::new());
+                        session.select_audio_clip(Some(id));
                     }
                     if let Some(notes) = selected_notes.filter(|notes| !notes.is_empty()) {
                         session.roll.select_notes(notes);
                     }
                     if let Some(id) = new_midi {
-                        session.selected_midi.set(id);
+                        session.select_midi_clip(&id, false);
                     }
                     let result =
                         if graph_changed && (monitor || session.needs_playback_graph(&updated)) {

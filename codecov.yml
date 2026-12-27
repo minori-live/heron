@@ -26,14 +26,6 @@ flag_management:
   default_rules:
     carryforward: false
   individual_flags:
-    - name: javascript
-      paths:
-        - apps/desktop/
-        - packages/contracts/
-        - packages/project-db/
-        - packages/project-model/
-        - packages/ui/
-      carryforward: false
     - name: rust-linux
       paths:
         - crates/
@@ -57,26 +49,38 @@ component_management:
         target: auto
         threshold: 1%
   individual_components:
-    - component_id: desktop
-      name: desktop
+    - component_id: native-desktop
+      name: native-desktop
       paths:
-        - apps/desktop/**
-    - component_id: contracts
-      name: contracts
+        - crates/native-desktop/**
+    - component_id: native-ui
+      name: native-ui
       paths:
-        - packages/contracts/**
-    - component_id: project-db
-      name: project-db
+        - crates/native-ui/**
+    - component_id: native-updater
+      name: native-updater
       paths:
-        - packages/project-db/**
-    - component_id: project-model
-      name: project-model
+        - crates/native-updater/**
+    - component_id: project-container
+      name: project-container
       paths:
-        - packages/project-model/**
-    - component_id: ui
-      name: ui
+        - crates/project-container/**
+    - component_id: project-document
+      name: project-document
       paths:
-        - packages/ui/**
+        - crates/project-document/**
+    - component_id: project-storage
+      name: project-storage
+      paths:
+        - crates/project-storage/**
+    - component_id: audio-plugin
+      name: audio-plugin
+      paths:
+        - crates/audio-plugin/**
+    - component_id: clap-host
+      name: clap-host
+      paths:
+        - crates/clap-host/**
     - component_id: dsp-core
       name: dsp-core
       paths:
@@ -89,10 +93,6 @@ component_management:
       name: rubberband-sys
       paths:
         - crates/rubberband-sys/**
-    - component_id: dsp-node
-      name: dsp-node
-      paths:
-        - crates/dsp-node/**
     - component_id: dsp-runtime
       name: dsp-runtime
       paths:

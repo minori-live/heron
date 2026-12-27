@@ -92,9 +92,7 @@ fn read_preference(path: PathBuf) -> Result<Option<AudioEngineConfig>, String> {
         Ok(file) => serde_json::from_reader(file)
             .map(Some)
             .map_err(|e| e.to_string()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            Ok(crate::preferences::get().audio.clone())
-        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.to_string()),
     }
 }
@@ -406,7 +404,7 @@ fn asio_notice() -> impl IntoElement {
             .bg(|| rgb(heron_native_ui::palette().sunken))
             .child(
                 nsh_core::element::svg(nsh_core::element::ImageSrc::svg_markup(include_str!(
-                    "../../../packages/ui/src/assets/ASIO_Compatible_Logo_Steinberg_BW.svg"
+                    "../../../assets/branding/ASIO_Compatible_Logo_Steinberg_BW.svg"
                 )))
                 .w(px(96.))
                 .h(px(62.)),

@@ -276,8 +276,7 @@ duplicates cannot. Both lanes participate in cycles, target filtering, Solo,
 scheduling, delay compensation, low-latency planning and diagnostics, even if
 only the right lane has a consumer.
 
-Studio/Live nullable columns and checks are generated from Drizzle; uniqueness
-uses effective defaults. Invalid routes roll back. Native preparation resolves
-route variants before publication, retaining graph abort/reconciliation rules.
-The callback only mixes into prepared buffers. Historical migration-generation
-repairs are PR history, not a new exception to the migration workflow.
+Validate route uniqueness and channel widths in Studio and Live. Reject
+invalid routes before publication. Native preparation resolves route variants
+and retains graph abort and reconciliation rules. The callback only mixes
+into prepared buffers.

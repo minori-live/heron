@@ -28,66 +28,49 @@ abstraction whose safe use depends on oral history.
 
 ## Ownership and dependency direction
 
-Keep the existing process and package structure. Split modules by feature or
-runtime ownership, not by arbitrary categories such as `types`, `helpers`, or
-`utils`.
+Split modules by feature or runtime ownership. Give shared code a name that
+describes its responsibility.
 
-### Renderer
+### Native desktop and shared controls
 
-- A presenter receives serializable props and emits intent. It MUST NOT read a
-  Pinia store, Router, Electron API, project database, or `window.heron`.
-- A controller, route view, or store may compose product state. Native and main
-  work MUST go through the typed preload API.
-- Renderer code MUST NOT import `@heron/dsp-node`, a project-database driver, or
-  Reka primitives directly. Shared Reka behavior enters through `@heron/ui`.
-- Application composition roots and route views remain thin. Reusable domain
-  behavior belongs with the owning feature or store, not in the root view.
+- `crates/native-desktop/ui/App.tsx` composes the desktop using the Rust host's
+  registered NSH components. Keep this root thin. Presenters receive typed
+  inputs and emit intent. They MUST NOT read the project database or own audio
+  and plug-in resources.
+- `crates/native-ui` owns shared visual behavior, gestures, keyboard operation
+  and accessibility. Keep workflow policy, document persistence and routing in
+  their respective host services.
+- Product controls MUST use shared primitives or document a DAW-specific need.
+  Check keyboard, pointer, focus, cancellation and error states where applicable.
+  Regenerate declarations with `mise run check:native-ui` after changing the
+  host API. Never hand-edit generated component declarations.
+- Keep document handles, file access and runtime objects in Rust. Resolve the
+  active resource and validate each command at its service boundary.
 
-### Shared packages
+### Documents and application services
 
-- `@heron/contracts` contains serializable protocol and public application
-  types. It MUST NOT depend on Electron, Vue, Pinia, native bindings, or a
-  persistence implementation.
-- `@heron/project-model` owns pure project invariants and transformations. It
-  MUST remain usable without Electron or a database connection.
-- `@heron/project-db` is the only project persistence implementation. Renderer
-  code MUST NOT consume Drizzle rows or create a database proxy.
-- `@heron/ui` owns visual behavior and accessibility. It MUST NOT own routing,
-  stores, preload calls, product persistence, or DAW workflow policy.
-- Desktop MUST compose visible interaction from public `@heron/ui` components. Native controls,
-  DOM gesture event types, pointer capture, `DataTransfer`, third-party visual-library imports, and
-  local hover/focus/active/drag state CSS are rejected by `lint:ui-boundary`.
-- Every public `@heron/ui` Vue export MUST have exactly one machine-readable Storybook catalog
-  entry. Interactive entries MUST provide a `play` test and the catalogued applicable states.
-- Global application commands, shortcut capture, and lifecycle listeners are the only Desktop DOM
-  listener exception and MUST stay in the named controller modules audited by the boundary policy.
-
-### Electron main and preload
-
-- Preload exposes the narrow typed `window.heron` surface and adapts transport;
-  it MUST NOT own application policy or durable state.
-- An IPC handler validates and authorizes a request, resolves explicit resource
-  handles, calls one application service, and serializes the result. Business
-  workflows do not accumulate in handler files.
-- Application services own orchestration and the single commit point. Database
-  and native calls enter through owned adapters.
-- Electron main is the only JavaScript process allowed to import
-  `@heron/dsp-node`.
+- `project-document` owns Studio and Live invariants, history and editing. Keep
+  pure validation independent of the UI, transport and database connection.
+- `project-storage` owns Turso transactions and SQL large objects.
+  `project-container` owns the Studio container and pinned media generations.
+  UI code MUST NOT issue SQL or implement a parallel persistence path.
+- Application services own orchestration and the single commit point.
+  Resolve explicit resource handles and validate scope before dispatch.
 
 ### Native runtime
 
 - `dsp-core` remains runtime-agnostic. Format-specific plug-in concepts MUST NOT
   leak into the audio engine or render graph.
-- The embedded runtime MUST NOT depend on Electron or renderer code.
+- The embedded runtime MUST NOT depend on the desktop UI.
 - The audio callback MUST NOT allocate, block, log, touch the filesystem, call
-  N-API/Electron IPC, or acquire a lock that can be held by a control, plug-in,
-  device, or filesystem call.
+  UI code or acquire a lock that can be held by a control, plug-in, device or
+  filesystem call.
 - Callback work and queues are bounded. Overflow, stale generation, and dropped
   work are explicit and observable.
 
 ## Stateful boundary work
 
-Every cross-process, stateful, fallible workflow MUST document and test:
+Every stateful, fallible workflow crossing an ownership boundary MUST document and test:
 
 1. its states and legal transitions;
 2. explicit resource handles and revision or generation rules;
@@ -111,9 +94,8 @@ operation and no commit outcome becomes ambiguous. Catch only to recover, add
 meaningful context while preserving the cause, translate at an ownership
 boundary, or perform cleanup. Do not catch merely to log and continue.
 
-Across renderer/main and main/native boundaries, operations return serializable
-success/error unions. A stateful timeout MUST NOT claim failure when the
-mutation may still commit.
+Use typed actions and results across the UI and service boundaries. A stateful
+timeout MUST NOT claim failure when the mutation may still commit.
 
 ### Rust and native boundaries
 
@@ -123,8 +105,7 @@ mutation may still commit.
   runtime input or external failure.
 - An `expect()` used for a proven invariant MUST explain that invariant next to
   the call. Tests may use panic-based assertions and setup.
-- A panic MUST NOT unwind through N-API, a plug-in ABI, a platform callback, or
-  an audio callback.
+- A panic MUST NOT unwind through a plug-in ABI, platform or audio callback.
 - Callback failure becomes a bounded state, counter, or non-blocking control
   signal; it never performs recovery work in the callback.
 - `unsafe` code states the safety preconditions, ownership, thread affinity, and
@@ -150,13 +131,9 @@ Line count is a review signal, not a substitute for design judgment.
 - Binary entry points, package barrels, route views, and application composition
   roots SHOULD be substantially smaller than the general threshold.
 
-Run `pnpm audit:source-size` to produce the inventory. The stricter
-`pnpm check:source-size` command is part of the default `lint` pipeline and
-rejects hand-authored production files above the 1200-line hard threshold.
-CI can pass newly added source paths to
-`node scripts/source-size-policy.ts --check-new <paths...>` to reject a new
-production file above the review threshold without waiting for the full hard
-gate.
+Use `pnpm audit:source-size` to review production source sizes and
+`pnpm check:source-size` to check the thresholds before review. Include
+any permitted exception and its ownership rationale with the change.
 
 ### Adoption record
 
@@ -174,15 +151,9 @@ gate:
 |     1517 | `crates/audio-host/src/runtime/ui_runtime/embedded_editors.rs` (1164) | native editor attachment, scaling, geometry, and teardown        |
 |     1439 | `crates/audio-host/src/vst3.rs` (1183)                                | VST3 instance behavior and runtime tests                         |
 
-The audit now reports zero hard violations. Files between 801 and 1200 lines
-remain review triggers rather than grandfathered exceptions; material changes
-must still demonstrate cohesive ownership or split the file further.
-
-The audit also finds review-trigger files between 801 and 1200 lines, including
-audio bounce, project graph validation, macOS capture, embedded runtime,
-VST3/CLAP host modules, recording, and the main audio-host service.
-The generated audit output, rather than this prose snapshot, is authoritative
-for current counts.
+Files between 801 and 1200 lines remain review triggers. Material changes
+must demonstrate cohesive ownership or split the file further. The historical
+audit above records the original split only.
 
 ## Testing by risk
 
@@ -195,7 +166,7 @@ tests. Coverage alone does not establish correctness.
 | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Pure calculation, parser, state transition, or project invariant             | Focused unit tests with boundary and invalid cases                                                          |
 | Database schema, repository, archive, native binding, or protocol adapter    | Integration or contract tests with real serialization/storage where practical                               |
-| Vue component with multi-step, keyboard, focus, overlay, or failure behavior | Vue Test Utils or Storybook interaction test; Playwright for browser/Electron integration risk              |
+| Native control with multi-step, keyboard, focus, overlay or failure behavior | NSH interaction test or a platform check when behavior depends on the window system                         |
 | User journey, recovery choice, routing mutation, or project lifecycle        | E2E test through the public product boundary                                                                |
 | Audio callback, queue, graph publication, or DSP                             | Allocation invariant, concurrency/overflow tests, and a benchmark or soak appropriate to regression risk    |
 | Platform device or plug-in integration                                       | Platform CI where deterministic plus recorded manual hardware evidence where CI cannot represent the device |

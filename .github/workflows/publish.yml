@@ -31,15 +31,11 @@ jobs:
         shell: bash
         env:
           TAG_NAME: ${{ github.ref_name }}
-          MIGRATE_ELECTRON: ${{ vars.HERON_ELECTRON_NATIVE_MIGRATION }}
-          PUBLISH_NATIVE: ${{ vars.HERON_PUBLISH_NATIVE }}
         run: |
-          if [[ "$MIGRATE_ELECTRON" == true && "$PUBLISH_NATIVE" != true ]]; then
-            echo "::error::Electron migration releases require HERON_PUBLISH_NATIVE=true"
-            exit 1
-          fi
           version="$(tr -d '\r\n' < VERSION)"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+          number='(0|[1-9][0-9]*)'
+          pattern="^${number}[.]${number}[.]${number}(-(alpha|beta|rc)[.]${number})?$"
+          if [[ ! "$version" =~ $pattern ]]; then
             echo "::error::VERSION is not a valid release version: $version"
             exit 1
           fi
@@ -49,8 +45,10 @@ jobs:
             exit 1
           fi
 
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG_NAME" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$version"
+            echo "tag=$TAG_NAME"
+          } >> "$GITHUB_OUTPUT"
 
   test:
     name: Test
@@ -64,26 +62,6 @@ jobs:
   build:
     name: Build
     needs: validate
-    uses: ./.github/workflows/build.yml
-    with:
-      # Ship installers with Cargo.toml thin-LTO release settings.
-      full_release_profile: true
-      release_updates: true
-      sign_macos: true
-    permissions:
-      contents: read
-    secrets:
-      MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-      MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-      APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-
-  native:
-    name: Build opt-in native release
-    needs: validate
-    if: vars.HERON_PUBLISH_NATIVE == 'true'
     uses: ./.github/workflows/native-desktop.yml
     with:
       sign_macos: true
@@ -92,8 +70,7 @@ jobs:
 
   release:
     name: Create draft GitHub release
-    needs: [validate, test, build, native]
-    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.test.result == 'success' && needs.build.result == 'success' && (needs.native.result == 'success' || needs.native.result == 'skipped') }}
+    needs: [validate, test, build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
@@ -113,42 +90,18 @@ jobs:
           version: 2026.11.12
           cache: true
 
-      - name: Install workspace dependencies
-        run: mise run install
-
-      - name: Download installers
-        uses: actions/download-artifact@v8
-        with:
-          # Keep independently retained Sentry symbols out of release assets.
-          pattern: "heron-{windows-x64,linux-x64,linux-arm64,macos-universal}"
-          path: release-assets
-          merge-multiple: true
-
-      - name: Prepare update manifests for GitHub Pages
-        shell: bash
-        env:
-          HERON_RELEASE_BUILD: "true"
-          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
-        run: |
-          node apps/desktop/scripts/prepare-update-manifests.ts \
-            release-assets \
-            "$RUNNER_TEMP/update-manifests" \
-            "$RELEASE_VERSION"
-
       - name: Download native installers
-        if: needs.native.result == 'success'
         uses: actions/download-artifact@v8
         with:
           pattern: "heron-native-installer-*"
           path: release-assets
           merge-multiple: true
 
-      - name: Stage the separate native update feed
-        if: needs.native.result == 'success'
+      - name: Verify installers and generate the native update feed
         env:
           HERON_RELEASE_BUILD: "true"
           RELEASE_VERSION: ${{ needs.validate.outputs.version }}
-        run: node apps/desktop/scripts/prepare-native-update.ts release-assets "$RUNNER_TEMP/update-manifests" "$RELEASE_VERSION"
+        run: node scripts/prepare-native-update.ts release-assets "$RUNNER_TEMP/update-manifests" "$RELEASE_VERSION"
 
       - name: Stage update manifests until the release is published
         shell: bash
@@ -166,67 +119,19 @@ jobs:
             # --orphan already removes tracked files from the index and worktree.
             git switch --orphan update-manifests
           fi
-          mkdir -p "versions/$TAG_NAME"
-          cp "$RUNNER_TEMP/update-manifests/"*.yml "versions/$TAG_NAME/"
-          if [[ -d "$RUNNER_TEMP/update-manifests/native" ]]; then
-            mkdir -p "versions/$TAG_NAME/native"
-            cp "$RUNNER_TEMP/update-manifests/native/"*.json "versions/$TAG_NAME/native/"
-          elif [[ -d "versions/$TAG_NAME/native" ]]; then
-            echo "::error::This tag already has a staged native update; include its installers in the draft."
-            exit 1
-          fi
-          git add "versions/$TAG_NAME"
+          mkdir -p "versions/$TAG_NAME/native"
+          cp "$RUNNER_TEMP/update-manifests/native/"*.json "versions/$TAG_NAME/native/"
+          git add "versions/$TAG_NAME/native"
           if ! git diff --cached --quiet; then
             git commit -m "Stage update manifests for $TAG_NAME"
             git push origin HEAD:update-manifests
           fi
 
-      - name: Keep only installable release assets
-        id: assets
-        shell: bash
-        env:
-          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
-          NATIVE_RESULT: ${{ needs.native.result }}
-        run: |
-          find release-assets -maxdepth 1 -type f \
-            \( -name '*.yml' -o -name '*.blockmap' \) -delete
-
-          expected_assets=(
-            "Heron-$RELEASE_VERSION-win-x64.exe"
-            "Heron-$RELEASE_VERSION-linux-x86_64.AppImage"
-            "Heron-$RELEASE_VERSION-linux-arm64.AppImage"
-            "Heron-$RELEASE_VERSION-mac-universal.dmg"
-            "Heron-$RELEASE_VERSION-mac-universal.zip"
-          )
-          if [[ "$NATIVE_RESULT" == success ]]; then
-            expected_assets+=(
-              "Heron-Native-$RELEASE_VERSION-Windows-AMD64.exe"
-              "Heron-Native-$RELEASE_VERSION-Darwin-universal.dmg"
-              "Heron-Native-$RELEASE_VERSION-x86_64.AppImage"
-              "Heron-Native-$RELEASE_VERSION-aarch64.AppImage"
-            )
-          fi
-          for asset in "${expected_assets[@]}"; do
-            if [[ ! -f "release-assets/$asset" || -L "release-assets/$asset" ]]; then
-              echo "::error::Missing regular installer file: $asset"
-              exit 1
-            fi
-          done
-          if [[ "$(find release-assets -mindepth 1 -maxdepth 1 | wc -l)" -ne "${#expected_assets[@]}" ]]; then
-            echo "::error::Release assets contain unexpected files or directories."
-            exit 1
-          fi
-          {
-            echo 'installers<<EOF'
-            printf 'release-assets/%s\n' "${expected_assets[@]}"
-            echo 'EOF'
-          } >> "$GITHUB_OUTPUT"
-
       - name: Attest release artifacts
         if: github.event.repository.visibility == 'public'
         uses: actions/attest@v4
         with:
-          subject-path: ${{ steps.assets.outputs.installers }}
+          subject-path: "release-assets/*"
 
       - name: Create or update draft GitHub release
         shell: bash
@@ -253,16 +158,6 @@ jobs:
               echo "::error::Release $TAG_NAME is already published; refusing to overwrite it."
               exit 1
             fi
-
-            forbidden_assets="$(
-              gh release view "$TAG_NAME" --json assets \
-                --jq '.assets[] | select(.name == "SHA256SUMS" or (.name | test("[.](yml|yaml|blockmap)$"))) | .name'
-            )"
-            while IFS= read -r asset; do
-              if [[ -n "$asset" ]]; then
-                gh release delete-asset "$TAG_NAME" "$asset" --yes
-              fi
-            done <<< "$forbidden_assets"
 
             gh release upload "$TAG_NAME" release-assets/* --clobber
           else

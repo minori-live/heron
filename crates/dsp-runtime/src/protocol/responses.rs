@@ -9,36 +9,20 @@ use super::{
     RoundTripLatencyMeasurement, RpcError, RpcResult, TrackFreezeJobStatus, TransportState,
 };
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PriorityResponse {
     pub request_id: u64,
     pub result: PriorityResult,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum PriorityResult {
     Heartbeat {
-        ipc_generation: u64,
         tokio_generation: u64,
         winit_generation: u64,
         callback_generation: u64,
         transport_state: String,
-        egress_active: u64,
-        egress_queue_depth: u64,
-        egress_queue_high_water: u64,
-        egress_batches: u64,
-        blocking_jobs: u64,
-        arena_regions: u64,
-        arena_capacity_bytes: u64,
-        arena_used_bytes: u64,
-        arena_high_water_bytes: u64,
-        arena_offers: u64,
-        arena_busy: u64,
-        arena_quarantined_regions: u64,
-        arena_copied_bytes: u64,
     },
     Accepted,
     Busy,
@@ -47,14 +31,12 @@ pub enum PriorityResult {
     },
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ControlResponse {
     pub request_id: u64,
     pub result: ControlResult,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum ControlResult {
@@ -69,9 +51,6 @@ pub enum ControlResult {
         report: AudioBenchmarkReport,
     },
     Heartbeat {
-        ipc_generation: u64,
-        tokio_generation: u64,
-        winit_generation: u64,
         callback_generation: u64,
         transport_state: String,
     },

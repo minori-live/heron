@@ -12,7 +12,7 @@ active device state rather than only the requested settings.
 
 ## There is no sound
 
-1. Confirm that the status bar says **Audio active**.
+1. Confirm that the status bar says **Audio running**.
 2. Open **Settings → Audio → Devices** and select the intended output.
 3. Check the channel's output route and the hardware-output mapping.
 4. Make sure the channel, buses, and master are not muted.
@@ -39,7 +39,7 @@ When no backend reports a usable device, or another application is holding the
 interface, select the **Mock** backend under **Settings → Audio → Devices**. It
 starts the engine without touching hardware, so you can keep editing, arranging,
 and configuring the project, and it lets Heron report the rest of its state
-normally. Playback is discarded while it is selected, so switch back to a
+normally. Playback stays inside Heron, so switch back to a
 hardware backend to hear the session.
 
 ## Input monitoring is unavailable
@@ -66,12 +66,12 @@ plug-ins in the monitored path and use the round-trip latency readout to compare
 configurations. Direct hardware monitoring, when offered by the interface, can
 avoid the software round trip.
 
-## A VST® 3 plug-in is absent or quarantined
+## A VST® 3 or CLAP plug-in is missing
 
-1. Check that the correct architecture and VST 3 version are installed.
-2. Open the Sound Browser and select **Rescan VST3**.
+1. Check that the installed plug-in format and architecture match your system.
+2. Open **System settings → Plugins → Audio plug-ins** and select **Rescan plug-ins**.
 3. Restart Heron after installing or updating the plug-in.
-4. Check startup messages for the failed module.
+4. Check the scan results for the failed module.
 5. Remove or bypass a plug-in that repeatedly crashes the application while its audio graph is active.
 
 Heron preserves a legal route when a stored plug-in cannot load, so the rest of

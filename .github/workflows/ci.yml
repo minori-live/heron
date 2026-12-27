@@ -80,7 +80,7 @@ jobs:
     name: Build
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.skip_schedule != 'true' && !(needs.changes.result == 'success' && needs.changes.outputs.docs_only == 'true') }}
-    uses: ./.github/workflows/build.yml
+    uses: ./.github/workflows/native-desktop.yml
     with:
       pr_smoke_build: ${{ needs.changes.result == 'success' && needs.changes.outputs.pr_smoke_build == 'true' }}
     permissions:

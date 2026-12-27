@@ -63,9 +63,26 @@ test-support = []
 
 [dev-dependencies]
 criterion.workspace = true
+heron-project-document.workspace = true
+tempfile = "3"
 
 [[bench]]
 name = "playback_graph"
+harness = false
+required-features = ["bench-internals"]
+
+[[bench]]
+name = "media_streaming"
+harness = false
+required-features = ["bench-internals"]
+
+[[bench]]
+name = "recording"
+harness = false
+required-features = ["bench-internals"]
+
+[[bench]]
+name = "waveform_peaks"
 harness = false
 required-features = ["bench-internals"]
 

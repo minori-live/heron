@@ -21,10 +21,6 @@
     "@fontsource-variable/inter": "catalog:",
     "@fontsource-variable/noto-sans-sc": "catalog:",
     "@fontsource/barlow-condensed": "catalog:",
-    "@fortawesome/free-brands-svg-icons": "^7.3.1",
-    "@heron/contracts": "workspace:*",
-    "@heron/ui": "workspace:*",
-    "pinia": "catalog:",
-    "vue-i18n": "^11.4.10"
+    "@fortawesome/free-brands-svg-icons": "^7.3.1"
   }
 }

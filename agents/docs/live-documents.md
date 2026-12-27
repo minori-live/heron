@@ -9,27 +9,19 @@ choice of separate documents with a shared Mixer.
 ## Document and persistence ownership
 
 Studio defaults to `.hrs` and also opens/saves `.heron` in place. Live uses `.hrl`.
-The persisted kind marker is authoritative; mismatched kind/extension and
-unsupported newer formats produce typed errors. Supported older formats migrate
-in working copies and replace source archives only on Save. A recognized unmarked
-Studio archive acquires its marker through that migration path.
+Check document kind and format before opening a working copy. Reject
+incompatible files without changing the source.
 
-Studio and Live have independent PGlite schemas, templates, workers, migration
-journals and recovery. Shared Mixer tables/readers do not depend on Studio tracks,
-clips, media or musical maps. A shared table change generates a migration in each
-affected lineage; shared tables do not make archives or journals interchangeable.
-Each document kind can declare stability independently. The current development
-formats have no general compatibility guarantee; after stability, migrations are
-append-only. See [database rules](project-database.md).
+Studio and Live have separate Turso schemas and recovery state. Keep shared
+Mixer logic independent of Studio tracks, clips, media and musical maps. Each
+document owns its transaction and publication rules. See
+[database rules](project-database.md).
 
 The implemented Live editor persists Project-owned Mixer entities and MIDI
 configuration, Set/Patch scalar overrides, complete plug-in state and parameter
 overrides. Root and hierarchy edits share one revision, worker transaction and
-Undo entry. Save and recovery include the complete hierarchy. Version 2 added
-scalar layers to version 1; version 3 added state headers/binary chunks. Those
-supported upgrades do not establish blanket pre-1.0 compatibility. State headers
-preserve an explicit empty envelope, and bytes never enter scalar JSON or base64.
-The working-copy marker advances before state writes are admitted.
+Undo entry. Save and recovery include the complete hierarchy. Preserve
+explicitly empty plug-in state separately from scalar settings.
 
 ## Layers and editing
 
@@ -44,7 +36,7 @@ explicit null is distinct wherever the field policy permits it. Ordinary edits
 write to the nearest defining layer. **Override here** creates an explicit value
 in the selected layer; **Revert** removes only that override. The UI identifies
 both the defining layer and affected descendants. Field policy is versioned
-shared domain logic, never user-defined archive rules.
+shared domain logic, never user-defined persistence rules.
 
 Current scalar overrides cover channel Gain/Pan/Mute/Solo, Send level/enable,
 plug-in enablement and stable plug-in parameter keys. Routing, structure, physical
@@ -123,12 +115,10 @@ save/discard/cancel decision. Returning to Edit stops and releases Live audio;
 subsequent Perform prepares fresh baseline instances. The earlier root bootstrap
 plan for Edit audition does not describe the current silent Edit path.
 
-Known command receipts replay even after revision advancement. Renderer retries
-retain operation identity until a terminal result, then acknowledge to release
-bounded capacity. Revision conflicts refresh the workspace; unreadable or
-different committed results quarantine it. Quarantine preserves the working
-copy and offers **Close and recover**, refusing ordinary Save/discard. Pending
-operations reconcile before close, and runtime shutdown precedes worker cleanup.
+Retain operation identity until the command reaches a known terminal result.
+Refresh the workspace on revision conflicts. Preserve the working copy when
+a committed result cannot be reconciled. Settle pending operations before
+close, and stop runtime activity before releasing the document worker.
 
 Close retains its context until worker exit is confirmed. After exit, close is
 committed even if later cleanup fails. Discard marks a working copy ineligible
@@ -153,14 +143,14 @@ the following scope is implemented:
   overrides, fallbacks and required retargeting, then commits atomically. Children
   cannot delete inherited entities. Entities/layers cannot move between scopes.
 - Import creates a new Live document from one typed Mixer projection of a
-  migrated Studio archive, remaps IDs and validates/inserts in one transaction.
+  current Studio document, remaps IDs and validates/inserts in one transaction.
   It copies no tables, journals, global settings or Studio history. There is no
   source linkage, synchronization, write-back or full merge into an existing Live.
 - Layer-owned stable-ID MIDI bindings use enabled physical devices. Same-address
   bindings add visible fan-out; descendants may override inherited bindings.
   Studio application-owned mappings retain their separate contract.
 - Performance UI is validated versioned declarative data obeying scope rules.
-  Archives cannot contain executable HTML, JavaScript or Vue components. Unknown
+  Documents cannot contain executable components or scripts. Unknown
   components/targets are visibly unavailable without blocking Edit. Its concrete
   vocabulary remains deferred.
 

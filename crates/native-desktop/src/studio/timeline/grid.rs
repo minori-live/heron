@@ -39,7 +39,9 @@ impl Viewport {
             height: signal(104.),
             scales: signal(Default::default()),
             amplitude: signal(1.),
-            globals: signal(true),
+            // Reserve a full audio lane above the default open mixer. Only
+            // choose the initial state here, resizing must respect the toggle.
+            globals: signal(window().height.0 >= 880.),
             canvas: element_ref(),
             offset: signal(0.),
             markers: std::array::from_fn(|_| signal(0)),

@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, env, fmt::Write, fs, path::PathBuf};
 
-const CSS: &str = "../../packages/ui/src/styles/tokens.css";
-const DOMAIN: &str = "../../packages/ui/src/styles/domain-palette.css";
+const CSS: &str = "../../assets/styles/tokens.css";
+const DOMAIN: &str = "../../assets/styles/domain-palette.css";
 const ROLES: &[(&str, &str)] = &[
     ("daw_meter_well", "daw-meter-well"),
     ("daw_meter_safe", "daw-meter-safe"),
@@ -12,6 +12,7 @@ const ROLES: &[(&str, &str)] = &[
     ("daw_surface", "daw-surface"),
     ("daw_raised", "daw-surface-raised"),
     ("daw_canvas", "daw-canvas"),
+    ("action_text", "color-action-text"),
     ("action_hover", "color-action-hover"),
     ("daw_text", "daw-text"),
     ("meter_well", "daw-meter-well"),

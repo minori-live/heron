@@ -1,5 +1,4 @@
-//! Native equivalents of Heron's shared UI controls. The palette is generated
-//! from the same semantic tokens as the Vue desktop and Storybook.
+//! Shared NSH controls and the light and dark palettes generated from assets/styles.
 use nsh_base::button;
 use nsh_core::{element::Text, prelude::*};
 

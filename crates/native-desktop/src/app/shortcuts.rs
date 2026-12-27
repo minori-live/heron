@@ -124,7 +124,6 @@ impl Bindings {
     pub fn new() -> Self {
         let values = Storage::get_item(KEY)
             .and_then(|s| serde_json::from_str::<Overrides>(&s).ok())
-            .or_else(|| crate::preferences::get().keyboard.as_ref().map(legacy))
             .filter(|m| validate(m).is_ok())
             .unwrap_or_default();
         Self(signal(values))
@@ -187,64 +186,4 @@ impl Bindings {
                 })),
         )
     }
-}
-
-fn legacy(source: &serde_json::Value) -> Overrides {
-    let mut out = Overrides::new();
-    for &(id, _, _) in COMMANDS {
-        let Some(v) = source.get(id) else {
-            continue;
-        };
-        if v.is_null() {
-            out.insert(id.to_owned(), String::new());
-            continue;
-        }
-        let Some(code) = v["code"].as_str() else {
-            continue;
-        };
-        let key = match code {
-            "Comma" => ",",
-            "Period" => ".",
-            "Slash" => "/",
-            "Semicolon" => ";",
-            "Quote" => "'",
-            "BracketLeft" => "[",
-            "BracketRight" => "]",
-            "Backslash" => "\\",
-            "Minus" => "-",
-            "Equal" => "=",
-            "Backquote" => "`",
-            "ArrowUp" => "up",
-            "ArrowDown" => "down",
-            "ArrowLeft" => "left",
-            "ArrowRight" => "right",
-            _ => code
-                .strip_prefix("Key")
-                .or_else(|| code.strip_prefix("Digit"))
-                .unwrap_or(code),
-        }
-        .to_lowercase();
-        let Some(mods) = v["modifiers"].as_array() else {
-            continue;
-        };
-        let Some(mut parts) = mods
-            .iter()
-            .map(|m| match m.as_str() {
-                Some("primary") => Some("mod"),
-                Some("control") => Some("ctrl"),
-                Some("alt") => Some("alt"),
-                Some("shift") => Some("shift"),
-                _ => None,
-            })
-            .collect::<Option<Vec<_>>>()
-        else {
-            continue;
-        };
-        parts.push(&key);
-        let key = parts.join("+");
-        if chord(&key).is_ok() {
-            out.insert(id.to_owned(), key);
-        }
-    }
-    out
 }

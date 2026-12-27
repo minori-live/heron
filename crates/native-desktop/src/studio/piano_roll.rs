@@ -9,7 +9,7 @@ use super::{Edit, Session, Snapshot};
 use crate::i18n::{caption, message};
 use heron_dsp_runtime::{
     MUSICAL_TICKS_PER_QUARTER,
-    protocol::{LiveMidiClip, LiveMidiNote, MidiNoteBatch},
+    protocol::{LiveMidiClip, LiveMidiNote},
 };
 use heron_native_ui::palette;
 use heron_project_document::midi::MidiNoteChange;
@@ -135,11 +135,7 @@ fn pitch(key: u8) -> String {
     )
 }
 fn notes(clip: &LiveMidiClip) -> &[LiveMidiNote] {
-    if let MidiNoteBatch::Inline { notes } = &clip.notes {
-        notes
-    } else {
-        &[]
-    }
+    &clip.notes
 }
 pub(super) fn command(s: &Rc<Session>, name: &str) {
     commands::run(s, name);

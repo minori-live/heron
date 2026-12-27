@@ -27,7 +27,7 @@ in
 
   config = lib.mkIf cfg.enable {
     # nix-darwin links $out/Applications into /Applications/Nix Apps.
-    # Bundled plug-ins stay inside Heron.app, matching the NixOS module.
+    # Bundled plug-ins stay inside Heron Native.app.
     environment.systemPackages = [ cfg.package ];
   };
 }

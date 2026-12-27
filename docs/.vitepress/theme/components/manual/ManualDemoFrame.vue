@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { UiProvider } from "@heron/ui"
 import { useData } from "vitepress"
 import { computed } from "vue"
 
@@ -14,62 +13,29 @@ const locale = computed(() => (localeIndex.value === "zh" ? "zh-CN" : "en-US"))
 </script>
 
 <template>
-  <UiProvider :locale="locale" :tooltip-delay="350" :tooltip-skip-delay="100">
-    <figure class="manual-demo-frame">
-      <figcaption class="manual-demo-frame__caption">
-        <p class="manual-demo-frame__eyebrow"><span aria-hidden="true" />{{ eyebrow }}</p>
-        <h3 class="manual-demo-frame__title">{{ title }}</h3>
-        <p class="manual-demo-frame__description">{{ description }}</p>
-      </figcaption>
+  <figure class="manual-demo-frame" :lang="locale">
+    <figcaption class="manual-demo-frame__caption">
+      <p class="manual-demo-frame__eyebrow"><span aria-hidden="true" />{{ eyebrow }}</p>
+      <h3 class="manual-demo-frame__title">{{ title }}</h3>
+      <p class="manual-demo-frame__description">{{ description }}</p>
+    </figcaption>
 
-      <div v-if="$slots.controls" class="manual-demo-frame__controls">
-        <slot name="controls" />
-      </div>
+    <div v-if="$slots.controls" class="manual-demo-frame__controls">
+      <slot name="controls" />
+    </div>
 
-      <div class="manual-demo-frame__body">
-        <slot />
-      </div>
+    <div class="manual-demo-frame__body">
+      <slot />
+    </div>
 
-      <footer v-if="$slots.footer" class="manual-demo-frame__footer">
-        <slot name="footer" />
-      </footer>
-    </figure>
-  </UiProvider>
+    <footer v-if="$slots.footer" class="manual-demo-frame__footer">
+      <slot name="footer" />
+    </footer>
+  </figure>
 </template>
 
 <style scoped>
 .manual-demo-frame {
-  --ui-color-action: var(--heron-cyan);
-  --ui-color-action-hover: var(--heron-cyan-light);
-  --ui-color-action-pressed: var(--heron-cyan-dark);
-  --ui-color-action-text: #071315;
-  --ui-color-border: var(--vp-c-divider);
-  --ui-color-border-strong: var(--vp-c-border);
-  --ui-color-control-pressed: var(--vp-c-bg);
-  --ui-color-control-hover: var(--vp-c-bg-elv);
-  --ui-color-focus: var(--heron-cyan);
-  --ui-color-selection: color-mix(in srgb, var(--heron-cyan) 16%, var(--vp-c-bg-soft));
-  --ui-color-surface-hover: var(--vp-c-bg-elv);
-  --ui-color-surface-raised: var(--vp-c-bg-soft);
-  --ui-color-text: var(--vp-c-text-1);
-  --ui-color-text-muted: var(--vp-c-text-2);
-  --ui-control-sm: 2rem;
-  --ui-ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --ui-font-size-xs: 0.75rem;
-  --ui-font-size-sm: 0.875rem;
-  --ui-focus-ring: 0 0 0 3px color-mix(in srgb, var(--heron-cyan) 36%, transparent);
-  --ui-motion-fast: 100ms;
-  --ui-opacity-disabled: 0.55;
-  --ui-radius-md: 0.5rem;
-  --ui-shadow-highlight-inset: 0 1px 0 color-mix(in srgb, var(--vp-c-text-1) 14%, transparent) inset;
-  --ui-space-1: 0.25rem;
-  --ui-space-2: 0.5rem;
-  --ui-space-3: 0.75rem;
-  --ui-target-min: 1.5rem;
-  --ui-type-leading-tight: 1.2;
-  --ui-type-leading-normal: 1.5;
-  --ui-type-weight-medium: 500;
-
   position: relative;
   margin: 1.5rem 0 2rem;
   border: 1px solid var(--vp-c-divider);

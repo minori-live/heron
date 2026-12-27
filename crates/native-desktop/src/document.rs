@@ -104,8 +104,11 @@ pub enum Edit {
     CopyMidi(
         heron_dsp_runtime::protocol::LiveMidiClip,
         heron_project_document::midi::MidiPlacement,
-        bool,
     ),
+    SplitMidi {
+        clips: Vec<String>,
+        tick: u64,
+    },
     ProjectEnd(u64),
     MoveTrack(String, usize),
     StripSetting(String, heron_project_document::StripSetting),
@@ -365,14 +368,11 @@ impl Document {
                         Edit::PasteAudio(asset, p) => document
                             .paste_audio_region(&asset, &p, command.expected, &command.operation)
                             .map(|_| ()),
-                        Edit::CopyMidi(source, p, split) => document
-                            .copy_midi_region(
-                                &source,
-                                &p,
-                                split,
-                                command.expected,
-                                &command.operation,
-                            )
+                        Edit::CopyMidi(source, p) => document
+                            .copy_midi_region(&source, &p, command.expected, &command.operation)
+                            .map(|_| ()),
+                        Edit::SplitMidi { clips, tick } => document
+                            .split_midi_regions(&clips, tick, command.expected, &command.operation)
                             .map(|_| ()),
                         Edit::ProjectEnd(tick) => document
                             .set_project_end(tick, command.expected, &command.operation)

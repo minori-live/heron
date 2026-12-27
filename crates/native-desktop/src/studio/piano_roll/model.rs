@@ -164,7 +164,6 @@ pub(in crate::studio) fn inserted_keys(edit: &super::Edit, op: &str) -> Option<B
 #[cfg(test)]
 mod tests {
     use super::*;
-    use heron_dsp_runtime::protocol::MidiEventBatch;
     use heron_project_document::{
         OpenMode, StudioDocument,
         midi::{MidiImport, MidiTrackTarget},
@@ -259,9 +258,7 @@ mod tests {
             .iter()
             .find(|c| c.start_tick == 240)
             .unwrap();
-        let MidiEventBatch::Inline { events } = &first.events else {
-            panic!("missing imported controller")
-        };
+        let events = &first.events;
         assert_eq!(events[0].tick + first.start_tick, 960);
         assert_eq!(
             items.iter().map(|i| i.key()).collect::<BTreeSet<_>>().len(),

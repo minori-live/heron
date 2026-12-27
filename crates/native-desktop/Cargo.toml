@@ -22,20 +22,25 @@ uuid = { version = "1", features = ["v4"] }
 nsh-base = { version = "=0.8.0", default-features = false }
 nsh-core = "=0.8.0"
 
+[build-dependencies]
+nsh-bundler = { version = "=0.8.0", default-features = false }
+
 [target.'cfg(windows)'.dependencies]
-nsh-platform-windows = { version = "=0.8.0", default-features = false }
+nsh-platform-windows = { version = "=0.8.0", default-features = false, features = ["js"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nsh-platform-macos = { version = "=0.8.0", default-features = false }
+nsh-platform-macos = { version = "=0.8.0", default-features = false, features = ["js"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gdk4-x11 = "0.11"
-nsh-platform-linux = { version = "=0.8.0", default-features = false }
+nsh-platform-linux = { version = "=0.8.0", default-features = false, features = ["js"] }
 
 [lints]
 workspace = true
 
 [dev-dependencies]
+nsh-engine = { version = "=0.8.0", default-features = false }
+nsh-testing = { version = "=0.8.0", default-features = false }
 heron-audio-host = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(windows)'.dev-dependencies]

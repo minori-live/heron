@@ -5,7 +5,7 @@ use nsh_core::{
 };
 use std::sync::LazyLock;
 
-/// The same OFL faces and versions used by the desktop renderer.
+/// Register the bundled interface fonts without waiting on disk or network I/O.
 pub fn register_fonts() {
     spawn(async {
         for data in [
@@ -24,9 +24,7 @@ pub fn logo(pixels: f32) -> impl IntoElement {
     static LOGO: LazyLock<String> = LazyLock::new(|| {
         format!(
             "data:image/png;base64,{}",
-            STANDARD.encode(include_bytes!(
-                "../../../packages/ui/src/assets/heron-logo.png"
-            ))
+            STANDARD.encode(include_bytes!("../../../assets/branding/heron-mark.png"))
         )
     });
     image(ImageSrc::from(LOGO.as_str()))

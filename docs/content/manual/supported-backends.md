@@ -23,16 +23,16 @@ opened.
 the roadmap but is not yet included or selectable. A dash means the backend is
 not intended for that operating system.
 
-| Backend    | Windows   | macOS     | Linux     | Notes                                                                                |
-| ---------- | --------- | --------- | --------- | ------------------------------------------------------------------------------------ |
-| WASAPI     | Supported | —         | —         | Uses the audio devices provided by Windows.                                          |
-| ASIO®      | Supported | —         | —         | Requires a 64-bit ASIO driver. Input and output must use the same ASIO driver.       |
-| CoreAudio  | —         | Supported | —         | Recording requires microphone permission from macOS.                                 |
-| ALSA       | —         | —         | Supported | Device access and availability depend on the system's ALSA configuration.            |
-| JACK       | Planned   | Planned   | Planned   | A dedicated JACK backend is planned on all three platforms.                          |
-| PipeWire   | —         | —         | Planned   | Native PipeWire integration will be added in a future version.                       |
-| PulseAudio | —         | —         | Planned   | A dedicated PulseAudio backend will be added in a future version.                    |
-| Mock       | Supported | Supported | Supported | Runs the engine without audio hardware. Capture is silent and playback is discarded. |
+| Backend    | Windows   | macOS     | Linux     | Notes                                                                          |
+| ---------- | --------- | --------- | --------- | ------------------------------------------------------------------------------ |
+| WASAPI     | Supported | —         | —         | Uses the audio devices provided by Windows.                                    |
+| ASIO®      | Supported | —         | —         | Requires a 64-bit ASIO driver. Input and output must use the same ASIO driver. |
+| CoreAudio  | —         | Supported | —         | Recording requires microphone permission from macOS.                           |
+| ALSA       | —         | —         | Supported | Device access and availability depend on the system's ALSA configuration.      |
+| JACK       | Planned   | Planned   | Planned   | A dedicated JACK backend is planned on all three platforms.                    |
+| PipeWire   | —         | —         | Planned   | Native PipeWire integration will be added in a future version.                 |
+| PulseAudio | —         | —         | Planned   | A dedicated PulseAudio backend will be added in a future version.              |
+| Mock       | Supported | Supported | Supported | Loops playback into a simulated input without audio hardware.                  |
 
 Until the dedicated JACK, PipeWire, and PulseAudio backends arrive, a Linux
 device may still appear through ALSA when the system provides a compatible
@@ -56,7 +56,7 @@ Application capture follows the selected application rather than the current
 output device. Heron converts the source to the project sample rate and applies
 bounded clock-drift correction. It does not install a virtual audio device.
 
-In native Studio, select an audio track and use **Choose application audio**.
+In Studio, select an audio track and use **Choose application audio**.
 On Windows, start playback in the source app so it appears in the list.
 Use **Monitor input** to listen, or arm the track and press **Record armed
 tracks** to record it alongside other inputs. **Check capture status** shows
@@ -81,11 +81,11 @@ uses adaptive resampling and drift correction when their clocks differ.
 | ---------------- | --------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------- |
 | VST® 3           | Windows, macOS, Linux | Supported     | Instruments, effects, saved state, and editor windows are supported.                                                  |
 | VST 3 with ARA 2 | Windows, macOS, Linux | Supported     | Available when a VST 3 plug-in exposes an ARA 2 companion. ARA is not scanned as a separate format.                   |
-| CLAP             | Windows, macOS, Linux | Planned       | Not scanned or loadable in the current version.                                                                       |
+| CLAP             | Windows, macOS, Linux | Supported     | Scan CLAP modules in Audio plug-ins settings.                                                                         |
 | Audio Unit (AU)  | macOS                 | Planned       | `.component` bundles are not currently scanned or loadable. Use the VST 3 edition of a plug-in when one is available. |
 | VST 2 and AAX    | —                     | Not supported | These formats are not scanned or loadable.                                                                            |
 
-The current catalog scans only VST 3 locations and includes Heron's built-in
+The catalog scans VST 3 and CLAP locations and includes Heron's built-in
 EQ, Gain, Sine, Metronome, Revox, and Repitch processors as VST 3 plug-ins. Installing only the
 Audio Unit edition of a product will not make it appear in Heron.
 
@@ -96,4 +96,4 @@ path is still planned.
 :::
 
 For scanning, inserting, and troubleshooting supported plug-ins, see
-[VST 3 plug-ins](plugins.md).
+[VST 3 and CLAP plug-ins](plugins.md).

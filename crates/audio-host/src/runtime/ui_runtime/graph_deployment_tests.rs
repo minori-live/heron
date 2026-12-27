@@ -6,8 +6,8 @@ use crate::runtime::{
     audio_plugin_actor, dispatch_actor, engine_actor,
 };
 use heron_dsp_runtime::protocol::{
-    GraphDeploymentStatus, GraphOperationOutcome, GraphTransactionRequest, GraphTransactionValue,
-    IPC_PROTOCOL_VERSION, PrepareGraphRequest, ResourceKind, ResourceRef, RpcErrorCode,
+    GRAPH_PROTOCOL_VERSION, GraphDeploymentStatus, GraphOperationOutcome, GraphTransactionRequest,
+    GraphTransactionValue, PrepareGraphRequest, ResourceKind, ResourceRef, RpcErrorCode,
     RpcMutationMeta, RpcRequestMeta, RpcResult,
 };
 
@@ -60,7 +60,7 @@ pub(super) fn empty_graph() -> LiveMixerGraph {
 
 fn meta() -> RpcRequestMeta {
     RpcRequestMeta {
-        protocol_version: IPC_PROTOCOL_VERSION,
+        protocol_version: GRAPH_PROTOCOL_VERSION,
         request_id: "activate".into(),
         target: Some(ResourceRef {
             kind: ResourceKind::AudioEngine,

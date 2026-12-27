@@ -27,10 +27,7 @@ sources = [
   "package.json",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
-  "apps/*/package.json",
   "docs/package.json",
-  "packages/*/package.json",
-  "crates/*/package.json",
 ]
 outputs = ["node_modules/.pnpm/lock.yaml"]
 
@@ -49,16 +46,6 @@ hide = true
 depends = ["install"]
 run = "pnpm check:configs"
 
-[tasks."js:design:test"]
-hide = true
-depends = ["install"]
-run = "pnpm design:test"
-
-[tasks."js:design:build"]
-hide = true
-depends = ["install"]
-run = "pnpm design:build"
-
 [tasks."rust:format"]
 hide = true
 run = "cargo fmt --all"
@@ -74,56 +61,49 @@ run = "cargo shear"
 [tasks."rust:clippy"]
 hide = true
 # Order Cargo work sharing a target directory only when both tasks are scheduled.
-wait_for = ["native:bindings:debug", "codegen:wire-types:check"]
-run = "node scripts/cargo-host.ts clippy --workspace --all-targets --features heron-dsp-node/bench-internals -- -D warnings"
+run = "node scripts/cargo-host.ts clippy --locked --workspace --all-targets --features heron-audio-engine/bench-internals -- -D warnings"
 
 [tasks."rust:test"]
+alias = "test:native-desktop"
 description = "Run Rust workspace tests without installing JavaScript dependencies"
-wait_for = ["native:bindings:debug", "codegen:wire-types:check", "rust:clippy"]
-run = "node scripts/cargo-host.ts test --workspace --features heron-dsp-node/bench-internals"
+wait_for = ["rust:clippy"]
+run = "node scripts/cargo-host.ts test --locked --workspace --features heron-audio-engine/bench-internals"
 
 [tasks."rust:bench:check"]
 hide = true
-wait_for = ["native:bindings:debug", "codegen:wire-types:check", "rust:clippy", "rust:test"]
-run = "node scripts/cargo-host.ts bench --workspace --bench mixer_graph --bench render_runtime --bench playback_graph --bench media_streaming --bench recording --bench waveform_peaks --bench rubberband_src --bench project_graph --features heron-dsp-node/bench-internals --no-run"
-
-[tasks."native:bindings:debug"]
-hide = true
-depends = ["install"]
-run = "pnpm --filter @heron/dsp-node build:debug"
-
-[tasks."native:bindings:release"]
-hide = true
-depends = ["install"]
-run = "pnpm --filter @heron/dsp-node build"
-
-[tasks."native:staged:debug"]
-hide = true
-depends = ["native:bindings:debug"]
-run = "node scripts/native-build.ts build --profile debug"
-
-[tasks."native:staged:release"]
-hide = true
-depends = ["native:bindings:release"]
-run = "node scripts/native-build.ts build --profile release"
-
-[tasks."native:debug"]
-hide = true
-depends = ["native:staged:debug", "plugins:prepare"]
-
-[tasks."native:release"]
-hide = true
-depends = ["native:staged:release", "plugins:prepare"]
+wait_for = ["rust:clippy", "rust:test"]
+run = "node scripts/cargo-host.ts bench --locked --workspace --bench mixer_graph --bench render_runtime --bench playback_graph --bench media_streaming --bench recording --bench waveform_peaks --bench rubberband_src --bench project_graph --features heron-audio-engine/bench-internals --no-run"
 
 [tasks."plugins:prepare"]
 description = "Download and verify the locked built-in VST3 suite"
 depends = ["install"]
 run = "pnpm plugins:prepare"
 
-[tasks."dev:electron"]
-description = "Build debug native artifacts and start Electron development watchers"
-depends = ["native:debug"]
-run = "pnpm dev"
+[tasks."test:plugin-analysis"]
+description = "Measure the bundled Gain VST3 through native Plugin Analysis"
+depends = ["plugins:prepare"]
+env.HERON_ANALYSIS_TEST_PLUGIN = "{{ config_root }}/target/bundles/Heron Gain.vst3"
+env.HERON_ANALYSIS_TEST_CLASS = "46774F504DF84B4AC1F308AB88DD3677"
+run = "node scripts/cargo-host.ts test --locked -p heron-native-desktop native_effect_measurement -- --ignored --nocapture"
+
+[tasks."test:builtin-vst3"]
+description = "Exercise bundled VST3s through Studio, Live, analysis and the EQ host"
+depends = ["test:plugin-analysis"]
+# Other ignored desktop tests require hardware or a desktop session.
+run = [
+  "node scripts/cargo-host.ts test --locked -p heron-native-desktop -- --ignored --test-threads=1 --nocapture portable_rack_restores_native_state_and_bounces_midi_with_isolated_processors application_binding_resolves_persisted_alias_to_the_active_native_parameter saved_live_routing_reloads_dual_mono_and_sidechain_into_engine",
+  "node scripts/cargo-host.ts test --locked -p heron-audio-host --test builtin_eq_bundle -- --ignored --test-threads=1 --nocapture",
+]
+
+[tasks."test:vst3-fixtures"]
+description = "Build and process the Steinberg AGain and Note Expression Synth VST3 examples"
+run = "node scripts/vst3-fixtures.ts"
+
+[tasks."test:windows-eq-editor"]
+description = "Exercise the bundled EQ editor on a Windows desktop with a GPU"
+depends = ["plugins:prepare"]
+run = "echo 'The EQ editor test requires a Windows desktop with a GPU.' >&2 && exit 1"
+run_windows = "node scripts/cargo-host.ts test --locked -p heron-audio-host --test builtin_eq_resize -- --ignored --test-threads=1 --nocapture"
 
 [tasks.dev]
 alias = "dev:native-desktop"
@@ -131,21 +111,36 @@ description = "Launch the native desktop development host"
 depends = ["plugins:prepare"]
 run = ["cargo build -p heron-vst3-host --bin heron-vst3-probe -p heron-clap-host --bin heron-clap-probe", "cargo run -p heron-native-desktop --"]
 
-[tasks."package:native-desktop"]
-description = "Package the standalone native desktop and locked plug-ins"
+[tasks.build]
+alias = "build:desktop"
+description = "Build the release NSH desktop, plug-in probes and locked plug-in suite"
 depends = ["plugins:prepare"]
+run = "node scripts/native-build.ts build --profile release"
+
+[tasks."native:package-build"]
+hide = true
+depends = ["build"]
 run = [
-  "node scripts/native-build.ts build --desktop --profile release",
   "cmake -S packaging/native -B target/native-package",
   "cmake --build target/native-package --config Release --parallel",
-  "cpack --config target/native-package/CPackConfig.cmake",
 ]
+
+[tasks.pack]
+description = "Stage the unpacked NSH application under release/native/unpacked"
+depends = ["native:package-build"]
+run = "cmake --install target/native-package --config Release --prefix release/native/unpacked"
+
+[tasks.package]
+alias = "package:native-desktop"
+description = "Package the standalone NSH desktop and locked plug-ins"
+depends = ["native:package-build"]
+run = "cpack --config target/native-package/CPackConfig.cmake"
 
 [tasks."package:native-desktop:universal"]
 description = "Build both macOS architectures and package the universal native host"
 depends = ["plugins:prepare"]
 run = [
-  "node scripts/native-build.ts universal-macos --desktop --profile release",
+  "node scripts/native-build.ts universal-macos --profile release",
   "cmake -S packaging/native -B target/native-package",
   "cmake --build target/native-package --config Release --parallel",
   "cpack --config target/native-package/CPackConfig.cmake",
@@ -153,22 +148,27 @@ run = [
 
 [tasks."package:native-desktop:appimage"]
 description = "Package the standalone Linux native host and its GTK runtime as an AppImage"
-depends = ["plugins:prepare"]
-run = [
-  "node scripts/native-build.ts build --desktop --profile release",
-  "cmake -S packaging/native -B target/native-package",
-  "cmake --build target/native-package --config Release --parallel",
-  "node scripts/native-appimage.ts",
-]
+depends = ["native:package-build"]
+run = "node scripts/native-appimage.ts"
 
 [tasks."package:native-desktop:universal-signed"]
 description = "Sign and notarize the universal native macOS app and disk image"
 depends = ["plugins:prepare"]
 run = [
-  "node scripts/native-build.ts universal-macos --desktop --profile release",
+  "node scripts/native-build.ts universal-macos --profile release",
   "cmake -S packaging/native -B target/native-package",
   "cmake --build target/native-package --config Release --parallel",
   "node scripts/package-native-macos.ts",
+]
+
+[tasks."check:native-ui"]
+description = "Generate NSH component declarations and type-check the desktop TSX"
+depends = ["install"]
+wait_for = ["rust:test"]
+run = [
+  "node scripts/cargo-host.ts test --locked -p heron-native-desktop emit_ui_types -- --ignored",
+  'mise x github:longbridge/nsh@0.8.0 -- nsh check crates/native-desktop/ui --tsc "{{ config_root }}/node_modules/.bin/tsc{% if os() == "windows" %}.cmd{% endif %}"',
+  "pnpm exec oxlint --deny-warnings crates/native-desktop/ui/App.tsx",
 ]
 
 [tasks."test:native-diagnostics"]
@@ -199,22 +199,10 @@ description = "Build the user documentation site"
 depends = ["install"]
 run = "pnpm docs:build"
 
-[tasks."codegen:wire-types:check"]
-hide = true
-# The Rust protocol owns these declarations; regenerate before checking the diff.
-depends = ["codegen:wire-types"]
-run = "git diff --exit-code -- apps/desktop/src/main/audio-host/wire/generated packages/contracts/src/generated"
-
 [tasks."check:js-lint"]
 hide = true
-# Type-aware Oxlint needs the generated napi declarations and wire types.
-depends = ["check:prepare", "codegen:wire-types:check"]
+depends = ["install"]
 run = "pnpm lint"
-
-[tasks."check:packages"]
-hide = true
-depends = ["check:prepare", "codegen:wire-types:check"]
-run = "pnpm check:packages"
 
 [tasks."check:rust-skills-harness"]
 hide = true
@@ -232,65 +220,29 @@ depends = [
   "rust:clippy",
   "check:js-lint",
   "js:check:configs",
-  "check:packages",
 ]
-
-[tasks."check:js-tests"]
-hide = true
-depends = ["check:prepare"]
-run = "pnpm test:js"
-
-[tasks."check:rust-tests"]
-hide = true
-depends = ["version:check", "rust:test"]
-
-[tasks."check:design"]
-hide = true
-depends = ["js:design:test", "js:design:build"]
-
-[tasks."check:bench"]
-hide = true
-depends = ["version:check", "rust:bench:check"]
-
-[tasks."check:prepare"]
-hide = true
-depends = ["version:check", "native:bindings:debug"]
 
 [tasks.check]
-description = "Run the full JavaScript, Rust, native, and design validation path"
-depends = [
-  "check:static",
-  "check:js-tests",
-  "check:rust-tests",
-  "check:design",
-  "check:bench",
-]
+description = "Check the NSH desktop, engine, tools and website"
+depends = ["check:static", "check:native-ui", "test:js", "rust:test", "rust:bench:check", "docs-build"]
 
 [tasks."check-fast"]
 description = "Run the fast Rust edit-loop checks without installing JavaScript dependencies"
 run = [
   "cargo fmt --all --check",
   "cargo shear",
-  "node scripts/cargo-host.ts clippy --workspace --lib --bins --features heron-dsp-node/bench-internals -- -D warnings",
-  "node scripts/cargo-host.ts test --workspace --lib --features heron-dsp-node/bench-internals",
+  "node scripts/cargo-host.ts clippy --locked --workspace --lib --bins --features heron-audio-engine/bench-internals -- -D warnings",
+  "node scripts/cargo-host.ts test --locked --workspace --lib --features heron-audio-engine/bench-internals",
 ]
 
 [tasks.test]
-description = "Run JavaScript, native binding, and Rust tests"
-depends = ["test:js", "test:rust"]
-
-[tasks."test:prepare"]
-hide = true
-depends = ["native:bindings:debug"]
+description = "Run the Rust workspace and tooling tests"
+depends = ["test:js", "rust:test"]
 
 [tasks."test:js"]
-hide = true
-depends = ["test:prepare"]
+description = "Run repository tooling tests"
+depends = ["install"]
 run = "pnpm test:js"
-
-[tasks."test:rust"]
-hide = true
-depends = ["rust:test"]
 
 [tasks.format]
 description = "Format JavaScript, TypeScript, Vue, configuration, documentation, and Rust"
@@ -300,56 +252,25 @@ depends = ["js:format", "rust:format"]
 description = "Check JavaScript and Rust formatting without modifying files"
 depends = ["js:format-check", "rust:format:check"]
 
-[tasks."lint:prepare"]
-hide = true
-depends = ["native:bindings:debug"]
-
-[tasks."lint:js"]
-hide = true
-depends = ["lint:prepare"]
-run = "pnpm lint"
-
-[tasks."lint:rust"]
-hide = true
-depends = ["rust:clippy"]
-
 [tasks.lint]
-description = "Run JavaScript lint, design audits, and Rust Clippy"
-depends = ["lint:js", "lint:rust"]
-
-[tasks.native]
-description = "Build release N-API and probes, and prepare locked plug-in artifacts"
-depends = ["native:release"]
-
-[tasks."build:desktop"]
-hide = true
-depends = ["native:release"]
-run = "pnpm build:desktop"
-
-[tasks.build]
-description = "Build release native artifacts and all Electron bundles"
-depends = ["build:desktop"]
-
-[tasks.pack]
-description = "Create an unpacked Electron application from release native artifacts"
-depends = ["build"]
-run = "pnpm --filter @heron/desktop run pack"
+description = "Check Rust, NSH TSX, JavaScript, TypeScript and website components"
+depends = ["check:js-lint", "rust:clippy", "check:native-ui"]
 
 [tasks.bench]
 description = "Run Rust performance benchmarks"
-run = "node scripts/cargo-host.ts bench --workspace --bench mixer_graph --bench render_runtime --bench playback_graph --bench media_streaming --bench recording --bench waveform_peaks --bench rubberband_src --bench project_graph --features heron-dsp-node/bench-internals"
+run = "node scripts/cargo-host.ts bench --locked --workspace --bench mixer_graph --bench render_runtime --bench playback_graph --bench media_streaming --bench recording --bench waveform_peaks --bench rubberband_src --bench project_graph --features heron-audio-engine/bench-internals"
 
 [tasks."bench:quick"]
 description = "Run shortened Rust performance benchmarks"
-run = "node scripts/cargo-host.ts bench --workspace --bench mixer_graph --bench render_runtime --bench playback_graph --bench media_streaming --bench recording --bench waveform_peaks --bench rubberband_src --bench project_graph --features heron-dsp-node/bench-internals -- --quick"
+run = "node scripts/cargo-host.ts bench --locked --workspace --bench mixer_graph --bench render_runtime --bench playback_graph --bench media_streaming --bench recording --bench waveform_peaks --bench rubberband_src --bench project_graph --features heron-audio-engine/bench-internals -- --quick"
 
 [tasks."bench:save"]
 description = "Save the main Rust benchmark baseline"
-run = "node scripts/cargo-host.ts bench --workspace --bench mixer_graph --bench render_runtime --bench playback_graph --bench media_streaming --bench recording --bench waveform_peaks --bench rubberband_src --bench project_graph --features heron-dsp-node/bench-internals -- --save-baseline main"
+run = "node scripts/cargo-host.ts bench --locked --workspace --bench mixer_graph --bench render_runtime --bench playback_graph --bench media_streaming --bench recording --bench waveform_peaks --bench rubberband_src --bench project_graph --features heron-audio-engine/bench-internals -- --save-baseline main"
 
 [tasks."bench:compare"]
 description = "Compare Rust benchmarks with the saved main baseline"
-run = "node scripts/cargo-host.ts bench --workspace --bench mixer_graph --bench render_runtime --bench playback_graph --bench media_streaming --bench recording --bench waveform_peaks --bench rubberband_src --bench project_graph --features heron-dsp-node/bench-internals -- --baseline main"
+run = "node scripts/cargo-host.ts bench --locked --workspace --bench mixer_graph --bench render_runtime --bench playback_graph --bench media_streaming --bench recording --bench waveform_peaks --bench rubberband_src --bench project_graph --features heron-audio-engine/bench-internals -- --baseline main"
 
 [tasks."soak:device-recovery"]
 description = "Cycle mock audio device loss, return, keep, and replacement decisions"
@@ -360,121 +281,18 @@ description = "Check VERSION against Cargo and JavaScript workspace manifests"
 run = "node scripts/version.ts check"
 
 [tasks."version:sync"]
-description = "Synchronize VERSION across manifests and rebuild N-API bindings"
-depends = ["install"]
-depends_post = ["native:bindings:debug"]
+description = "Synchronize VERSION across Cargo and package.json"
 run = "node scripts/version.ts sync"
 
 [tasks.coverage]
-description = "Collect combined JavaScript and Rust coverage in one test pass"
-depends = ["install"]
-run = "node scripts/rust-coverage.ts local"
-
-[tasks."ci:check:coverage"]
-hide = true
-depends = ["install"]
-run = "node scripts/rust-coverage.ts ci"
-
-[tasks."ci:check:native-coverage"]
-hide = true
-depends = ["install"]
-run = "node scripts/rust-coverage.ts native"
+alias = "ci:check:coverage"
+description = "Collect Rust workspace coverage"
+run = "node scripts/rust-coverage.ts"
 
 [tasks."ci:check:static"]
 hide = true
-depends = ["check:static", "check:bench", "check:design"]
-
-[tasks."ci:install:playwright"]
-hide = true
-depends = ["install"]
-run = "pnpm --filter @heron/desktop exec playwright install --with-deps chromium"
+depends = ["check:static", "rust:bench:check"]
 
 [tasks."ci:report:sccache"]
 hide = true
 run = "node scripts/ci-sccache-report.ts"
-
-[tasks."ci:package:windows-x64"]
-hide = true
-depends = ["build"]
-run = [
-  "pnpm --filter @heron/desktop dist --x64",
-  "pnpm --filter @heron/desktop verify:package-security",
-]
-
-[tasks."ci:package:windows-x64".env]
-CSC_IDENTITY_AUTO_DISCOVERY = "false"
-HERON_REQUIRE_DEVELOPER_ID_SIGNATURE = "false"
-HERON_REQUIRE_NOTARIZATION = "false"
-
-[tasks."ci:package:linux-x64"]
-hide = true
-depends = ["build"]
-run = [
-  "pnpm --filter @heron/desktop dist --x64",
-  "pnpm --filter @heron/desktop verify:package-security",
-]
-
-[tasks."ci:package:linux-x64".env]
-CSC_IDENTITY_AUTO_DISCOVERY = "false"
-HERON_REQUIRE_DEVELOPER_ID_SIGNATURE = "false"
-HERON_REQUIRE_NOTARIZATION = "false"
-
-[tasks."ci:package:linux-arm64"]
-hide = true
-depends = ["build"]
-run = [
-  "pnpm --filter @heron/desktop dist --arm64",
-  "pnpm --filter @heron/desktop verify:package-security",
-]
-
-[tasks."ci:package:linux-arm64".env]
-CSC_IDENTITY_AUTO_DISCOVERY = "false"
-HERON_REQUIRE_DEVELOPER_ID_SIGNATURE = "false"
-HERON_REQUIRE_NOTARIZATION = "false"
-
-[tasks."ci:build:macos-universal"]
-hide = true
-depends = ["install"]
-run = [
-  "rustup target add aarch64-apple-darwin x86_64-apple-darwin",
-  "pnpm --filter @heron/dsp-node exec napi build --platform --release --target aarch64-apple-darwin",
-  "pnpm --filter @heron/dsp-node exec napi build --platform --release --target x86_64-apple-darwin",
-  "pnpm --filter @heron/dsp-node exec napi universalize",
-  "node scripts/native-build.ts universal-macos --profile release",
-  "pnpm plugins:prepare --platform macos-universal",
-  "mise run ci:verify:macos-universal",
-  "pnpm build:desktop",
-]
-
-[tasks."ci:build:macos-universal".env]
-MACOSX_DEPLOYMENT_TARGET = "14.2"
-# Cargo's macOS default keeps debug info in intermediate objects. Archive dSYMs
-# for both addon architectures before those objects disappear from the CI host.
-CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO = "packed"
-
-[tasks."ci:package:macos-universal"]
-hide = true
-depends = ["ci:build:macos-universal"]
-run = [
-  "pnpm --filter @heron/desktop dist --config electron-builder.universal.yml --universal",
-  "pnpm --filter @heron/desktop verify:package-security",
-]
-
-[tasks."ci:package:macos-universal".env]
-MACOSX_DEPLOYMENT_TARGET = "14.2"
-CSC_IDENTITY_AUTO_DISCOVERY = "false"
-HERON_REQUIRE_DEVELOPER_ID_SIGNATURE = "false"
-HERON_REQUIRE_NOTARIZATION = "false"
-
-[tasks."ci:package:macos-universal-release"]
-hide = true
-depends = ["ci:build:macos-universal"]
-run = [
-  "pnpm --filter @heron/desktop dist --config electron-builder.release.yml --universal",
-  "pnpm --filter @heron/desktop verify:package-security",
-]
-
-[tasks."ci:package:macos-universal-release".env]
-MACOSX_DEPLOYMENT_TARGET = "14.2"
-HERON_REQUIRE_DEVELOPER_ID_SIGNATURE = "true"
-HERON_REQUIRE_NOTARIZATION = "true"

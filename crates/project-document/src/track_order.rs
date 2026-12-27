@@ -7,7 +7,7 @@ use crate::catalog::{blob, query, record_values, text};
 use crate::{DocumentError, Result, StudioDocument};
 
 pub(crate) fn insert(tx: &StorageTransaction<'_>, channel: &str, kind: &str) -> Result<()> {
-    // Electron assigns a per-kind ordinal and an independent UUID to each arrangement track.
+    // Assign a per-kind ordinal and an independent UUID to each arrangement track.
     query(
         tx.connection(),
         "INSERT INTO studio_track_order(channel_id,track_id,sort_order)

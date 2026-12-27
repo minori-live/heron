@@ -1,6 +1,6 @@
 ---
 title: The studio workspace
-description: Find the transport, timeline, Sound Browser, mixer, piano roll, and status bar.
+description: Find the transport, timeline, Media browser, mixer, piano roll, and status bar.
 vstTrademark: true
 ---
 
@@ -13,7 +13,7 @@ around it.
 
 The top bar is divided into functional groups:
 
-- **Library** opens the Sound Browser.
+- **Media browser** opens or closes the project asset list on the right.
 - **Mixer** opens or closes the lower mixer dock.
 - **Piano Roll** opens for the selected MIDI clip.
 - The **transport** returns to the beginning, plays or pauses, and records.
@@ -50,16 +50,15 @@ Use the controls at the bottom of the arrangement to change:
 
 Double-click a zoom control to return it to its default.
 
-## Sound Browser
+## Media browser
 
-Select **Library** to search:
+Open **Media browser** to search or import audio and MIDI assets for the
+project. Select an audio asset to audition it, inspect its waveform, or choose
+**Place** to insert it at the playhead. You can also drag assets onto the
+corresponding tracks in the timeline.
 
-- VST® 3 instruments;
-- VST 3 audio effects;
-- audio already stored in the project;
-- the scanned plug-in catalog.
-
-Use **Rescan VST3** after installing a new plug-in while Heron is open.
+To find newly installed VST® 3 or CLAP plug-ins, open
+**System settings → Plugins → Audio plug-ins** and choose **Rescan plug-ins**.
 
 ## Lower dock
 
@@ -72,9 +71,9 @@ remains visible above it.
 The status bar summarizes the audio engine:
 
 - active or stopped state;
-- sample rate and bit depth;
+- sample rate;
 - I/O buffer size;
-- current and average round-trip latency;
+- estimated round-trip latency;
 - XRUN count.
 
 Select the performance indicator to inspect CPU, memory, timing, and audio

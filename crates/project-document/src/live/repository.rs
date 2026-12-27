@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 mod hierarchy;
 mod strip;
 
-pub(super) fn open_schema(db: &mut ProjectStorage) -> Result<()> {
+pub(super) fn open_schema(db: &ProjectStorage) -> Result<()> {
     let tx = db.read_transaction()?;
     let c = tx.connection();
     if query(
@@ -20,61 +20,27 @@ pub(super) fn open_schema(db: &mut ProjectStorage) -> Result<()> {
     {
         return Err(DocumentError::WrongKind);
     }
-    let version = only_number(&query(
-        c,
-        "SELECT format_version FROM live_document WHERE singleton=1",
-        [],
-    )?)?;
-    if !(1..=4).contains(&version) {
-        return Err(DocumentError::UnsupportedVersion(version));
-    }
     revision(&tx)?;
-    drop(tx);
-    if version == 1 {
-        let tx = db.schema_transaction()?;
-        tx.connection().execute(crate::plugin_audio::TABLE)?;
-        query(
-            tx.connection(),
-            "UPDATE live_document SET format_version=2 WHERE singleton=1",
-            [],
-        )?;
-        tx.commit()?;
-    }
-    if version < 3 {
-        let tx = db.schema_transaction()?;
-        tx.connection().execute("CREATE TABLE IF NOT EXISTS live_monitor(channel TEXT PRIMARY KEY,enabled INTEGER NOT NULL)")?;
-        tx.connection().execute(
-            "CREATE TABLE IF NOT EXISTS live_output(channel TEXT PRIMARY KEY, ports BLOB NOT NULL)",
-        )?;
-        query(
-            tx.connection(),
-            "INSERT OR IGNORE INTO live_output VALUES('output-1-2',?1)",
-            [blob(&encode(&[1_u32, 2])?)?],
-        )?;
-        query(
-            tx.connection(),
-            "UPDATE live_document SET format_version=3 WHERE singleton=1",
-            [],
-        )?;
-        tx.commit()?;
-    }
-    if version < 4 {
-        let tx = db.schema_transaction()?;
-        tx.connection().execute("CREATE TABLE IF NOT EXISTS live_channel_color(channel TEXT PRIMARY KEY,rgb INTEGER NOT NULL CHECK(rgb BETWEEN 0 AND 16777215))")?;
-        tx.connection()
-            .execute("UPDATE live_document SET format_version=4 WHERE singleton=1")?;
-        tx.commit()?;
-    }
     Ok(())
 }
 
 pub(super) fn revision(tx: &Tx<'_>) -> Result<i64> {
     let rows = query(
         tx.connection(),
-        "SELECT revision FROM live_document WHERE singleton=1 AND format_version IN (1,2,3,4) AND length(document_id)=16",
+        "SELECT format_version,revision FROM live_document WHERE singleton=1 AND length(document_id)=16",
         [],
     )?;
-    only_number(&rows)
+    let [row] = rows.as_slice() else {
+        return Err(DocumentError::InvalidDocument);
+    };
+    let version = row[0].as_int().ok_or(DocumentError::InvalidDocument)?;
+    if version != 5 {
+        return Err(DocumentError::UnsupportedVersion(version));
+    }
+    row[1]
+        .as_int()
+        .filter(|revision| *revision >= 0)
+        .ok_or(DocumentError::InvalidDocument)
 }
 
 fn only_number(rows: &[Vec<Value>]) -> Result<i64> {

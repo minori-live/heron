@@ -12,11 +12,11 @@ const skipped = "b".repeat(40)
 const head = "c".repeat(40)
 const jobs = [
   "Gate",
-  "Test / Static and design checks",
+  "Test / Static and script checks",
   "Test / Checks (Linux x64)",
   "Test / Checks (Windows x64)",
   "Test / Checks (macOS)",
-  "Test / Electron end-to-end (Linux x64)",
+  "Test / Native diagnostics (Linux x64)",
   "Build / Package (Linux x64)",
   "Build / Package (Linux arm64)",
   "Build / Package (Windows x64)",

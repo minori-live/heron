@@ -1,7 +1,7 @@
 use crate::{audio::AudioSession, document::Snapshot};
 use heron_dsp_runtime::protocol::{
-    ControlCommand, ControlResult, GraphDeploymentSnapshot, GraphOperationOutcome,
-    GraphTransactionRequest, GraphTransactionValue, IPC_PROTOCOL_VERSION, LiveMixerChannel,
+    ControlCommand, ControlResult, GRAPH_PROTOCOL_VERSION, GraphDeploymentSnapshot,
+    GraphOperationOutcome, GraphTransactionRequest, GraphTransactionValue, LiveMixerChannel,
     LiveMixerClip, LiveMixerGraph, MediaFileRange, PrepareGraphRequest, ResourceKind, ResourceRef,
     RpcMutationMeta, RpcRequestMeta, RpcResult,
 };
@@ -337,7 +337,7 @@ async fn publish(
 ) -> Result<(), String> {
     let epoch = audio.host.session_epoch().to_string();
     let mut meta = RpcRequestMeta {
-        protocol_version: IPC_PROTOCOL_VERSION,
+        protocol_version: GRAPH_PROTOCOL_VERSION,
         request_id: operation.clone(),
         target: Some(ResourceRef {
             kind: ResourceKind::AudioEngine,

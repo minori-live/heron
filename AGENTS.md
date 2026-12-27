@@ -9,38 +9,32 @@ under `.agents/skills/`.
 
 - Product: experimental cross-platform desktop digital audio workstation
   (DAW).
-- The development desktop (`mise run dev`) uses NSH in `crates/native-desktop`
-  and links `audio-host` directly. `project-document` owns Studio and Live edits,
-  `project-storage` owns Turso MVCC and SQL large objects, and
-  `project-container` publishes Studio snapshots and immutable media.
-- The existing Electron release (`mise run dev:electron`) uses separate main,
-  preload, and Vue renderer bundles built by repository-owned Vite configurations.
-  Its frontend uses Vue 3, TypeScript, Pinia, Vue Router, Reka UI, Vitest, and Playwright.
-- Native audio: Rust workspace with `dsp-core` for runtime-agnostic DSP and
-  `dsp-node` for the napi-rs addon loaded directly by Electron's main process.
-  The addon owns the embedded audio runtime, cpal device streams, plug-in host,
-  telemetry, and bounded control queues. There is no audio helper process.
+- The desktop host in `crates/native-desktop` uses NSH 0.8. Cargo embeds
+  `ui/App.tsx` via `nsh-bundler`. QuickJS composes the start page, navigation,
+  windows and prompts. Rust owns interactive controls, drawing, document state
+  and the embedded audio host. Shared controls live in `crates/native-ui`.
+- `project-document` owns Studio and Live edits, `project-storage` owns Turso
+  MVCC and SQL large objects, and `project-container` publishes Studio snapshots
+  and immutable media. Only the current single-file formats are supported.
+- `dsp-core` provides runtime-independent DSP. The desktop links `audio-host`
+  directly for device streams, plug-ins, telemetry and bounded control queues.
+  There is no audio helper process.
 - Windows native builds must always include cpal's ASIO backend. Do not
   introduce an ASIO-free Windows build variant; Windows build hosts must provide
   LLVM/Clang, and runtime validation requires a 64-bit ASIO driver.
-- Shared packages: serializable IPC contracts, reusable Vue UI primitives, and
-  a PGlite/Drizzle project database.
-- Process boundary: the renderer uses the narrow typed preload API exposed as
-  `window.heron`; it must never import the native `.node` addon directly.
-- Renderer/main cross-process calls use explicit resource handles and serializable
-  success/error unions. Stateful mutations require one commit point,
-  prepare/abort cleanup, idempotency or operation-status reconciliation, and a
-  documented recoverable or quarantined failure state. Do not use exceptions,
-  rejected Promises, Rust panics, ambient "current" resources, or free-form
-  error strings as cross-process protocol semantics.
-- Real-time boundary: keep Electron IPC, UI work, filesystem access, allocation,
-  and blocking synchronization out of audio callbacks.
-- Native boundary: Electron main may call `@heron/dsp-node`; preload and renderer
-  must not import it. The local MessagePack request envelope is a N-API ABI, not
-  an inter-process transport. Do not add process supervision, OS shared memory,
+- The TSX view uses the typed components registered by the Rust host. Keep
+  document handles, media, plug-in instances and audio state in Rust. Regenerate
+  the component declarations with `mise run check:native-ui`.
+- Use explicit resource handles and typed success and failure outcomes.
+  Stateful mutations require one commit point, prepare/abort cleanup,
+  idempotency or operation-status reconciliation, and a documented recoverable
+  or quarantined failure state. Do not use exceptions, panics, ambient
+  "current" resources or free-form error strings as protocol semantics.
+- Keep UI work, filesystem access, allocation and blocking synchronization
+  out of audio callbacks. Do not add process supervision, OS shared memory,
   or helper restart/reconciliation around the embedded runtime.
-- Runtime management: `mise` with locked Node.js, pnpm, Rust, and APM versions
-  in `mise.toml` and `mise.lock`; pnpm manages the JavaScript monorepo.
+- Use the Node.js, pnpm, Rust and APM versions managed by `mise.toml` and
+  `mise.lock`. pnpm manages the website and workspace tooling.
 - Prefer TypeScript for hand-authored Node.js scripts and tool configuration.
   Run erasable TypeScript directly with the locked Node.js 26 runtime and check
   it with a dedicated `tsconfig` using `erasableSyntaxOnly`. Reserve `.mjs` and
@@ -86,12 +80,11 @@ mise run format-check
 mise run lint
 ```
 
-`mise run check` is the full validation path: Oxfmt, Oxlint, residual Vue
-ESLint, Rust formatting, Clippy, tests, real-time allocation invariants,
-benchmark compilation, napi-rs builds, TypeScript checks, Vue unit tests, and
-project-database integration tests. `mise run format` applies Oxfmt and
-rustfmt; `mise run format-check` and `mise run lint` provide the corresponding
-non-mutating checks.
+`mise run check` runs formatting and lint checks, NSH and script type checks,
+Rust and script tests, benchmark compilation and the website build. Use
+`mise run check-fast` during the Rust edit loop. `mise run format` applies
+formatting. `mise run format-check` and `mise run lint` provide the
+corresponding non-mutating checks.
 
 Always run project commands from a login shell so its normal startup files
 activate the repository-managed Node.js, pnpm, Rust, and APM versions. On
@@ -104,15 +97,14 @@ cargo --version
 pnpm --version
 ```
 
-Use package-level scripts for narrower validation when appropriate:
+Use narrower checks for focused work.
 
 ```sh
-pnpm --filter @heron/desktop test:unit
-pnpm --filter @heron/project-db test:integration
-mise run test:e2e
+mise run check:native-ui
 mise run rust:test
-pnpm format:check
-pnpm lint
+mise run test:js
+mise run test:builtin-vst3
+mise run test:vst3-fixtures
 ```
 
 ## Supporting Notes
@@ -128,7 +120,7 @@ pnpm lint
 - [Product interaction design](agents/docs/interaction-design.md)
 - [Rust performance benchmarks](agents/docs/benchmarks.md)
 - [Development environment](agents/docs/environment.md)
-- [Renderer/native-call boundary](agents/docs/native-call-boundary.md)
+- [Native host and plug-in editor boundaries](agents/docs/native-call-boundary.md)
 - [Project database development rules](agents/docs/project-database.md)
 - [Agent development notes](agents/docs/README.md)
 - [Plugin development standards](https://github.com/minori-live/heron-plugins/blob/main/agents/docs/README.md)

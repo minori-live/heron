@@ -5,7 +5,7 @@ on:
   workflow_call:
     inputs:
       docs_only:
-        description: Skip native tests and Electron E2E for positively classified documentation-only CI changes.
+        description: Skip native tests and diagnostics for positively classified documentation-only CI changes.
         type: boolean
         required: false
         default: false
@@ -40,26 +40,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux runs the coverage-producing tests; its static, design, benchmark,
-        # and Electron end-to-end checks run in the sibling `static` and `e2e`
-        # jobs so they do not serialize behind the coverage rebuild.
-        # Windows and macOS collect Rust coverage from Cargo and instrumented napi-rs
-        # calls while still running the desktop and project-database tests normally.
-        # Oxfmt, Oxlint, Vue ESLint, design audits, TypeScript-only checks, and
-        # Storybook produce identical results on every platform, so the `static`
-        # job runs them once on Linux.
         include:
           - name: Linux x64
             os: ubuntu-24.04
-            check-task: ci:check:coverage
             codecov-rust-flag: rust-linux
           - name: Windows x64
             os: windows-latest
-            check-task: ci:check:native-coverage
             codecov-rust-flag: rust-windows
           - name: macOS
             os: macos-latest
-            check-task: ci:check:native-coverage
             codecov-rust-flag: rust-macos
     steps:
       - name: Check out source
@@ -75,32 +64,15 @@ jobs:
             ${{ github.event_name != 'pull_request' && github.token || '' }}
           cache-rust-build: "true"
 
-      - name: Run repository checks
-        run: mise run ${{ matrix.check-task }}
+      - name: Collect workspace Rust coverage
+        run: mise run ci:check:coverage
 
-      - name: Verify downloaded built-in VST3 identities and legacy state restoration
+      - name: Verify the locked built-in VST3 plug-ins
         run: mise run test:builtin-vst3
 
-      - name: Verify Sentry symbol artifacts
-        run: pnpm --filter @heron/desktop test:sentry-symbols
-
-      # Linux produces JavaScript LCOV in addition to the per-platform Rust report.
-      # The Rust coverage orchestrators merge profiles from Cargo tests and
-      # instrumented napi calls, keeping output in target-coverage/ so it stays out
-      # of the shared Cargo target cache. Linux additionally exercises plug-in
-      # analysis with the prepared Heron Gain bundle.
-      - name: Upload JavaScript coverage to Codecov
+      - name: Type-check the NSH desktop against the Rust components
         if: runner.os == 'Linux'
-        uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          # Keep this comma-separated list free of spaces: codecov-action
-          # forwards each segment verbatim as a --file argument.
-          files: apps/desktop/coverage/lcov.info,packages/contracts/coverage/lcov.info,packages/project-db/coverage/lcov.info,packages/project-model/coverage/lcov.info,packages/ui/coverage/lcov.info
-          flags: javascript
-          name: javascript
-          fail_ci_if_error: true
-          disable_search: true
+        run: mise run check:native-ui
 
       - name: Upload Rust coverage to Codecov
         uses: codecov/codecov-action@v7
@@ -117,8 +89,8 @@ jobs:
         run: mise run ci:report:sccache
 
   static:
-    name: Static and design checks
-    runs-on: ubuntu-26.04
+    name: Static and script checks
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: Check out source
@@ -134,29 +106,26 @@ jobs:
             ${{ github.event_name != 'pull_request' && github.token || '' }}
           cache-rust-build: "true"
 
-      # `check:design` runs Storybook stories and Playwright assertions in
-      # Chromium, so this job needs the browser even though it never launches
-      # Electron.
-      - name: Install Playwright Chromium and Linux dependencies
-        run: mise run ci:install:playwright
-
-      - name: Test CI change classification and history policy
-        run: node --test scripts/ci-docs-only.test.ts scripts/ci-orchestration.test.ts
+      - name: Run JavaScript and release tooling tests
+        run: mise run test:js
 
       - name: Run static checks
         run: mise run ci:check:static
+
+      - name: Build the documentation
+        run: mise run docs-build
 
       - name: Report shared compiler cache health
         if: ${{ always() && steps.setup_build.outcome == 'success' }}
         run: mise run ci:report:sccache
 
-  e2e:
-    name: Electron end-to-end (Linux x64)
+  diagnostics:
+    name: Native diagnostics (Linux x64)
     if: >-
       ${{ !(inputs.docs_only &&
           (github.event_name == 'pull_request' ||
           (github.event_name == 'push' && github.ref == 'refs/heads/main'))) }}
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: Check out source
@@ -172,16 +141,8 @@ jobs:
             ${{ github.event_name != 'pull_request' && github.token || '' }}
           cache-rust-build: "true"
 
-      - name: Install Playwright Chromium and Linux dependencies
-        run: |
-          mise run ci:install:playwright
-          sudo apt-get install --yes --no-install-recommends dbus-x11 xauth xvfb
-
-      - name: Run Electron end-to-end tests
-        run: mise run test:e2e
-
-      - name: Verify consent-gated Electron crash delivery
-        run: xvfb-run -a pnpm --filter @heron/desktop test:crash-reporting
+      - name: Verify consent-gated crash delivery on loopback
+        run: mise run test:native-diagnostics
 
       - name: Report shared compiler cache health
         if: ${{ always() && steps.setup_build.outcome == 'success' }}
@@ -190,7 +151,7 @@ jobs:
   codecov-finalize:
     name: Finalize Codecov coverage
     needs: checks
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Check out source
