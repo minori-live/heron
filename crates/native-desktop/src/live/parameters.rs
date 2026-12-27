@@ -10,6 +10,7 @@ use std::rc::Rc;
 pub(super) use crate::plugin_instance::controllable_parameters as list;
 
 pub(super) async fn inspect(s: &Session, id: String) -> Result<(), String> {
+    s.parameters.set(None);
     let active = s.active_ids.borrow().get(&id).cloned();
     let parameters = if let Some(instance) = active {
         list(&s.audio, &instance).await?
@@ -45,8 +46,12 @@ pub(super) fn panel(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
                 format!(
                     "{} · {}",
                     super::labels::channel(&state.rig, &p.channel),
-                    message("Slot {number} parameters")
-                        .replace("{number}", &(u64::from(p.slot) + 1).to_string())
+                    if p.instrument {
+                        message("Instrument")
+                    } else {
+                        message("Slot {number} parameters")
+                            .replace("{number}", &(u64::from(p.slot) + 1).to_string())
+                    }
                 ),
                 move || {
                     let id = id.clone();

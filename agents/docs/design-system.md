@@ -233,6 +233,13 @@ means the object or mode remains current after activation; pressed means the poi
 currently actuating the control. Busy disables duplicate commitment but preserves the action
 label. Invalid names the recovery beside the field.
 
+The NSH controls in `native-ui` share the 120 ms, 200 ms and 350 ms motion
+tokens. Apply a transition to the resting control so leaving hover and
+interrupting a press animate back from the current state. Keyboard focus
+reveals the same insert actions as pointer hover. Reduced motion keeps the
+state changes immediate and stops the welcome waveform and activity loops.
+Tooltips have their own surface and never intercept pointer input.
+
 ## Product patterns
 
 ### Loading and long-running operations

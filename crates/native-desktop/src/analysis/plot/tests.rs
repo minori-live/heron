@@ -42,6 +42,9 @@ fn verify_sweeps(plugin: Option<PluginLocator>) {
             .map(|locator| {
                 crate::analysis::Slot::new(crate::plugin_instance::Choice {
                     name: "Unity".into(),
+                    vendor: String::new(),
+                    categories: vec![],
+                    modes: vec![],
                     instrument: false,
                     locator,
                     builtin: None,

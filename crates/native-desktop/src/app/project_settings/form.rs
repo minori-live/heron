@@ -30,9 +30,14 @@ pub(super) fn general(draft: Draft) -> impl IntoElement {
             .rounded(px(10.))
             .border_1()
             .border_color(|| rgb(palette().border))
-            .bg(|| rgb(palette().daw_hover))
+            .bg(|| rgb(palette().data_control))
             .caret_color(|| rgb(palette().action))
-            .app_class("focus-visible:outline-2")
+            .style_with(motion::fast)
+            .hover(|s| {
+                s.bg(|| rgb(palette().daw_surface))
+                    .border_color(|| rgb(palette().strong))
+            })
+            .focus_visible(feedback::focus_ring)
             .text_size(px(9.)),
     );
     let rate = field(
@@ -72,7 +77,13 @@ pub(super) fn general(draft: Draft) -> impl IntoElement {
             .rounded(px(10.))
             .border_1()
             .border_color(|| rgb(palette().border))
-            .bg(|| rgb(palette().daw_hover))
+            .bg(|| rgb(palette().data_control))
+            .style_with(motion::fast)
+            .hover(|s| {
+                s.bg(|| rgb(palette().daw_surface))
+                    .border_color(|| rgb(palette().strong))
+            })
+            .focus_within(feedback::focus_ring)
             .on_change(move |v: &Option<f64>| draft.numerator.set(*v)),
     );
     let d = field(

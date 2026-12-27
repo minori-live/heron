@@ -8,6 +8,7 @@ use crate::{
 };
 use heron_dsp_runtime::protocol::AudioRuntime;
 use heron_native_ui::{
+    feedback,
     icons::{Icon, glyph},
     palette,
 };
@@ -107,7 +108,12 @@ pub(super) fn small_action(
     primary: bool,
     press: impl Fn() + 'static,
 ) -> nsh_base::ButtonElement {
-    nsh_base::button()
+    let button = if primary {
+        feedback::primary(nsh_base::button())
+    } else {
+        feedback::secondary(nsh_base::button())
+    };
+    button
         .min_h(px(24.))
         .rounded(px(10.))
         .px(px(12.))
@@ -128,14 +134,6 @@ pub(super) fn small_action(
                 palette().daw_raised
             })
         })
-        .hover(move |s| {
-            s.bg(rgb(if primary {
-                palette().emphasis_hover
-            } else {
-                palette().daw_hover
-            }))
-        })
-        .app_class("active:opacity-75 disabled:opacity-55 focus-visible:outline-2")
         .accessibility_label(message(label))
         .on_press(press)
         .child(
@@ -165,18 +163,17 @@ pub(crate) fn settings_choice(
         options,
         move || selected.clone(),
         move |title| {
-            view()
+            feedback::select_trigger(view())
+                .bg(|| rgb(palette().data_control))
+                .hover(|s| s.bg(|| rgb(palette().daw_surface)))
                 .w_full()
                 .h(px(if standard { 40. } else { 32. }))
                 .px(px(12.))
                 .rounded(px(10.))
-                .border_1()
-                .border_color(|| rgb(palette().border))
-                .bg(|| rgb(palette().daw_hover))
                 .flex_row()
                 .gap(px(6.))
                 .items_center()
-                .tooltip(text(move || title.get()).max_w(px(360.)).into_element())
+                .tooltip(feedback::tip(text(move || title.get())))
                 .child(
                     text(move || title.get())
                         .text_size(px(if standard { 9. } else { 8. }))

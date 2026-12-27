@@ -3,7 +3,7 @@ use crate::{
     audio::AudioSession,
     i18n::{caption, message},
 };
-use heron_native_ui::{brand, palette};
+use heron_native_ui::{brand, feedback, motion, palette};
 use nsh_core::element::{ImageSrc, svg};
 use nsh_core::prelude::*;
 use std::sync::Arc;
@@ -185,15 +185,23 @@ fn about() -> impl IntoElement {
     let expanded = signal(false);
     let notices = panel()
         .child(
-            nsh_base::button()
+            feedback::ghost(nsh_base::button())
                 .px(px(16.))
                 .min_h(px(50.))
                 .flex_row()
                 .gap(px(5.))
                 .items_center()
                 .accessibility_label(message("Third-party notices"))
+                .expanded(move || Some(expanded.get()))
                 .on_press(move || expanded.update(|v| *v = !*v))
-                .child(text(move || if expanded.get() { "▾" } else { "▸" }).text_size(px(12.)))
+                .child(
+                    text("▸")
+                        .text_size(px(12.))
+                        .style_with(motion::fast)
+                        .rotate(move || {
+                            nsh_core::element::deg(if expanded.get() { 90. } else { 0. })
+                        }),
+                )
                 .child(
                     caption("Third-party notices")
                         .text_size(px(12.))
@@ -219,7 +227,7 @@ fn about() -> impl IntoElement {
         ("User manual", "https://heron.minori.live/manual/"),
     ] {
         links = links.child(
-            nsh_base::button()
+            feedback::secondary(nsh_base::button())
                 .flex_1()
                 .min_h(px(40.))
                 .flex_row()
@@ -229,7 +237,6 @@ fn about() -> impl IntoElement {
                 .bg(|| rgb(palette().raised))
                 .border_1()
                 .border_color(|| rgb(palette().border))
-                .hover(|s| s.bg(rgb(palette().hover)))
                 .accessibility_label(message(label))
                 .on_press(move || {
                     spawn(async move {

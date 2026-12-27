@@ -8,6 +8,7 @@ use heron_dsp_runtime::{
     tempo::TempoMap,
 };
 use heron_native_ui::{
+    feedback,
     icons::{Icon, glyph},
     palette,
 };
@@ -283,8 +284,8 @@ pub(super) fn form(s: Rc<Session>, pending: Pending) -> impl IntoElement {
     })
 }
 
-fn compact_trigger(title: impl Fn() -> String + 'static) -> impl IntoElement {
-    view()
+fn compact_trigger(title: impl Fn() -> String + 'static) -> nsh_core::element::View {
+    feedback::select_trigger(view())
         .h(px(24.))
         .w_full()
         .px(px(7.))
@@ -292,9 +293,6 @@ fn compact_trigger(title: impl Fn() -> String + 'static) -> impl IntoElement {
         .items_center()
         .gap(px(5.))
         .rounded(px(5.))
-        .border_1()
-        .border_color(|| rgb(palette().strong))
-        .bg(|| rgb(palette().surface))
         .child(
             text(title)
                 .text_size(px(11.))
@@ -395,11 +393,9 @@ fn track_row(
                 .map(|p| p.slot.name.clone())
         });
         let title = assigned.unwrap_or_else(|| message("No instrument assigned"));
-        view()
+        compact_trigger(move || title.clone())
             .disabled(true)
-            .opacity(0.55)
             .label(instrument.clone())
-            .child(compact_trigger(move || title.clone()))
             .into_element()
     });
     let field = |width: f32| {

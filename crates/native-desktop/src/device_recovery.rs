@@ -10,8 +10,9 @@ use heron_dsp_runtime::protocol::{
     ControlCommand, ControlResult, HostEvent, TransportControl, TransportState,
 };
 use heron_native_ui::{
+    feedback,
     icons::{Icon, glyph},
-    palette,
+    menu, motion, palette,
 };
 use nsh_base::{SelectEntry, SelectItem, select};
 use nsh_core::prelude::*;
@@ -356,13 +357,13 @@ fn choices(
                 .items(items)
                 .value(move || Some(SharedString::from(selection.get())))
                 .accessibility_label(message(label))
-                .trigger(view().w_full().h(px(40.)).px(px(12.))
-                    .rounded(px(10.)).border_1().border_color(|| rgb(palette().border))
-                    .bg(|| rgb(palette().sunken)).flex_row().gap(px(6.)).items_center()
-                    .style_when(move || locked() || empty, |s| s.opacity(0.55))
+                .trigger(feedback::select_trigger(view()).w_full().h(px(40.)).px(px(12.))
+                    .rounded(px(10.)).flex_row().gap(px(6.)).items_center()
                     .child(text(move || title.get()).text_size(px(14.)).truncate().flex_1())
                     .child(dynamic(|| glyph(Icon::ChevronDown, 14., palette().muted))))
                 .offset(px(4.)).margin(px(8.))
+                .popup_style(motion::fast)
+                .popup_starting_class(menu::starting_class)
                 .popup_class(format!("min-w-[240px] max-w-[520px] p-1 rounded-lg border border-[#{:06x}] bg-[#{:06x}] shadow-lg",p.strong,p.raised))
                 .list_class("max-h-[336px]")
                 .search_class(format!("h-[28px] shrink-0 px-2 rounded border border-[#{:06x}] focus:border-[#{:06x}] bg-[#{:06x}] text-[12px] text-[#{:06x}]",p.strong,p.action,p.sunken,p.text))

@@ -9,8 +9,11 @@ use crate::{
 use heron_dsp_runtime::protocol::{
     AudioBenchmarkReport, BinaryPayload, ControlCommand, ControlResult, PluginStateEnvelope,
 };
-use heron_native_ui::palette;
-use nsh_core::prelude::*;
+use heron_native_ui::{feedback, palette};
+use nsh_core::{
+    element::{AccessibilityRole, ImageSrc, svg},
+    prelude::*,
+};
 use std::{hint::black_box, rc::Rc, sync::Arc, time::Instant};
 
 #[derive(Clone, PartialEq)]
@@ -210,14 +213,7 @@ impl Benchmark {
         let this = self.clone();
         dynamic(move || {
             if this.running.get() {
-                return view()
-                    .items_center()
-                    .justify_center()
-                    .h(px(260.))
-                    .child(heron_native_ui::heading(|| {
-                        message("Measuring engine paths…")
-                    }))
-                    .into_element();
+                return running_panel().into_element();
             }
             let report = this.report.get();
             let again = this.clone();
@@ -348,4 +344,109 @@ impl Benchmark {
                 .into_element()
         })
     }
+}
+
+fn running_panel() -> impl IntoElement {
+    const DESCRIPTION: &str =
+        "VST3 processing · Block deadlines · Native requests · Direct telemetry";
+    let p = palette();
+    let reduced = reduce_motion();
+    // Both loops run in the NSH animator. The benchmark should never measure
+    // an extra per-frame task, nor depend on how fast its progress can redraw.
+    let position = animated_value(if reduced { 0. } else { -224. });
+    let progress = animated_value(if reduced { 0.32 } else { -0.396 });
+    if !reduced {
+        let sweep =
+            Animation::timing(&position, 0., Timing::new(1100., Easing::Linear)).looped(None);
+        let bar = Animation::timing(
+            &progress,
+            1.116,
+            Timing::new(1200., Easing::Bezier(0.2, 0., 0., 1.)),
+        )
+        .looped(None);
+        sweep.start();
+        bar.start();
+        cleanup(move || {
+            sweep.stop();
+            bar.stop();
+        });
+    }
+
+    // Seven 32px periods per sweep keep the pattern seamless. The lanes
+    // share a single cached strip, phase-shifted by 170ms each.
+    let strip = ImageSrc::svg_markup(&format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="704" height="2" stroke-width="2"><path d="M16 1h688" stroke="#{:06x}" stroke-dasharray="2 30"/><path d="M29 1h675" stroke="#{:06x}" stroke-dasharray="3 29"/></svg>"##,
+        p.action, p.subtle
+    ));
+    let mut scope = view()
+        .w_full()
+        .max_w(px(430.))
+        .mb(px(32.))
+        .gap(px(8.))
+        .py(px(20.))
+        .rounded(px(16.))
+        .overflow_hidden()
+        .border_1()
+        .border_color(feedback::glass_edge)
+        .bg(feedback::fill);
+    for lane in 1..=3 {
+        let offset = (lane as f32 * 224. * 170. / 1100.) % 32. - 32.;
+        scope = scope.child(
+            svg(strip.clone())
+                .w(px(704.))
+                .h(px(2.))
+                .bind_translate_x(&position.add(offset)),
+        );
+    }
+    let width = signal(430.);
+    let track = view()
+        .accessible(true)
+        .role(AccessibilityRole::Progressbar)
+        .label(message(DESCRIPTION))
+        .mt(px(32.))
+        .w_full()
+        .max_w(px(430.))
+        .h(px(8.))
+        .rounded(px(4.))
+        .overflow_hidden()
+        .bg(feedback::fill_hover)
+        .on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0))
+        .child(dynamic(move || {
+            view()
+                .h_full()
+                .w(relative(0.36))
+                .rounded(px(4.))
+                .bg(rgb(p.action))
+                .bind_translate_x(&progress.mul(width.get()))
+        }));
+    view()
+        .items_center()
+        .justify_center()
+        .min_h(px(384.))
+        .py(px(40.))
+        .px(px(24.))
+        .child(scope)
+        .child(
+            caption("MEASURING")
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .letter_spacing(px(1.2))
+                .text_color(rgb(p.accent)),
+        )
+        .child(
+            heron_native_ui::heading(|| message("Measuring engine paths…"))
+                .text_center()
+                .mt(px(12.))
+                .mb(px(8.))
+                .text_size(px(22.)),
+        )
+        .child(
+            caption(DESCRIPTION)
+                .text_center()
+                .max_w(px(510.))
+                .text_size(px(14.))
+                .line_height(px(21.))
+                .text_color(rgb(p.muted)),
+        )
+        .child(track)
 }

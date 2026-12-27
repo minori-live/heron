@@ -1,5 +1,5 @@
 use super::{Viewport, message};
-use heron_native_ui::palette;
+use heron_native_ui::{motion, palette};
 use nsh_base::{SliderValue, button, slider};
 use nsh_core::{
     element::{ImageSrc, svg},
@@ -30,6 +30,12 @@ pub(super) fn toolbar(v: Viewport) -> impl IntoElement {
                 .items_center()
                 .justify_center()
                 .rounded(px(5.))
+                .cursor_pointer()
+                .style_with(motion::fast)
+                .hover(move |s| s.bg(rgb(p.hover)))
+                .active(|s| s.opacity(0.8))
+                .app_class("focus-visible:outline-2")
+                .selected(move || v.globals.get())
                 .bg(move || {
                     if v.globals.get() {
                         rgba(p.action << 8 | 51)
@@ -130,6 +136,10 @@ fn scale(
                 .flex_1()
                 .min_w(px(0.))
                 .h(px(14.))
+                .cursor(Cursor::ColResize)
+                .style_with(motion::fast)
+                .hover(|s| s.bg(rgba(0xffffff0c)))
+                .focus_within(move |s| s.bg(rgba((p.focus << 8) | 36)))
                 .accessibility_label(message(label))
                 .min(0.)
                 .max(100.)
@@ -157,6 +167,12 @@ fn scale(
                 .items_center()
                 .justify_center()
                 .bg(rgb(p.surface))
+                .rounded(px(4.))
+                .cursor_pointer()
+                .style_with(motion::fast)
+                .hover(move |s| s.bg(rgb(p.hover)))
+                .active(|s| s.opacity(0.8))
+                .app_class("focus-visible:outline-2")
                 .accessibility_label(format!("{} · {}", message("Reset"), message(label)))
                 .on_press(move || value.set(reset))
                 .child(

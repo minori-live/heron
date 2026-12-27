@@ -1,4 +1,15 @@
-import { mount, Scroll, signal, Text, View, windowSize } from "nsh"
+import {
+  colorScheme,
+  createAnimatedValue,
+  effect,
+  mount,
+  reduceMotion,
+  Scroll,
+  signal,
+  Text,
+  View,
+  windowSize
+} from "nsh"
 import { Button } from "nsh/base"
 import { titleBar, Window } from "nsh/desktop"
 import {
@@ -86,32 +97,63 @@ function TitleBar() {
   )
 }
 
+// Same interaction timing as the host's motion::fast.
+const feedback = () => ({
+  transitionProperty: "background-color, border-color, color, opacity, box-shadow, transform",
+  transitionDuration: reduceMotion() ? 0 : 120,
+  transitionTimingFunction: "cubic-bezier(0.2, 0, 0, 1)" as const
+})
+
+function shadow(size: "md" | "lg") {
+  const dark = colorScheme() === "dark"
+  const far = dark ? "#00000099" : "#1e243c3d"
+  const near = dark ? "#00000052" : "#1e243c1a"
+  return size === "md"
+    ? `0 14px 30px -14px ${far}, 0 2px 6px -2px ${near}`
+    : `0 32px 58px -22px ${far}, 0 4px 13px -3px ${near}`
+}
+
 function LaunchAction(props: { label: Message; press: () => void; primary?: boolean }) {
   const ink = () => (props.primary ? theme().emphasisText : theme().text)
   return (
     <Button
+      class="group"
       accessibilityLabel={t(props.label)}
       onPress={() => props.press()}
       style={{
+        ...feedback(),
+        cursor: "pointer",
         flexDirection: "row",
         alignItems: "center",
+        justifyContent: "space-between",
         gap: 10,
         minHeight: 56,
         paddingHorizontal: 20,
         borderWidth: 1,
         borderRadius: 28,
         borderColor: props.primary ? theme().text : theme().border,
+        boxShadow: props.primary ? shadow("md") : "none",
         backgroundColor: props.primary ? theme().text : theme().raised
       }}
       hoverStyle={{
         borderColor: theme().accent,
-        backgroundColor: props.primary ? theme().emphasisHover : theme().surface
+        backgroundColor: props.primary ? theme().emphasisHover : theme().surface,
+        transform: [{ translateY: reduceMotion() ? 0 : -1 }]
       }}
-      focusVisibleStyle={{ borderColor: theme().accent }}
-      activeStyle={{ opacity: 0.8 }}
+      focusVisibleStyle={{ outlineWidth: 2, outlineColor: theme().accent, outlineOffset: 2 }}
+      activeStyle={{ opacity: 0.82, boxShadow: "none", transform: [{ translateY: 0 }] }}
     >
       <Text style={{ fontWeight: 700, fontSize: 16, color: ink() }}>{t(props.label)}</Text>
-      <Text style={{ fontSize: 20, color: ink() }}>→</Text>
+      <Text
+        class={
+          reduceMotion()
+            ? ""
+            : "group-hover:translate-x-[3px] group-focus-visible:translate-x-[3px]"
+        }
+        style={{ ...feedback(), fontSize: 20, color: ink() }}
+      >
+        →
+      </Text>
     </Button>
   )
 }
@@ -119,7 +161,7 @@ function LaunchAction(props: { label: Message; press: () => void; primary?: bool
 const compact = () => windowSize().width <= 560
 const narrow = () => windowSize().width <= 900
 const pad = () => (compact() ? 20 : Math.min(76, Math.max(34, windowSize().width * 0.055)))
-const gap = () => (narrow() ? 32 : Math.min(96, windowSize().width * 0.06))
+const gap = () => (compact() ? 28 : narrow() ? 42 : Math.min(96, windowSize().width * 0.06))
 const headline = () =>
   compact() ? Math.min(60, windowSize().width * 0.15) : Math.min(96, windowSize().width * 0.076)
 const cardWidth = () => Math.max(330, (windowSize().width - 2 * pad() - gap()) * 0.4)
@@ -157,10 +199,12 @@ function Welcome() {
             </View>
             <View
               style={{
-                marginTop: Math.max(54, Math.min(124, windowSize().height * 0.1)),
-                marginBottom: narrow()
+                marginTop: compact() ? 56 : Math.max(54, Math.min(124, windowSize().height * 0.1)),
+                marginBottom: compact()
                   ? 130
-                  : Math.max(130, Math.min(230, windowSize().height * 0.21))
+                  : narrow()
+                    ? 160
+                    : Math.max(130, Math.min(230, windowSize().height * 0.21))
               }}
             >
               <Text style={kicker()}>{t("From sketch to stage.").toUpperCase()}</Text>
@@ -206,10 +250,14 @@ function Welcome() {
             style={{
               width: narrow() ? "100%" : cardWidth(),
               maxWidth: narrow() ? 620 : 900,
-              alignSelf: "center",
-              padding: compact() ? 18 : Math.min(38, Math.max(22, windowSize().width * 0.03)),
-              backgroundColor: theme().surface,
-              borderRadius: 22,
+              alignSelf: narrow() ? "flex-end" : "center",
+              paddingVertical: Math.min(38, Math.max(22, windowSize().width * 0.03)),
+              paddingHorizontal: compact()
+                ? 18
+                : Math.min(38, Math.max(22, windowSize().width * 0.03)),
+              backgroundColor: colorScheme() === "dark" ? "#1d2029d1" : "#ffffffcc",
+              boxShadow: shadow("lg"),
+              borderRadius: compact() ? 16 : 22,
               borderWidth: 1,
               borderColor: theme().border
             }}
@@ -254,18 +302,29 @@ function Welcome() {
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "space-between",
-                gap: 8,
+                gap: 16,
                 flexWrap: "wrap",
-                marginBottom: 18
+                marginBottom: 16
               }}
             >
               <Text style={kicker()}>{t("Continue creating").toUpperCase()}</Text>
               <Button
                 accessibilityLabel={t("Open a project")}
                 onPress={() => host.openProject()}
-                style={{ minHeight: 26, justifyContent: "center" }}
-                hoverStyle={{ opacity: 0.8 }}
-                focusVisibleStyle={{ backgroundColor: theme().raised }}
+                style={{
+                  ...feedback(),
+                  cursor: "pointer",
+                  minHeight: 32,
+                  justifyContent: "center",
+                  borderRadius: 4
+                }}
+                hoverStyle={{ opacity: 0.82 }}
+                activeStyle={{ opacity: 0.65 }}
+                focusVisibleStyle={{
+                  outlineWidth: 2,
+                  outlineColor: theme().accent,
+                  outlineOffset: 2
+                }}
               >
                 <Text style={{ fontWeight: 700, fontSize: 12, color: theme().accent }}>
                   {t("Open a project")}
@@ -350,8 +409,29 @@ function Studio() {
 
 function Workspace() {
   const active = () => screen().page === "studio" || screen().page === "live"
+  // Keep the workspace host and the settings subscriptions mounted. Changes
+  // to title, selection or telemetry must not restart the route transition.
+  const opacity = createAnimatedValue(1)
+  const y = createAnimatedValue(0)
+  let current = screen().page
+  effect(() => {
+    const page = screen().page
+    const reduced = reduceMotion()
+    if (page !== current && !reduced) {
+      opacity.set(0.72)
+      y.set(3)
+      void opacity.timing(1, { duration: 90, easing: "linear" })
+      void y.timing(0, { duration: 110, easing: [0.2, 0.8, 0.2, 1] })
+    } else if (reduced) {
+      opacity.set(1)
+      y.set(0)
+    }
+    current = page
+  })
   return (
-    <View style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+    <View
+      style={{ flex: 1, minHeight: 0, overflow: "hidden", opacity, transform: [{ translateY: y }] }}
+    >
       <If when={screen().page === "setup"}>
         <HeronPane workspace={handle()} kind="setup" />
       </If>

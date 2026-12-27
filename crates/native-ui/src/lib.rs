@@ -8,9 +8,11 @@ mod option_card;
 pub use choice::{choice, choice_with_trigger, form_choice};
 pub use option_card::option_card;
 pub mod brand;
+pub mod feedback;
 pub mod icons;
 pub mod master;
 pub mod menu;
+pub mod motion;
 pub mod search;
 pub mod strip;
 
@@ -47,7 +49,7 @@ pub fn control(
     label: impl Fn() -> String + 'static,
     pressed: impl Fn() + 'static,
 ) -> impl IntoElement {
-    button()
+    feedback::secondary(button())
         .min_h(px(26.))
         .px(px(9.))
         .items_center()
@@ -56,7 +58,6 @@ pub fn control(
         .border_1()
         .border_color(|| rgb(palette().border))
         .bg(|| rgb(palette().raised))
-        .app_class("hover:opacity-80 active:opacity-70 focus-visible:outline-2")
         .on_press(pressed)
         .child(
             text(label)

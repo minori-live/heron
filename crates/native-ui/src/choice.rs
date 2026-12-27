@@ -1,6 +1,7 @@
 use crate::{
+    feedback,
     icons::{Icon, glyph},
-    palette, search,
+    menu, motion, palette, search,
 };
 use nsh_base::{SelectEntry, SelectItem, select};
 use nsh_core::prelude::*;
@@ -37,27 +38,12 @@ fn field(
         options,
         move || selected.clone(),
         move |title| {
-            view()
+            feedback::select_trigger(view())
                 .h(px(if standard { 40. } else { 32. }))
                 .w_full()
                 .pl(px(10.))
                 .pr(px(8.))
                 .rounded(px(if standard { 10. } else { 5. }))
-                .border_1()
-                .border_color(move || {
-                    rgb(if standard {
-                        palette().border
-                    } else {
-                        palette().strong
-                    })
-                })
-                .bg(move || {
-                    rgb(if standard {
-                        palette().daw_raised
-                    } else {
-                        palette().surface
-                    })
-                })
                 .flex_row()
                 .gap(px(4.))
                 .items_center()
@@ -126,6 +112,8 @@ pub fn choice_with_trigger<T: IntoElement>(
         )
         .offset(px(4.))
         .margin(px(8.))
+        .popup_style(motion::fast)
+        .popup_starting_class(menu::starting_class)
         .popup_class(format!(
             "min-w-[{}px] max-w-[440px] p-1 rounded-lg border border-[#{:06x}] bg-[#{:06x}] shadow-lg",
             if searchable { 260 } else { 180 },

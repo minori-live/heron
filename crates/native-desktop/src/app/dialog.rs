@@ -1,10 +1,7 @@
 //! Shared window-local dialog surface. The owner keeps the draft and decides
 //! when it is safe to dismiss it, including while an operation is in flight.
 use crate::i18n::message;
-use heron_native_ui::{
-    icons::{Icon, glyph},
-    palette,
-};
+use heron_native_ui::{feedback, motion, palette};
 use nsh_base::{ButtonElement, button, dialog};
 use nsh_core::element::AccessibilityRole;
 use nsh_core::{element::View, prelude::*};
@@ -50,35 +47,33 @@ fn action_button(
     press: impl Fn() + 'static,
 ) -> ButtonElement {
     let p = palette();
-    let (fill, border, ink, hover) = match tone {
-        DialogTone::Primary => (p.emphasis, p.emphasis, p.emphasis_text, p.emphasis_hover),
-        DialogTone::Secondary => (p.raised, p.border, p.text, p.hover),
-        DialogTone::Danger => (p.danger, p.danger, p.danger_text, p.danger_hover),
+    let button = button().border_1().border_color(rgba(0));
+    let (control, ink) = match tone {
+        DialogTone::Primary => (
+            feedback::primary(button).bg(rgb(p.emphasis)),
+            p.emphasis_text,
+        ),
+        DialogTone::Secondary if height == 24. => (feedback::ghost(button), p.muted),
+        DialogTone::Secondary => (feedback::secondary(button), p.text),
+        DialogTone::Danger => (feedback::danger(button).bg(rgb(p.danger)), p.danger_text),
     };
-    button()
+    control
+        .group()
         .min_h(px(height))
         .px(px(if font == 12. { 8. } else { 20. }))
         .items_center()
         .justify_center()
         .rounded(px(24.))
-        .border_1()
-        .border_color(rgb(border))
-        .bg(rgb(fill))
-        .style_with(move |s| {
-            if height == 24. && tone == DialogTone::Secondary {
-                s.bg(rgba(0)).border_color(rgba(0))
-            } else {
-                s
-            }
-        })
-        .app_class("active:opacity-75 disabled:opacity-45 focus-visible:outline-2")
-        .hover(move |s| s.bg(rgb(hover)))
         .accessibility_label(label.clone())
         .on_press(press)
         .child(
             text(label)
                 .text_center()
                 .text_color(rgb(ink))
+                .style_with(motion::fast)
+                .group_hover(move |s| {
+                    s.style_when(tone == DialogTone::Secondary, |s| s.text_color(rgb(p.text)))
+                })
                 .text_size(px(font))
                 .line_height(px(font * 1.2))
                 .font_weight(FontWeight::SEMIBOLD),
@@ -111,20 +106,25 @@ pub(super) fn close_button(
     busy: impl Fn() -> bool + 'static,
     dismiss: impl Fn() + 'static,
 ) -> ButtonElement {
-    let p = palette();
-    button()
+    feedback::ghost(button())
+        .group()
         .w(px(32.))
         .h(px(32.))
         .flex_shrink_0()
         .items_center()
         .justify_center()
         .rounded(px(16.))
-        .app_class("active:opacity-75 disabled:opacity-40 focus-visible:outline-2")
-        .hover(move |s| s.bg(rgb(p.hover)))
         .accessibility_label(message("Close"))
         .disabled(busy)
         .on_press(dismiss)
-        .child(glyph(Icon::X, 19., p.muted))
+        .child(
+            text("×")
+                .text_size(px(22.))
+                .line_height(px(22.))
+                .style_with(motion::fast)
+                .text_color(|| rgb(palette().muted))
+                .group_hover(|s| s.text_color(|| rgb(palette().text))),
+        )
 }
 
 fn inset() -> Points {

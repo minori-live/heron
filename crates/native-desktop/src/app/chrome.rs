@@ -6,8 +6,9 @@ use crate::{
 };
 
 use heron_native_ui::{
+    feedback,
     icons::{Icon, glyph},
-    palette,
+    motion, palette,
 };
 use nsh_base::button;
 use nsh_core::{
@@ -24,7 +25,7 @@ pub(super) fn window_controls() -> impl IntoElement {
             if cfg!(target_os = "macos") || inset.right.0 > 0. {
                 s.hidden()
             } else {
-                s.flex_row().h_full()
+                s.flex_row().items_center().gap(px(4.)).h_full()
             }
         })
         .child(
@@ -34,21 +35,87 @@ pub(super) fn window_controls() -> impl IntoElement {
                 (WindowControl::Close, Icon::X, "Close window"),
             ]
             .map(|(role, icon, name)| {
+                let close = matches!(role, WindowControl::Close);
                 view()
-                    .w(px(44.))
-                    .h_full()
+                    .group()
+                    .w(px(32.))
+                    .h(px(27.))
+                    .rounded(px(6.))
                     .items_center()
                     .justify_center()
                     .window_control(role)
                     .accessible(true)
                     .label(message(name))
-                    .app_class("hover:bg-neutral-500/15")
-                    .child(dynamic(move || glyph(icon, 12., palette().muted)))
+                    .style_with(motion::fast)
+                    .hover(move |s| {
+                        s.bg(move || {
+                            if close {
+                                rgb(palette().danger)
+                            } else {
+                                feedback::fill_hover()
+                            }
+                        })
+                    })
+                    .active(move |s| {
+                        s.bg(move || {
+                            if close {
+                                rgb(palette().danger)
+                            } else {
+                                feedback::fill()
+                            }
+                        })
+                    })
+                    .child(hover_ink(
+                        move |ink| glyph(icon, 12., ink).into_element(),
+                        || palette().muted,
+                        move || {
+                            if close {
+                                palette().danger_text
+                            } else {
+                                palette().text
+                            }
+                        },
+                        || true,
+                    ))
             })
             .into_iter()
             .collect::<Vec<_>>(),
         )
 }
+
+// The SVG contains its own fill/stroke. Blend the two inks independently
+// of the button's background, without rebuilding either SVG on pointer moves.
+fn hover_ink(
+    render: impl Fn(u32) -> AnyElement + Copy + 'static,
+    idle: impl Fn() -> u32 + 'static,
+    hover: impl Fn() -> u32 + 'static,
+    enabled: impl Fn() -> bool + Copy + 'static,
+) -> impl IntoElement {
+    let layer = || {
+        view()
+            .size(px(16.))
+            .items_center()
+            .justify_center()
+            .style_with(motion::fast)
+    };
+    layer()
+        .child(
+            layer()
+                .opacity(1.)
+                .group_hover(move |s| s.style_when(enabled, |s| s.opacity(0.)))
+                .child(dynamic(move || render(idle()))),
+        )
+        .child(
+            layer()
+                .absolute()
+                .top(px(0.))
+                .left(px(0.))
+                .opacity(0.)
+                .group_hover(move |s| s.style_when(enabled, |s| s.opacity(1.)))
+                .child(dynamic(move || render(hover()))),
+        )
+}
+
 fn toolbar_glyph(icon: Icon, ink: u32) -> AnyElement {
     let (path, size) = match icon {
         Icon::SkipBack => ("M3 4v16M20 5 9 12l11 7Z", 15.),
@@ -67,6 +134,30 @@ fn toolbar_glyph(icon: Icon, ink: u32) -> AnyElement {
         .h(px(size))
         .into_element()
 }
+fn tool_button(active: impl Fn() -> bool + Copy + 'static) -> nsh_base::ButtonElement {
+    button()
+        .selected(active)
+        .group()
+        .cursor_pointer()
+        .items_center()
+        .justify_center()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(rgba(0))
+        .style_with(motion::fast)
+        .focus_visible(feedback::focus_ring)
+        .hover(move |s| {
+            s.style_when(
+                move || !active(),
+                |s| {
+                    s.bg(feedback::fill_hover)
+                        .border_color(feedback::glass_edge)
+                },
+            )
+        })
+        .active(move |s| s.style_when(move || !active(), |s| s.bg(feedback::fill)))
+}
+
 fn tool(
     label: &'static str,
     icon: Icon,
@@ -74,12 +165,16 @@ fn tool(
     ink: fn() -> u32,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    button()
+    let title = move || {
+        message(if icon == Icon::Play && active() {
+            "Stop"
+        } else {
+            label
+        })
+    };
+    tool_button(active)
         .w(px(26.))
         .h(px(28.))
-        .items_center()
-        .justify_center()
-        .rounded(px(6.))
         .style_with(move |s| {
             if matches!(label, "Inspector" | "Cycle") && window().width.0 < 1280. {
                 s.hidden()
@@ -87,7 +182,6 @@ fn tool(
                 s
             }
         })
-        .app_class("hover:bg-neutral-500/15 focus-visible:outline-2")
         .bg(move || {
             if !active() {
                 return rgba(0);
@@ -97,21 +191,32 @@ fn tool(
             }
             rgba((ink() << 8) | 0x33)
         })
-        .accessibility_label(message(label))
-        .tooltip(text(move || message(label)).into_element())
+        .accessibility_label(move || Some(SharedString::from(title())))
+        .tooltip(feedback::tip(text(title)))
         .on_press(press)
-        .child(dynamic(move || {
-            toolbar_glyph(
-                icon,
-                if label == "Record" && active() {
-                    palette().canvas
+        .child(hover_ink(
+            move |color| {
+                toolbar_glyph(
+                    if icon == Icon::Play && active() {
+                        Icon::Pause
+                    } else {
+                        icon
+                    },
+                    color,
+                )
+            },
+            move || {
+                if icon == Icon::Circle && active() {
+                    0xffffff
                 } else if icon == Icon::Zap && !active() {
                     palette().subtle
                 } else {
                     ink()
-                },
-            )
-        }))
+                }
+            },
+            || palette().text,
+            move || !active(),
+        ))
 }
 fn accent() -> u32 {
     palette().action
@@ -126,7 +231,7 @@ fn group() -> nsh_core::element::View {
         .rounded(px(10.))
         .border_1()
         .border_color(rgba(0))
-        .bg(|| rgba(if dark() { 0xffffff0f } else { 0x1b1d230d }))
+        .bg(feedback::fill)
 }
 fn unavailable(label: &'static str, icon: Icon) -> impl IntoElement {
     button()
@@ -247,17 +352,13 @@ pub(super) fn topbar(
                     || palette().subtle,
                     cmd("transport.go-to-start"),
                 ))
-                .child(dynamic(move || {
-                    let run = transport.get() != 0;
-                    let head = head.clone();
-                    tool(
-                        if run { "Stop" } else { "Play" },
-                        if run { Icon::Pause } else { Icon::Play },
-                        move || run,
-                        accent,
-                        move || head.perform_command("transport.toggle-playback"),
-                    )
-                }))
+                .child(tool(
+                    "Play",
+                    Icon::Play,
+                    move || transport.get() != 0,
+                    accent,
+                    move || head.perform_command("transport.toggle-playback"),
+                ))
                 .child(tool(
                     "Record",
                     Icon::Circle,
@@ -270,7 +371,7 @@ pub(super) fn topbar(
                     "Cycle",
                     Icon::Repeat2,
                     move || cycle.get(),
-                    || palette().warning,
+                    || 0xf2b45a, // --ui-signal-loop in both themes
                     cmd("transport.toggle-loop"),
                 )),
         )
@@ -295,7 +396,7 @@ pub(super) fn topbar(
         .child(
             group()
                 .child(
-                    button()
+                    tool_button(move || count.get())
                         .style_with(|s| {
                             if window().width.0 < 1280. {
                                 s.hidden()
@@ -303,7 +404,6 @@ pub(super) fn topbar(
                                 s.w(px(26.)).h(px(28.))
                             }
                         })
-                        .rounded(px(6.))
                         .bg(move || {
                             rgba(if count.get() {
                                 (accent() << 8) | 0x33
@@ -311,9 +411,7 @@ pub(super) fn topbar(
                                 0
                             })
                         })
-                        .items_center()
-                        .justify_center()
-                        .tooltip(text(|| message("Count-in")).into_element())
+                        .tooltip(feedback::tip(text(|| message("Count-in"))))
                         .accessibility_label(message("Count-in"))
                         .on_press(move || count.set(!count.get_untracked()))
                         .child(
@@ -321,6 +419,13 @@ pub(super) fn topbar(
                                 .font_family("Cascadia Mono")
                                 .text_size(px(7.))
                                 .font_weight(FontWeight::BOLD)
+                                .style_with(motion::fast)
+                                .group_hover(move |s| {
+                                    s.style_when(
+                                        move || !count.get(),
+                                        |s| s.text_color(|| rgb(palette().text)),
+                                    )
+                                })
                                 .text_color(move || rgb(accent())),
                         ),
                 )
@@ -422,7 +527,11 @@ pub(super) fn status_line(
         .border_t_1()
         .border_color(|| rgb(palette().border))
         .child(
-            button()
+            feedback::ghost(button())
+                .min_h(px(20.))
+                .px(px(4.))
+                .rounded(px(4.))
+                .justify_center()
                 .on_press(move || tab.set(crate::studio::Tab::Settings))
                 .child(
                     text(move || {

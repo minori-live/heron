@@ -601,7 +601,13 @@ impl Session {
                 }
                 self.deployed.set(false);
                 self.pending_seek.set(None);
-                self.selected.set("audio-1".into());
+                self.selected.set(
+                    state
+                        .timeline_tracks()
+                        .next()
+                        .map(|track| track.id.clone())
+                        .unwrap_or_default(),
+                );
                 self.selected_region.set(String::new());
                 self.selected_midi.set(String::new());
                 self.pending_midi.set(None);

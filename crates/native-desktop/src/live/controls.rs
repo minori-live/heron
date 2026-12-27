@@ -117,7 +117,7 @@ pub(super) fn tool(
         .bg(rgba(if active { (p.action << 8) | 0x33 } else { 0 }))
         .app_class("hover:bg-neutral-500/15 focus-visible:outline-2")
         .accessibility_label(message(label))
-        .tooltip(text(message(label)).into_element())
+        .tooltip(heron_native_ui::feedback::tip(text(message(label))))
         .on_press(cb)
         .child(glyph(icon, 16., if active { p.action } else { p.subtle }))
 }
@@ -260,7 +260,7 @@ pub(super) fn document(s: Rc<Session>, state: State, w: Workspace) -> impl IntoE
                         .flex_shrink(1.)
                         .disabled(move || running || busy.get())
                         .accessibility_label(message("Show name"))
-                        .tooltip(text(message("Rename")).into_element())
+                        .tooltip(heron_native_ui::feedback::tip(text(message("Rename"))))
                         .on_press(move || {
                             w.sheet
                                 .set(Some(Sheet::Layer(hierarchy::Action::RenameShow)))

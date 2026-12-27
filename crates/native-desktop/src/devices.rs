@@ -6,7 +6,8 @@ use heron_dsp_runtime::protocol::{
     AudioBackend, AudioDevice, AudioDeviceList, AudioEngineConfig, AudioRuntime, ControlCommand,
     ControlResult,
 };
-use heron_native_ui::palette;
+use heron_native_ui::{feedback, motion, palette};
+use nsh_core::element::{KeyframeAnimation, Keyframes, reduce_motion};
 use nsh_core::prelude::*;
 
 use crate::{
@@ -25,10 +26,15 @@ struct Selection {
     buffer: Signal<u32>,
     saved: Signal<Option<AudioEngineConfig>>,
     changing: Signal<bool>,
+    discovery: Signal<u64>,
+    refreshing: Signal<bool>,
 }
 
 impl Selection {
     fn query(self, session: Arc<AudioSession>, backend: String, status: Signal<String>) {
+        let request = self.discovery.get_untracked().wrapping_add(1);
+        self.discovery.set(request);
+        self.refreshing.set(true);
         self.backend.set(backend.clone());
         self.devices.set(None);
         self.input.set(String::new());
@@ -39,9 +45,11 @@ impl Selection {
                     backend: backend.clone(),
                 })
                 .await;
-            if self.backend.get_untracked() != backend {
+            // Arrowing back to a previous backend may leave two queries for it.
+            if self.discovery.get_untracked() != request {
                 return;
             }
+            self.refreshing.set(false);
             match reply {
                 Ok(ControlResult::AudioDevices { devices }) => {
                     let saved = self
@@ -142,6 +150,8 @@ pub fn panel(
         buffer: signal(256),
         saved: signal(None),
         changing: signal(false),
+        discovery: signal(0),
+        refreshing: signal(false),
     };
     let init = Arc::clone(&session);
     let replaced = studio.recovered_device;
@@ -240,14 +250,14 @@ pub fn panel(
     let measure = session.clone();
     let refresh = session.clone();
     let backends = dynamic(move || {
-        let selected = selection.backend.get();
         let options = selection.backends.get();
         let asio = options.iter().any(|b| b.id.eq_ignore_ascii_case("asio"));
         let rows = options
             .into_iter()
             .map(|b| {
                 let choose = choose.clone();
-                let current = b.id == selected;
+                let id = b.id.clone();
+                let current = computed(move || selection.backend.with(|selected| selected == &id));
                 let (label, platform, hint) = match b.id.as_str() {
                     "wasapi" => ("WASAPI", "Windows", "Windows shared and exclusive audio"),
                     "asio" => ("ASIO®", "Windows", "Low-latency professional audio drivers"),
@@ -265,12 +275,15 @@ pub fn panel(
                 } else {
                     format!("{} · {}", message(label), message(platform))
                 };
-                nsh_base::button()
+                nsh_base::radio()
+                    .group()
+                    .cursor_pointer()
                     .min_h(px(24.))
-                    .selected(current)
+                    .checked(current)
                     .accessibility_label(title.clone())
-                    .app_class("focus-visible:outline-2 hover:opacity-80")
-                    .on_press(move || selection.query(choose.clone(), b.id.clone(), status))
+                    .on_change(move |_: &bool| {
+                        selection.query(choose.clone(), b.id.clone(), status)
+                    })
                     .child(
                         view()
                             .flex_row()
@@ -282,16 +295,33 @@ pub fn panel(
                                     .h(px(12.))
                                     .rounded(px(6.))
                                     .border_1()
-                                    .border_color(|| rgb(palette().strong))
+                                    .style_with(motion::fast)
+                                    .border_color(move || {
+                                        rgb(if current.get() {
+                                            palette().action
+                                        } else {
+                                            palette().strong
+                                        })
+                                    })
+                                    .group_focus_visible(feedback::focus_ring)
+                                    .group_hover(|s| {
+                                        s.border_color(|| rgb(palette().action))
+                                            .bg(|| rgb(palette().daw_hover))
+                                    })
+                                    .group_active(|s| s.bg(|| rgb(palette().daw_raised)))
                                     .items_center()
                                     .justify_center()
-                                    .child(current.then(|| {
+                                    .child(
                                         view()
                                             .w(px(6.))
                                             .h(px(6.))
                                             .rounded(px(3.))
-                                            .bg(|| rgb(palette().action))
-                                    })),
+                                            .style_with(motion::fast)
+                                            .opacity(
+                                                move || if current.get() { 1_f32 } else { 0_f32 },
+                                            )
+                                            .bg(|| rgb(palette().action)),
+                                    ),
                             )
                             .child(
                                 view()
@@ -319,30 +349,19 @@ pub fn panel(
                     .text_size(px(9.))
                     .font_weight(FontWeight::SEMIBOLD),
             )
-            .child(view().gap(px(12.)).child(rows))
+            .child(
+                nsh_base::radio_group()
+                    .accessibility_label(message("Audio backend"))
+                    .gap(px(12.))
+                    .child(rows),
+            )
             .child(asio.then(asio_notice))
     });
-    let refresh_devices = nsh_base::button()
-        .self_start()
-        .min_h(px(24.))
-        .justify_center()
-        .accessibility_label(message("Refresh devices"))
-        .app_class("focus-visible:outline-2 hover:opacity-80")
-        .on_press(move || {
-            selection.query(refresh.clone(), selection.backend.get_untracked(), status)
-        })
-        .child(
-            view()
-                .flex_row()
-                .gap(px(5.))
-                .items_center()
-                .child(dynamic(refresh_icon))
-                .child(
-                    caption("Refresh devices")
-                        .text_size(px(8.))
-                        .text_color(|| rgb(palette().action)),
-                ),
-        );
+    let refresh_devices = refresh_button(
+        selection.refreshing,
+        move || selection.backend.get().is_empty() || selection.changing.get(),
+        move || selection.query(refresh.clone(), selection.backend.get_untracked(), status),
+    );
     let device = move |input| {
         view()
             .mt(px(12.))
@@ -437,6 +456,56 @@ pub fn panel(
                         }
                     });
                 })),
+        )
+}
+
+pub(crate) fn refresh_button(
+    scanning: Signal<bool>,
+    blocked: impl Fn() -> bool + 'static,
+    refresh: impl Fn() + 'static,
+) -> impl IntoElement {
+    feedback::ghost(nsh_base::button())
+        .self_start()
+        .min_h(px(24.))
+        .rounded(px(6.))
+        .justify_center()
+        .accessibility_label(message("Refresh devices"))
+        .disabled(move || scanning.get() || blocked())
+        .on_press(refresh)
+        .child(
+            view()
+                .flex_row()
+                .gap(px(5.))
+                .items_center()
+                .child(
+                    view()
+                        .size(px(12.))
+                        .style_with(move |s| {
+                            if scanning.get() && !reduce_motion() {
+                                s.animation(KeyframeAnimation::new(Keyframes::Spin).duration(800.))
+                            } else {
+                                s
+                            }
+                        })
+                        .child(dynamic(refresh_icon)),
+                )
+                .child(
+                    text(move || {
+                        message(if scanning.get() {
+                            "Scanning…"
+                        } else {
+                            "Refresh devices"
+                        })
+                    })
+                    .text_size(px(8.))
+                    .text_color(move || {
+                        rgb(if scanning.get() {
+                            palette().faint
+                        } else {
+                            palette().action
+                        })
+                    }),
+                ),
         )
 }
 

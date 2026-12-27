@@ -1,11 +1,6 @@
 use super::*;
-use crate::{
-    i18n::{formatted, message},
-    plugin_instance::Choice,
-};
-use heron_dsp_runtime::protocol::PluginFormat;
-use heron_native_ui::{palette, search, strip as surface};
-use nsh_base::CommandItem;
+use crate::plugin_instance::Choice;
+use heron_dsp_runtime::protocol::PluginAudioMode;
 
 #[derive(Clone)]
 pub(super) struct Target {
@@ -40,112 +35,38 @@ impl Target {
 }
 
 pub(super) fn panel(s: Rc<Session>, target: Target) -> impl IntoElement {
-    let tasks = crate::tasks::WindowTasks::here();
-    let options = signal(Vec::<Choice>::new());
-    let pending = signal(false);
-    let query = signal(String::new());
-    let alert = signal(String::new());
-    let instrument = target.instrument;
-    let scan = move |bundled| {
-        if pending.get_untracked() {
-            return;
-        }
-        pending.set(true);
-        tasks.spawn(async move {
-            let result = if bundled {
-                plugin_instance::bundled().await.map(Some)
+    let mono = s.state.with_untracked(|state| {
+        state
+            .as_ref()
+            .is_some_and(|state| input_is_mono(state, &target))
+    });
+    crate::plugin_picker::panel(target.instrument, mono, move |choice| {
+        target.add(&s, choice)
+    })
+}
+
+// Replacing an insert must not include its own output or a later insert
+// in the width calculation. An instrument feeds the first effect.
+fn input_is_mono(state: &Snapshot, target: &Target) -> bool {
+    let channel = &target.channel;
+    if let Some(previous) = state
+        .plugins
+        .iter()
+        .map(|p| &p.slot)
+        .filter(|p| &p.channel == channel && (p.instrument || p.slot < target.index))
+        .max_by_key(|p| (!p.instrument, p.slot))
+    {
+        return previous.audio.mode == PluginAudioMode::Mono;
+    }
+    state
+        .channels
+        .iter()
+        .find(|c| &c.id == channel)
+        .is_some_and(|ch| {
+            if ch.input_bus.is_some() {
+                !ch.bus_stereo
             } else {
-                plugin_instance::choices().await
-            };
-            match result {
-                Ok(Some(list)) => {
-                    let list: Vec<_> = list
-                        .into_iter()
-                        .filter(|o| o.instrument == instrument)
-                        .collect();
-                    alert.set(String::new());
-                    if !bundled {
-                        query.set(String::new());
-                    }
-                    options.set(list);
-                }
-                Ok(None) => {}
-                Err(e) => alert.set(e),
+                ch.kind == "audio" && state.inputs.get(channel).is_some_and(|input| !input.stereo)
             }
-            pending.set(false);
         })
-    };
-    scan(true);
-    let p = palette();
-    view()
-        .gap_1()
-        .child(
-            text(message(if target.instrument {
-                "Instrument"
-            } else {
-                "Audio FX"
-            }))
-            .text_xs()
-            .text_color(rgb(p.subtle)),
-        )
-        .child(
-            search::menu(message("Search plug-ins"), query, move || {
-                options.with(|options| {
-                    options
-                        .iter()
-                        .enumerate()
-                        .map(|(index, choice)| {
-                            let format = match choice.locator.format {
-                                PluginFormat::Vst3 => "VST3",
-                                PluginFormat::Clap => "CLAP",
-                            };
-                            CommandItem::new(index.to_string(), choice.name.clone())
-                                .keywords([format])
-                        })
-                        .collect()
-                })
-            })
-            .loading(move || pending.get())
-            .empty(when(
-                move || alert.with(String::is_empty),
-                move || {
-                    text(move || {
-                        let filter = query.get();
-                        if filter.trim().is_empty() {
-                            message("No matching plug-ins")
-                        } else {
-                            formatted("No results for “{query}”", &[("query", filter)])
-                        }
-                    })
-                    .p(px(8.))
-                    .text_size(px(12.))
-                    .text_color(rgb(p.muted))
-                },
-            ))
-            .on_select(move |id: &SharedString| {
-                if let Ok(index) = id.parse::<usize>()
-                    && let Some(choice) = options.with_untracked(|items| items.get(index).cloned())
-                {
-                    surface::close_popup();
-                    target.add(&s, choice);
-                }
-            }),
-        )
-        .child(when(
-            move || pending.get() || alert.with(|msg| !msg.is_empty()),
-            move || {
-                text(move || {
-                    if pending.get() {
-                        message("Loading…")
-                    } else {
-                        alert.get()
-                    }
-                })
-                .text_xs()
-                .text_color(move || rgb(if pending.get() { p.muted } else { p.warning }))
-            },
-        ))
-        .child(surface::slot(message("Browse plug-in"), move || {
-            scan(false)
-        }))
 }

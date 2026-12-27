@@ -59,11 +59,19 @@ impl InsertDrag {
         };
         view()
             .element_ref(&element)
-            .border_t_1()
-            .border_t_color(line(false))
-            .border_b_1()
-            .border_b_color(line(true))
+            .h(px(24.))
+            .relative()
             .child(body)
+            .child(
+                view()
+                    .absolute()
+                    .inset_0()
+                    .pointer_events(PointerEvents::None)
+                    .border_t(px(2.))
+                    .border_t_color(line(false))
+                    .border_b(px(2.))
+                    .border_b_color(line(true)),
+            )
             .into_element()
     }
 
@@ -86,67 +94,74 @@ impl InsertDrag {
         self.bounds.replace(bounds);
     }
 
-    fn hit(&self, x: f32, y: f32) -> Option<(usize, bool)> {
+    fn hit(&self, id: &str, x: f32, y: f32) -> Option<(usize, bool)> {
         let pointer = Point::new(px(x), px(y));
+        let targets = self.targets.borrow();
+        let source = targets
+            .iter()
+            .find(|row| row.before.as_deref() == Some(id))?;
         self.bounds.borrow().iter().find_map(|target| {
-            target
-                .frame
-                .contains(&pointer)
-                .then_some((target.index, pointer.y >= target.frame.center().y))
+            if !target.frame.contains(&pointer) {
+                return None;
+            }
+            let row = &targets[target.index];
+            let lower = row.before.is_some() && pointer.y >= target.frame.center().y;
+            let before = if lower { &row.after } else { &row.before };
+            // Both edges of the current gap leave the chain unchanged. Don't
+            // show a drop indicator or consume undo history for either edge.
+            (row.channel != source.channel || (before != &source.before && before != &source.after))
+                .then_some((target.index, lower))
         })
     }
 
     pub(super) fn grip(&self, session: Rc<Session>, id: String, name: &str) -> AnyElement {
         let start = self.clone();
         let moving = self.clone();
+        let moving_id = id.clone();
         let finish = self.clone();
         let hover = self.hover;
         let tasks = session.tasks;
         view()
-            .w(px(9.))
-            .h(px(22.))
+            .w(px(14.))
+            .h_full()
             .items_center()
             .justify_center()
+            .cursor(Cursor::Grab)
+            .style_with(heron_native_ui::motion::fast)
+            .hover(|s| s.bg(rgba(0xffffff22)))
+            .active(|s| s.bg(rgba(0x00000030)).cursor(Cursor::Grabbing))
             .accessible(true)
             .label(format!("{} {name}", crate::i18n::message("Move")))
             .claim_touches(TouchClaim::on_start())
             .keep_touches(true)
             .on_responder_grant(move |_: &ResponderEvent| {
                 let start = start.clone();
+                start.bounds.borrow_mut().clear();
                 tasks.spawn(async move { start.measure().await });
             })
             .on_responder_move(move |event: &ResponderEvent| {
-                hover.set(moving.hit(event.page.x.0, event.page.y.0));
+                hover.set(moving.hit(&moving_id, event.page.x.0, event.page.y.0));
             })
             .on_responder_release(move |event: &ResponderEvent| {
                 hover.set(None);
-                let Some((index, lower)) = finish.hit(event.page.x.0, event.page.y.0) else {
+                let Some((index, lower)) = finish.hit(&id, event.page.x.0, event.page.y.0) else {
                     return;
                 };
                 let targets = finish.targets.borrow();
                 let t = &targets[index];
-                if t.before.as_ref() == Some(&id) {
-                    return;
-                }
                 let before = if lower {
                     t.after.clone()
                 } else {
                     t.before.clone()
                 };
-                if before.as_ref() != Some(&id) {
-                    session.edit(Edit::MoveInsert {
-                        id: id.clone(),
-                        target: t.channel.clone(),
-                        before,
-                    });
-                }
+                session.edit(Edit::MoveInsert {
+                    id: id.clone(),
+                    target: t.channel.clone(),
+                    before,
+                });
             })
             .on_responder_terminate(move |_: &ResponderEvent| hover.set(None))
-            .child(
-                text("⠿")
-                    .text_size(px(10.))
-                    .text_color(rgb(heron_native_ui::palette().muted)),
-            )
+            .child(text("⠿").text_size(px(10.)).text_color(rgba(0xffffffbf)))
             .into_element()
     }
 }

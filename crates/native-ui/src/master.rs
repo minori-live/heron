@@ -125,6 +125,10 @@ pub fn gain(
         .w(move || px(width(viewport.get())))
         .h(px(15.))
         .flex_shrink_0()
+        .cursor(Cursor::ColResize)
+        .style_with(crate::motion::fast)
+        .hover(|s| s.bg(rgba(0xffffff1a)))
+        .focus_visible(|s| s.bg(rgb(palette().focus)))
         .accessible(true)
         .role(AccessibilityRole::Adjustable)
         .label(name)
@@ -149,7 +153,7 @@ pub fn gain(
             "decrement" => button(access() - 0.1),
             _ => (),
         })
-        .tooltip(text(move || label(description())).into_element())
+        .tooltip(crate::feedback::tip(text(move || label(description()))))
         .focusable(true)
         .on_press(|| {})
         .claim_touches(TouchClaim::on_start().ask(|r: &ClaimRequest| r.claim()))

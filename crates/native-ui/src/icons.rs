@@ -6,6 +6,7 @@ use nsh_core::{
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
+    Search,
     X,
     Maximize2,
     Minus,
@@ -59,6 +60,7 @@ pub enum Icon {
 impl Icon {
     fn geometry(self) -> &'static str {
         match self {
+            Self::Search => r#"<circle cx="11" cy="11" r="8"/><path d="m21 21-4.4-4.4"/>"#,
             Self::X => r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#,
             Self::Maximize2 => {
                 r#"<path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/>"#

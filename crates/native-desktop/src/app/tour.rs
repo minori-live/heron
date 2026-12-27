@@ -302,7 +302,7 @@ impl Tour {
                     ),
                 )
                 .child(
-                    nsh_base::button()
+                    heron_native_ui::feedback::ghost(nsh_base::button())
                         .absolute()
                         .right(px(4.))
                         .top(px(4.))
@@ -311,7 +311,6 @@ impl Tour {
                         .items_center()
                         .justify_center()
                         .accessibility_label(message("Close"))
-                        .hover(move |s| s.bg(rgb(p.hover)))
                         .on_press(move || self.close())
                         .child(
                             text("×")

@@ -118,6 +118,99 @@ pub(super) fn destination_menu(
     }
 }
 
+const TAPS: [(&str, SendTap); 3] = [
+    ("Pre-fader", SendTap::Pre),
+    ("Post-fader", SendTap::Post),
+    ("Post-pan", SendTap::PostPan),
+];
+
+fn change_tap(s: Rc<Session>, id: String, tap: SendTap) -> impl Fn() {
+    move || {
+        s.edit(vec![LiveEdit::Rig(RigEdit::SetSendTap {
+            id: id.clone(),
+            tap: tap.clone(),
+        })])
+    }
+}
+
+pub(super) fn send_row(s: Rc<Session>, state: &State, w: Workspace, send: &LiveSend) -> AnyElement {
+    let title = labels::channel(&state.rig, &send.destination).to_owned();
+    let level = Field::SendLevelDb {
+        id: send.id.clone(),
+    };
+    let power = Field::SendEnabled {
+        id: send.id.clone(),
+    };
+    let enabled = value(state, &power) != 0.;
+    let db = value(state, &level);
+    let db = if db <= -90. {
+        "−∞".to_owned()
+    } else {
+        format!("{db:+.1}")
+    };
+    let knob = continuous(
+        s.clone(),
+        state,
+        level,
+        format!("{title} · {}", message("Send level")),
+    );
+    let editable = !state.running && state.layer == "project";
+    let pre = send.tap == SendTap::Pre;
+    let send = send.clone();
+    let tap = message(match send.tap {
+        SendTap::Pre => "Pre-fader",
+        SendTap::Post => "Post-fader",
+        SendTap::PostPan => "Post-pan",
+    });
+    let target = strip::send_target(title.clone()).tooltip(heron_native_ui::feedback::tip(text(
+        format!("{title} · {tap} · {db} dB"),
+    )));
+    let config = strip::popup(target, move || {
+        let toggle = s.clone();
+        let field = power.clone();
+        let mut menu = view()
+            .gap_1()
+            .child(text(format!("{title} · {db} dB")).text_xs().truncate())
+            .child(strip::menu_action(
+                message(if enabled { "Bypass" } else { "Enable" }),
+                move || {
+                    toggle.set(
+                        field.clone(),
+                        Some(FieldValue::Scalar(if enabled { 0. } else { 1. })),
+                    )
+                },
+            ));
+        for (key, tap) in TAPS {
+            if editable {
+                let label = if send.tap == tap {
+                    format!("✓ {}", message(key))
+                } else {
+                    message(key)
+                };
+                menu = menu.child(strip::menu_action(
+                    label,
+                    change_tap(s.clone(), send.id.clone(), tap),
+                ));
+            } else if send.tap == tap {
+                menu = menu.child(caption(key));
+            }
+        }
+        menu = menu.child(strip::menu_action(
+            message("Routing"),
+            open(w, send.source.clone(), Sheet::Routing),
+        ));
+        if editable {
+            let remove = s.clone();
+            let id = send.id.clone();
+            menu = menu.child(strip::menu_action(message("Remove send"), move || {
+                remove.edit(vec![LiveEdit::RemoveSend { id: id.clone() }])
+            }));
+        }
+        menu.into_element()
+    });
+    strip::send_row(pre, enabled, knob, config).into_element()
+}
+
 pub(in crate::live) fn routes(
     s: Rc<Session>,
     state: &State,
@@ -298,25 +391,14 @@ pub(in crate::live) fn routes(
         );
         if can_edit {
             let mut tools = view().flex_row().flex_wrap().gap(px(6.));
-            for (name, tap) in [
-                ("Pre-fader", SendTap::Pre),
-                ("Post-fader", SendTap::Post),
-                ("Post-pan", SendTap::PostPan),
-            ] {
-                let id = send.id.clone();
-                let edit = s.clone();
+            for (name, tap) in TAPS {
                 tools = tools.child(action(
                     format!(
                         "{}{}",
                         if send.tap == tap { "✓ " } else { "" },
                         message(name)
                     ),
-                    move || {
-                        edit.edit(vec![LiveEdit::Rig(RigEdit::SetSendTap {
-                            id: id.clone(),
-                            tap: tap.clone(),
-                        })])
-                    },
+                    change_tap(s.clone(), send.id.clone(), tap),
                 ));
             }
             let id = send.id.clone();

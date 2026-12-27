@@ -26,13 +26,42 @@ pub(crate) fn preferred(class: &Class) -> PluginAudio {
     }
 }
 
-fn label(mode: Mode) -> &'static str {
+pub(crate) fn badge(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Mono => "M",
+        Mode::Stereo => "S",
+        Mode::MonoToStereo => "M→S",
+        Mode::DualMono => "2×M",
+    }
+}
+
+pub(crate) fn label(mode: Mode) -> &'static str {
     match mode {
         Mode::Mono => "Mono",
         Mode::Stereo => "Stereo",
         Mode::MonoToStereo => "Mono to stereo",
         Mode::DualMono => "Dual mono",
     }
+}
+
+/// The processor may supply mono and let the host duplicate it. Dual mono
+/// uses two independent VST3 processors and cannot carry an ARA factory.
+pub(crate) fn layout(
+    modes: &[Mode],
+    mode: Mode,
+    instrument: bool,
+    format: PluginFormat,
+    ara: bool,
+) -> Option<PluginAudio> {
+    let mono = !instrument && modes.contains(&Mode::Mono);
+    let duplicate_mono_output = mono && mode == Mode::MonoToStereo && !modes.contains(&mode);
+    let dual = mono && mode == Mode::DualMono && !ara && format == PluginFormat::Vst3;
+    let native = modes.contains(&mode) && mode != Mode::DualMono;
+    (native || duplicate_mono_output || dual).then_some(PluginAudio {
+        mode,
+        duplicate_mono_output,
+        ..Default::default()
+    })
 }
 
 pub(crate) struct Sources {
@@ -128,7 +157,7 @@ pub(crate) struct Slot {
     pub audio: PluginAudio,
 }
 impl Slot {
-    fn inspect(&self) -> Result<Class, String> {
+    pub(crate) fn inspect(&self) -> Result<Class, String> {
         let id = self
             .builtin
             .as_deref()
@@ -146,11 +175,11 @@ impl Slot {
 }
 
 pub(crate) fn panel(
-    tasks: WindowTasks,
     slot: Slot,
     sources: Vec<(String, String)>,
     change: impl Fn(PluginAudio) + 'static,
 ) -> impl IntoElement {
+    let tasks = WindowTasks::here();
     let slot = Rc::new(slot);
     let result = signal(None::<Result<Class, String>>);
     let scanning = signal(false);
@@ -193,22 +222,18 @@ pub(crate) fn panel(
                 Some(Err(error)) => rows.push(text(error).into_element()),
                 Some(Ok(class)) => {
                     for mode in [Mode::Mono, Mode::MonoToStereo, Mode::Stereo, Mode::DualMono] {
-                        let mono = class.supported_audio_modes.contains(&Mode::Mono);
-                        let duplicates = mode == Mode::MonoToStereo
-                            && !slot.instrument
-                            && mono
-                            && !class.supported_audio_modes.contains(&mode);
-                        let dual = mode == Mode::DualMono
-                            && !slot.instrument
-                            && class.ara.is_none()
-                            && slot.locator.format == PluginFormat::Vst3
-                            && mono;
-                        if !(duplicates || dual || class.supported_audio_modes.contains(&mode)) {
+                        let Some(layout) = layout(
+                            &class.supported_audio_modes,
+                            mode,
+                            slot.instrument,
+                            slot.locator.format,
+                            class.ara.is_some(),
+                        ) else {
                             continue;
-                        }
+                        };
                         let mut audio = slot.audio.clone();
                         audio.mode = mode;
-                        audio.duplicate_mono_output = duplicates;
+                        audio.duplicate_mono_output = layout.duplicate_mono_output;
                         let change = change.clone();
                         rows.push(
                             action(label(mode), move || change(audio.clone())).into_element(),

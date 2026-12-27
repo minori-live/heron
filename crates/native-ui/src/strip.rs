@@ -1,14 +1,26 @@
 //! Shared vertical channel strips for Studio and Live.
 use crate::palette;
-use nsh_base::{MenuEvent, OpenChangeReason, SubmenuEvent, button, menu, menu_item, submenu};
+use nsh_base::button;
 use nsh_core::prelude::*;
 use std::{cell::Cell, rc::Rc};
 
+mod popups;
+pub use popups::search_query;
+pub use popups::{close_popup, menu_action, menu_button, menu_slot, picker_popup, popup};
 mod faces;
+mod insert;
 pub use faces::{
-    add_channel_button, channel_color, channel_menu, empty_slot, format_toggle, history_button,
-    input_button, input_capsule, mixer_title,
+    add_channel_button, channel_color, channel_menu, empty_instrument, empty_slot, format_toggle,
+    history_button, input_button, input_capsule, mixer_title, send_row, send_target,
 };
+pub use insert::{Insert, insert};
+pub fn trash_icon(ink: u32, size: f32) -> impl IntoElement {
+    faces::line_icon(
+        "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7",
+        ink,
+        size,
+    )
+}
 mod meter;
 pub(crate) fn master_meter(meter: impl Fn() -> f32 + 'static) -> impl Fn() -> f32 {
     let (reading, _) = meter::display(move || {
@@ -142,10 +154,24 @@ fn build(
         .border_color(rgb(p.border))
         .border_l_1()
         .border_l_color(rgb(if channel.selected { color } else { p.mix_edge }))
-        .child(view().h(px(2.)).bg(rgb(tint(shade, color, 60))))
+        .child(view().h(px(2.)).bg(rgb(if channel.selected {
+            color
+        } else {
+            tint(shade, color, 60)
+        })))
+        .child(channel.selected.then(|| {
+            view()
+                .absolute()
+                .top(px(0.))
+                .bottom(px(0.))
+                .left(px(0.))
+                .w(px(2.))
+                .bg(rgb(color))
+                .pointer_events(PointerEvents::None)
+        }))
         .child(cell(channel.input, INPUT))
-        .child(cell(channel.inserts, layout.inserts()))
-        .child(cell(channel.sends, layout.sends()))
+        .child(rack(channel.inserts, layout.inserts()))
+        .child(rack(channel.sends, layout.sends()))
         .child(cell(channel.output, OUTPUT))
         .child(cell(
             faces::inactive(local("No Group", "无编组").into(), shade, p.muted),
@@ -171,6 +197,60 @@ fn build(
         )
 }
 
+// Start every channel's first slot on the same row, including master and
+// channels with fewer processors than their neighbours.
+fn rack(body: AnyElement, height: f32) -> impl IntoElement {
+    view()
+        .h(px(height))
+        .px(px(6.))
+        .pt(px(6.))
+        .flex_shrink_0()
+        .overflow_hidden()
+        .border_b_1()
+        .border_color(rgb(palette().mix_divider))
+        .child(body)
+}
+
+// Enter and focus loss share the same commit, including when pressing
+// Enter causes a subsequent blur. Escape closes without saving the draft.
+pub fn inline_editor(
+    value: String,
+    editing: Signal<bool>,
+    commit: impl Fn(&str) + 'static,
+) -> nsh_core::element::Input {
+    let draft = signal(value.clone());
+    let accept = Rc::new(move |raw: &str| {
+        if editing.get_untracked() {
+            editing.set(false);
+            let raw = raw.trim();
+            if !raw.is_empty() && raw != value {
+                commit(raw)
+            }
+        }
+    });
+    let enter = accept.clone();
+    let p = palette();
+    nsh_core::element::input()
+        .rounded(px(4.))
+        .border_1()
+        .border_color(rgb(p.focus))
+        .bg(rgb(p.data_control))
+        .text_color(rgb(p.text))
+        .text_size(px(10.))
+        .px(px(3.))
+        .value(move || draft.get())
+        .auto_focus(true)
+        .select_text_on_focus(true)
+        .on_change(move |raw: &str| draft.set(raw.to_owned()))
+        .on_submit(move |raw: &str| enter(raw))
+        .on_blur(move || accept(&draft.get_untracked()))
+        .on_key_down(move |event: &KeyEvent| {
+            if event.key.as_ref() == "Escape" {
+                editing.set(false)
+            }
+        })
+}
+
 fn name_editor(
     name: String,
     kind: String,
@@ -180,32 +260,16 @@ fn name_editor(
 ) -> impl IntoElement {
     let p = palette();
     let editing = signal(false);
-    let last = Rc::new(Cell::new(None::<std::time::Instant>));
     dynamic(move || {
         if editing.get()
             && let Some(rename) = rename.clone()
         {
-            nsh_core::element::input()
+            inline_editor(name.clone(), editing, move |name| rename(name.into()))
                 .flex_1()
                 .h(px(27.))
-                .value(name.clone())
-                .auto_focus(true)
-                .on_submit(move |name: &str| {
-                    editing.set(false);
-                    if !name.trim().is_empty() {
-                        rename(name.trim().to_owned())
-                    }
-                })
-                .on_blur(move || editing.set(false))
-                .on_key_down(move |event: &KeyEvent| {
-                    if event.key.as_ref() == "Escape" {
-                        editing.set(false)
-                    }
-                })
                 .into_element()
         } else {
             let select = select.clone();
-            let last = last.clone();
             let editable = rename.is_some();
             view()
                 .flex_1()
@@ -213,16 +277,16 @@ fn name_editor(
                 .justify_center()
                 .items_center()
                 .bg(rgb(tint(p.surface, color, 14)))
+                .focusable(true)
+                .cursor_pointer()
+                .style_with(crate::motion::fast)
+                .hover(move |s| s.bg(rgb(tint(p.hover, color, 20))))
+                .focus_visible(move |s| s.bg(rgb(tint(p.hover, color, 26))))
                 .accessible(true)
                 .role(AccessibilityRole::Button)
                 .label(format!("{name} · {kind}"))
-                .on_press(move || {
-                    let now = std::time::Instant::now();
-                    if editable
-                        && last
-                            .replace(Some(now))
-                            .is_some_and(|t| now.duration_since(t).as_millis() <= 400)
-                    {
+                .on_press(move |event: &PressEvent| {
+                    if editable && event.clicks >= 2 {
                         editing.set(true)
                     } else {
                         select()
@@ -235,6 +299,9 @@ fn name_editor(
                 })
                 .child(
                     text(name.clone())
+                        .w_full()
+                        .truncate()
+                        .text_center()
                         .text_size(px(10.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(p.text)),
@@ -330,6 +397,11 @@ pub fn slot(label: String, activate: impl Fn() + 'static) -> impl IntoElement {
         .border_color(rgb(p.border))
         .bg(rgb(p.sunken))
         .text_color(rgb(p.text))
+        .cursor_pointer()
+        .style_with(crate::motion::fast)
+        .hover(move |s| s.bg(rgb(p.hover)).border_color(rgb(p.strong)))
+        .active(|s| s.opacity(0.8))
+        .focus_visible(move |s| s.border_color(rgb(p.focus)))
         .px(px(3.))
         .accessibility_label(label.clone())
         .on_press(activate)
@@ -342,179 +414,82 @@ pub fn state_button(
     color: u32,
     activate: impl Fn() + 'static,
 ) -> impl IntoElement {
+    state_face(label, glyph, active, color, false).on_press(activate)
+}
+
+pub fn track_state_button(
+    label: String,
+    glyph: &'static str,
+    active: bool,
+    color: u32,
+) -> nsh_base::ButtonElement {
+    state_face(label, glyph, active, color, true)
+}
+
+fn state_face(
+    label: String,
+    glyph: &'static str,
+    active: bool,
+    color: u32,
+    track: bool,
+) -> nsh_base::ButtonElement {
     let p = palette();
     let (width, height) = match glyph {
-        "R" | "I" => (20., 18.),
-        "M" | "S" => (33., 24.),
-        "Bnc" => (36., 24.),
+        _ if track => (17., 17.),
+        "R" | "I" => (21., 19.),
+        "M" | "S" => (34., 25.),
+        "Bnc" => (34., 19.),
         _ => (23., 23.),
+    };
+    let tone = color << 8;
+    let (bg, edge, ink) = match (active, glyph) {
+        (true, "R") => (tone | 255, tone | 255, 0xffffff),
+        (true, _) => (tone | 51, tone | 92, color),
+        (false, _) => (
+            p.raised << 8 | 255,
+            p.border << 8 | 255,
+            tint(p.muted, color, 78),
+        ),
     };
     button()
         .w(px(width))
         .items_center()
         .justify_center()
         .h(px(height))
-        .rounded(px(4.))
+        .app_class(match glyph {
+            _ if track => "rounded-[3px] disabled:opacity-75 disabled:cursor-default",
+            "R" => "rounded-l",
+            "I" => "rounded-r -ml-px",
+            _ => "rounded",
+        })
         .border_1()
-        .border_color(rgb(p.border))
-        .bg(rgb(if active { color } else { p.sunken }))
-        .text_color(rgb(if active { p.canvas } else { p.muted }))
-        .accessibility_label(label)
-        .selected(active)
-        .on_press(activate)
-        .child(text(glyph).text_size(px(9.)))
-}
-pub fn menu_slot(label: String, body: impl Fn() -> AnyElement + 'static) -> impl IntoElement {
-    menu_button(label.clone(), label, None, body)
-}
-pub fn menu_button(
-    label: String,
-    value: String,
-    color: Option<u32>,
-    body: impl Fn() -> AnyElement + 'static,
-) -> impl IntoElement {
-    let p = palette();
-    let submenu = use_context::<Popup>().is_some();
-    // NSH attaches the menu's press, hover and key handlers to this node.
-    let trigger = view()
-        .focusable(true)
-        .role(AccessibilityRole::Button)
-        .h(px(if submenu { 28. } else { 25. }))
-        .justify_center()
-        .w_full()
-        .bg(rgb(color.unwrap_or(if submenu {
-            p.raised
-        } else {
-            p.face_neutral
-        })))
-        .rounded(px(4.))
-        .px(px(if submenu { 10. } else { 4. }))
-        .when(!submenu, |v| v.border_1().border_color(rgb(p.border)))
-        .app_class(format!(
-            "hover:bg-[#{:06x}] focus-visible:outline-2 aria-expanded:bg-[#{:06x}]",
-            p.hover, p.hover
-        ))
-        .label(label)
-        .child(
-            view()
-                .w_full()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .child(
-                    text(value)
-                        .min_w(px(0.))
-                        .truncate()
-                        .when(!submenu, |v| {
-                            v.font_family("Cascadia Mono")
-                                .font_weight(FontWeight::SEMIBOLD)
-                        })
-                        .text_size(px(if submenu { 12. } else { 9. }))
-                        .text_color(rgb(if color.is_some() { p.canvas } else { p.text })),
-                )
-                .child(
-                    text(if submenu { "›" } else { "⌄" })
-                        .text_size(px(if submenu { 15. } else { 9. }))
-                        .text_color(rgb(if color.is_some() { p.canvas } else { p.muted })),
-                ),
-        );
-    popup(trigger, body)
-}
-
-// A terminal action closes its whole menu chain. An outside click or Escape
-// belongs to the current NSH overlay and can still close a single submenu.
-#[derive(Clone, Copy)]
-struct Popup {
-    root: Signal<bool>,
-    query: Signal<Option<Signal<String>>>,
-    room_below: Signal<Option<f32>>,
-}
-
-pub(crate) fn search_query(query: Signal<String>) -> Option<Signal<Option<f32>>> {
-    let popup = use_context::<Popup>()?;
-    popup.query.set(Some(query));
-    cleanup(move || {
-        popup.query.try_set(None);
-    });
-    Some(popup.room_below)
-}
-
-pub fn close_popup() {
-    if let Some(popup) = use_context::<Popup>() {
-        popup.root.set(false);
-    }
-}
-
-pub fn menu_action(label: String, activate: impl Fn() + 'static) -> impl IntoElement {
-    menu_item()
-        .app_class(crate::menu::item_class())
-        .w_full()
+        .border_color(rgba(edge))
+        .bg(rgba(bg))
+        .text_color(rgb(ink))
+        .cursor_pointer()
+        .style_with(crate::motion::fast)
+        .hover(move |s| match (active, glyph) {
+            (false, "Bnc" | "❄") => s
+                .bg(rgba(tone | 51))
+                .border_color(rgba(tone | 92))
+                .text_color(rgb(color)),
+            (false, _) => s.bg(rgb(p.hover)),
+            _ => s,
+        })
+        .active(|s| s.opacity(0.8))
+        .focus_visible(move |s| s.border_color(rgb(p.focus)))
         .accessibility_label(label.clone())
-        .on_select(activate)
-        .child(text(label).flex_1().truncate())
-}
-
-pub fn popup(
-    trigger: impl IntoElement,
-    body: impl Fn() -> AnyElement + 'static,
-) -> impl IntoElement {
-    let open = signal(false);
-    let parent = use_context::<Popup>();
-    let popup = Popup {
-        root: parent.map_or(open, |parent| parent.root),
-        query: signal(None),
-        room_below: signal(None),
-    };
-    let change = move |next, reason| {
-        // Desktop overlays can receive Escape before the Command.
-        // Keep the input mounted while clearing its query.
-        if matches!(reason, OpenChangeReason::Cancel)
-            && let Some(query) = popup.query.get_untracked()
-            && query.with_untracked(|text| !text.is_empty())
-        {
-            query.set(String::new());
-            return;
-        }
-        open.set(next);
-    };
-    let panel = dynamic(move || {
-        provide_context(popup);
-        view()
-            .w(move || px((window().width.0 - 28.).clamp(1., 270.)))
-            .p(px(2.))
-            .child(body())
-    });
-    if parent.is_some() {
-        return submenu()
-            .trigger(trigger)
-            .offset(px(4.))
-            .open(move || Some(open.get()))
-            .on_open_change(move |e: &SubmenuEvent| {
-                let SubmenuEvent::OpenChange(next, reason) = e;
-                change(*next, *reason);
-            })
-            .child(panel)
-            .into_element();
-    }
-    menu()
-        .trigger(trigger)
-        .open(move || Some(open.get()))
-        .on_position(move |e: &MenuEvent| {
-            if let MenuEvent::Position(side, _, available) = e {
-                popup
-                    .room_below
-                    .set((*side == Placement::Bottom).then_some(available.height.0));
-            }
-        })
-        .on_open_change(move |e: &MenuEvent| {
-            if let MenuEvent::OpenChange(next, reason) = e {
-                change(*next, *reason);
-            }
-        })
-        .align(Align::Start)
-        .offset(px(4.))
-        .margin(px(8.))
-        .popup_class(|| Some(format!("{} max-h-[420px]", crate::menu::popup_class()).into()))
-        .child(panel)
-        .into_element()
+        .tooltip(crate::feedback::tip(text(label)))
+        .selected(active)
+        .child(
+            text(glyph)
+                .text_size(px(if track {
+                    9.
+                } else if height == 19. {
+                    10.
+                } else {
+                    11.
+                }))
+                .font_weight(FontWeight::BOLD),
+        )
 }

@@ -14,6 +14,7 @@ mod i18n;
 mod live;
 mod midi_preferences;
 mod plugin_instance;
+mod plugin_picker;
 mod plugin_routing;
 mod preferences;
 mod studio;

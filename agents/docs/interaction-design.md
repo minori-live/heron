@@ -159,6 +159,19 @@ the primary action expected by a DAW user. Opening the editor, bypassing,
 replacing, moving, and deleting are distinct commands. A `controlAlias` is a
 control-routing identity, not a replacement for the user-facing plug-in name.
 
+Studio and Live share the same insert picker. Open an empty Audio FX or
+instrument slot and browse by vendor, plug-in and channel mode. Search flattens
+this tree into individual modes with their vendor and plug-in names. The
+selected row determines the processor layout, including host-provided dual
+mono. For a replacement, use the signal **entering** the slot. Neither its
+current output nor any later processor determines the available modes.
+
+At rest the name fills the slot. Hover or keyboard focus reveals the available
+actions without changing the row height. Moving between the name and an action
+keeps the controls visible. Bypass changes the face of the entire slot. In
+Studio, dropping a processor back into the same gap leaves undo and redo intact.
+Live limits structural edits to the stopped Project layer.
+
 ## Project asset library
 
 The accepted baseline is a project asset library, not a disk-wide media manager.

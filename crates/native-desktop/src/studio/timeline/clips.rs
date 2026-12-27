@@ -1,7 +1,7 @@
 use super::Targets;
 use super::{Edit, Grid, PROJECT_SAMPLE_RATE, Session, Snapshot};
 use heron_dsp_runtime::{protocol::LiveMidiClip, tempo::TempoMap};
-use heron_native_ui::palette;
+use heron_native_ui::{motion, palette};
 use heron_project_document::{Asset, AudioClip, AudioPlacement, Channel, midi::MidiPlacement};
 use nsh_core::{element::View, prelude::*};
 use std::rc::Rc;
@@ -11,6 +11,40 @@ enum Handle {
     Move,
     Left,
     Right,
+}
+
+// Let the compositor follow the pointer across the time axis. The owning
+// lane clips vertically, and the final drop still resolves against all tracks.
+fn clip_surface(drop: impl Fn(&PanEvent) + 'static) -> View {
+    let offset = animated_value(0.);
+    let dragging = signal(false);
+    let p = palette();
+    view()
+        .relative()
+        .group_named("clip")
+        .focusable(true)
+        .w_full()
+        .h_full()
+        .overflow_hidden()
+        .rounded(px(4.))
+        .border_1()
+        .cursor(Cursor::Grab)
+        .hover(|s| s.brightness(1.08))
+        .focus_visible(move |s| {
+            s.outline(px(2.))
+                .outline_color(rgb(p.focus))
+                .outline_offset(px(-2.))
+        })
+        .active(|s| s.cursor(Cursor::Grabbing))
+        .opacity(move || if dragging.get() { 0.75_f32 } else { 1_f32 })
+        .pan_values(Some(&offset), None)
+        .bind_translate_x(&offset)
+        .on_pan_start(move |_: &PanEvent| dragging.set(true))
+        .on_pan_end(move |e: &PanEvent| {
+            offset.set(0.);
+            dragging.set(false);
+            drop(e)
+        })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -27,6 +61,12 @@ pub(super) fn regions(
     amp: f32,
 ) -> View {
     if ch.kind == "audio" {
+        let color = state
+            .mixer_settings
+            .colors
+            .get(&ch.id)
+            .copied()
+            .unwrap_or(0x4f8cff);
         let mut visible = Vec::new();
         for clip in state
             .clips
@@ -94,51 +134,44 @@ pub(super) fn regions(
             let active = s.selected_region;
             let activeid = id.clone();
             let pal = palette();
-            let mut body = view()
-                .relative()
-                .focusable(true)
-                .label(a.name.clone())
-                .w_full()
-                .h_full()
-                .overflow_hidden()
-                .rounded(px(4.))
-                .border_1()
-                .border_color(move || {
-                    rgb(if active.get() == activeid {
-                        pal.text
-                    } else {
-                        pal.accent
-                    })
-                })
-                .bg(rgb(pal.surface))
-                .on_press(move |e: &PressEvent| {
-                    sel.focus_arrangement();
-                    sel.selected.set(channel.clone());
-                    sel.select_audio_clip(Some(id.clone()));
-                    if e.clicks >= 2 {
-                        sel.panels.inspector.set(true);
-                    }
-                })
-                .on_pan_end(audio_drag(
-                    s,
-                    clip,
-                    a,
-                    index,
-                    &targets,
-                    &map,
-                    g,
-                    h,
-                    Handle::Move,
-                ))
-                .child(
-                    view().h(px(17.)).px(px(5.)).bg(rgb(pal.accent)).child(
-                        text(a.name.clone())
-                            .text_size(px(10.))
-                            .text_color(rgb(pal.canvas))
-                            .font_weight(FontWeight::SEMIBOLD),
-                    ),
-                )
-                .child(wave);
+            let mut body = clip_surface(audio_drag(
+                s,
+                clip,
+                a,
+                index,
+                &targets,
+                &map,
+                g,
+                h,
+                Handle::Move,
+            ))
+            .label(a.name.clone())
+            .border_color(move || {
+                rgba((color << 8) | if active.get() == activeid { 255 } else { 148 })
+            })
+            .hover(move |s| s.border_color(rgba((color << 8) | 209)))
+            .bg_linear_to_b()
+            .gradient_from(rgb(super::tint(pal.clip_body, color, 34)))
+            .gradient_to(rgb(super::tint(pal.clip_bottom, color, 26)))
+            .on_press(move |e: &PressEvent| {
+                sel.focus_arrangement();
+                sel.selected.set(channel.clone());
+                sel.select_audio_clip(Some(id.clone()));
+                if e.clicks >= 2 {
+                    sel.panels.inspector.set(true);
+                }
+            })
+            .child(
+                view().h(px(17.)).px(px(6.)).justify_center().child(
+                    text(a.name.clone())
+                        .truncate()
+                        .font_family("Cascadia Mono")
+                        .text_size(px(9.))
+                        .text_color(rgb(super::tint(pal.clip_ink, color, 42)))
+                        .font_weight(FontWeight::BOLD),
+                ),
+            )
+            .child(wave);
             if w > 12. {
                 body = body
                     .child(edge(
@@ -209,15 +242,8 @@ pub(super) fn regions(
                     .pointer_events(nsh_core::PointerEvents::None),
             );
             let outline = selected.clone();
-            let mut body = view()
-                .relative()
-                .focusable(true)
+            let mut body = clip_surface(midi_drag(s, clip, index, &targets, g, h, Handle::Move))
                 .label(name.clone())
-                .w_full()
-                .h_full()
-                .overflow_hidden()
-                .rounded(px(4.))
-                .border_1()
                 .border_color(move || {
                     rgb(if outline() {
                         pal.midi
@@ -235,7 +261,6 @@ pub(super) fn regions(
                         sel.open_selected_midi();
                     }
                 })
-                .on_pan_end(midi_drag(s, clip, index, &targets, g, h, Handle::Move))
                 .child(miniature(clip, g, x, w, (h - 10.).max(1.), color))
                 .child(
                     view()
@@ -246,41 +271,44 @@ pub(super) fn regions(
                         .overflow_hidden()
                         .child(
                             text(name)
+                                .truncate()
                                 .font_family("Cascadia Mono")
                                 .text_size(px(9.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(pal.text)),
                         ),
                 )
-                .child(dynamic(move || {
-                    selected().then(|| {
-                        let mut border = view()
+                .child({
+                    let visible = selected.clone();
+                    let mut border = view()
+                        .absolute()
+                        .inset_0()
+                        .rounded(px(3.))
+                        .border_1()
+                        .border_color(move || {
+                            rgba((pal.focus << 8) | if selected() { 255 } else { 0 })
+                        })
+                        .pointer_events(PointerEvents::None)
+                        .style_with(motion::fast)
+                        .opacity(move || if visible() { 1_f32 } else { 0_f32 })
+                        .group_hover_named("clip", |s| s.opacity(1.))
+                        .group_focus_visible_named("clip", |s| s.opacity(1.));
+                    for right in [false, true] {
+                        let handle = view()
                             .absolute()
-                            .top(px(0.))
-                            .bottom(px(0.))
-                            .left(px(0.))
-                            .right(px(0.))
-                            .rounded(px(3.))
-                            .border_1()
-                            .border_color(rgb(pal.midi))
-                            .pointer_events(nsh_core::PointerEvents::None);
-                        for right in [false, true] {
-                            let handle = view()
-                                .absolute()
-                                .top(px(3.))
-                                .bottom(px(3.))
-                                .w(px(2.))
-                                .rounded(px(1.))
-                                .bg(rgba(pal.text << 8 | 191));
-                            border = border.child(if right {
-                                handle.right(px(1.))
-                            } else {
-                                handle.left(px(1.))
-                            });
-                        }
-                        border
-                    })
-                }));
+                            .top(px(3.))
+                            .bottom(px(3.))
+                            .w(px(2.))
+                            .rounded(px(1.))
+                            .bg(rgba(pal.text << 8 | 191));
+                        border = border.child(if right {
+                            handle.right(px(1.))
+                        } else {
+                            handle.left(px(1.))
+                        });
+                    }
+                    border
+                });
             if w > 12. {
                 body = body
                     .child(edge(
@@ -308,9 +336,12 @@ pub(super) fn regions(
 fn edge(right: bool, drag: impl Fn(&PanEvent) + 'static) -> impl IntoElement {
     let e = view()
         .absolute()
-        .top(px(14.))
+        .top(px(0.))
         .bottom(px(0.))
-        .w(px(5.))
+        .w(px(7.))
+        .cursor(Cursor::ColResize)
+        .style_with(motion::fast)
+        .hover(|s| s.bg(rgba(0xffffff18)))
         .label(crate::i18n::message(if right {
             "Resize region end"
         } else {
@@ -557,6 +588,9 @@ fn fades(
                 .top(px(1.))
                 .w(px(6.))
                 .h(px(10.))
+                .cursor(Cursor::ColResize)
+                .style_with(motion::fast)
+                .hover(move |s| s.bg(rgb(pal.text)))
                 .bg(rgba(pal.text << 8 | 140))
                 .rounded(px(2.))
                 .label(crate::i18n::message(if out {

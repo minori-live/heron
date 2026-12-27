@@ -5,8 +5,9 @@ use crate::{
     studio::Tab,
 };
 use heron_native_ui::{
+    feedback,
     icons::{Icon, glyph},
-    palette,
+    motion, palette,
 };
 use nsh_base::button;
 use nsh_core::{
@@ -47,7 +48,7 @@ pub(super) fn header(
         .border_color(|| rgb(palette().border))
         .child(
             view().w(px(36.)).child(
-                button()
+                feedback::secondary(button())
                     .w(px(32.))
                     .h(px(24.))
                     .rounded(px(10.))
@@ -56,7 +57,6 @@ pub(super) fn header(
                     .bg(|| rgb(palette().daw_raised))
                     .items_center()
                     .justify_center()
-                    .app_class("focus-visible:outline-2 hover:opacity-80 active:opacity-70")
                     .accessibility_label(message(if live.get_untracked() {
                         "Back to Live"
                     } else {
@@ -101,6 +101,7 @@ fn navigation_item(
         }
     };
     button()
+        .group()
         .flex_shrink_0()
         .min_h(px(if secondary { 47. } else { 34. }))
         .p(px(if secondary { 10. } else { 9. }))
@@ -108,23 +109,26 @@ fn navigation_item(
         .justify_center()
         .disabled(disabled)
         .selected(selected)
-        .app_class("focus-visible:outline-2 disabled:opacity-55")
+        .border_1()
+        .border_color(rgba(0))
+        .style_with(motion::fast)
+        .focus_visible(feedback::focus_ring)
+        .disabled_style(|s| s.opacity(0.55))
         .style_with(move |s| {
             if selected() {
                 s.bg(rgb(palette().daw_raised))
-                    .border_1()
                     .border_color(rgb(palette().border))
                     .shadow_sm()
             } else {
                 s
             }
         })
-        .hover(move |s| {
-            if !disabled && !selected() {
-                s.bg(rgb(palette().daw_hover))
-            } else {
-                s
-            }
+        .hover(move |s| s.style_when(move || !disabled && !selected(), |s| s.bg(feedback::fill)))
+        .active(move |s| {
+            s.style_when(
+                move || !disabled && !selected(),
+                |s| s.bg(|| rgb(palette().daw_hover)),
+            )
         })
         .accessibility_label(message(label))
         .on_press(select)
@@ -161,7 +165,13 @@ fn navigation_item(
                                         FontWeight::MEDIUM
                                     })
                                 })
-                                .text_color(move || rgb(ink())),
+                                .text_color(move || rgb(ink()))
+                                .style_with(motion::fast)
+                                .group_hover(move |s| {
+                                    s.style_when(!disabled, |s| {
+                                        s.text_color(|| rgb(palette().daw_text))
+                                    })
+                                }),
                         )
                         .child(description.map(|hint| {
                             text(move || message(hint))

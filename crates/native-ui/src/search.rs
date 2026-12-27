@@ -7,16 +7,22 @@ use nsh_core::{element::input, keymap::When, prelude::*};
 pub(crate) fn field_class() -> String {
     let p = palette();
     format!(
-        "h-[28px] shrink-0 px-2 rounded border border-[#{:06x}] focus:border-[#{:06x}] bg-[#{:06x}] text-[12px] text-[#{:06x}]",
-        p.strong, p.action, p.sunken, p.text
+        "h-[28px] shrink-0 px-2 rounded border border-[#{:06x}] focus:border-[#{:06x}] bg-[#{:06x}] text-[12px] text-[#{:06x}] {}",
+        p.strong,
+        p.action,
+        p.sunken,
+        p.text,
+        crate::menu::transition()
     )
 }
 
 pub(crate) fn row_class() -> String {
     let p = palette();
     format!(
-        "h-[28px] justify-center px-2 rounded focus:bg-[#{:06x}] hover:bg-[#{:06x}]",
-        p.hover, p.hover
+        "h-[28px] justify-center px-2 rounded focus:bg-[#{:06x}] hover:bg-[#{:06x}] {}",
+        p.hover,
+        p.hover,
+        crate::menu::transition()
     )
 }
 
@@ -131,7 +137,7 @@ pub fn menu(
         })
 }
 
-fn folded(value: &str) -> String {
+pub fn folded(value: &str) -> String {
     value
         .chars()
         .map(|c| match c {

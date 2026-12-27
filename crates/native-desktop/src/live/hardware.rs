@@ -453,27 +453,11 @@ pub(super) fn choices(s: Rc<Session>, w: Workspace) -> impl IntoElement {
             "Choose the physical output saved with this Live document.",
             view()
                 .gap(px(12.))
-                .child(
-                    view().items_start().child(
-                        nsh_base::button()
-                            .min_h(px(40.))
-                            .justify_center()
-                            .accessibility_label(message("Refresh devices"))
-                            .disabled(move || busy.get() || d.scanning.get())
-                            .on_press(move || d.refresh(refresh.clone()))
-                            .child(
-                                text(move || {
-                                    message(if d.scanning.get() {
-                                        "Scanning…"
-                                    } else {
-                                        "Refresh devices"
-                                    })
-                                })
-                                .text_size(px(8.))
-                                .text_color(rgb(palette().action)),
-                            ),
-                    ),
-                )
+                .child(crate::devices::refresh_button(
+                    d.scanning,
+                    move || busy.get(),
+                    move || d.refresh(refresh.clone()),
+                ))
                 .child(d.device(false)),
         ))
         .child(section(

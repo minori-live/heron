@@ -27,6 +27,8 @@ struct Probe {
 }
 #[derive(Deserialize)]
 struct Module {
+    #[serde(default)]
+    vendor: String,
     classes: Vec<Class>,
 }
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -34,6 +36,8 @@ struct Module {
 pub(crate) struct Class {
     pub(crate) class_id: String,
     pub(crate) name: String,
+    #[serde(default)]
+    pub(crate) vendor: String,
     pub(crate) categories: Vec<String>,
     #[serde(default)]
     pub(crate) supported_audio_modes: Vec<PluginAudioMode>,
@@ -108,7 +112,16 @@ fn run_probe(path: &Path, helper: &Path, soft: bool) -> Result<Vec<Class>, Strin
     if result.module.classes.is_empty() {
         return Err("No audio plug-in class in this module".into());
     }
-    Ok(result.module.classes)
+    let Module {
+        vendor,
+        mut classes,
+    } = result.module;
+    for class in &mut classes {
+        if class.vendor.trim().is_empty() {
+            class.vendor.clone_from(&vendor);
+        }
+    }
+    Ok(classes)
 }
 
 pub(crate) fn format(path: &Path) -> Result<PluginFormat, String> {

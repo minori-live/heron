@@ -3,19 +3,49 @@
 use crate::palette;
 use nsh_core::prelude::*;
 
+pub fn transition() -> &'static str {
+    if nsh_core::element::reduce_motion() {
+        ""
+    } else {
+        "transition duration-[120ms] ease-out"
+    }
+}
+
+pub fn starting_class() -> Option<SharedString> {
+    (!nsh_core::element::reduce_motion()).then(|| "opacity-0 -translate-y-[2px]".into())
+}
+
+pub fn picker_class() -> String {
+    let p = palette();
+    format!(
+        "p-[5px] rounded-[10px] border border-[#{:06x}] bg-[#{:06x}] text-[#{:06x}] shadow-lg {}",
+        p.strong,
+        if dark() { 0x22252e } else { 0xffffff },
+        p.text,
+        transition()
+    )
+}
+
 pub fn popup_class() -> String {
     let p = palette();
     format!(
-        "min-w-[224px] max-w-[380px] p-1 rounded-lg border border-[#{:06x}] bg-[#{:06x}] text-[#{:06x}] shadow-lg",
-        p.strong, p.raised, p.text
+        "min-w-[224px] max-w-[380px] p-1 rounded-lg border border-[#{:06x}] bg-[#{:06x}] text-[#{:06x}] shadow-lg {}",
+        p.strong,
+        p.raised,
+        p.text,
+        transition()
     )
 }
 
 pub fn item_class() -> String {
     let p = palette();
     format!(
-        "flex-row items-center min-h-[28px] px-[10px] rounded text-[12px] text-[#{:06x}] hover:bg-[#{:06x}] focus:bg-[#{:06x}] aria-expanded:bg-[#{:06x}] disabled:opacity-50",
-        p.text, p.hover, p.hover, p.hover
+        "flex-row items-center min-h-[28px] px-[10px] rounded text-[12px] text-[#{:06x}] hover:bg-[#{:06x}] focus:bg-[#{:06x}] aria-expanded:bg-[#{:06x}] disabled:opacity-50 {}",
+        p.text,
+        p.hover,
+        p.hover,
+        p.hover,
+        transition()
     )
 }
 

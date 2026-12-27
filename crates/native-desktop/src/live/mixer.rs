@@ -1,7 +1,7 @@
 use super::{
     Session,
     controls::{Sheet, Workspace},
-    labels,
+    labels, slots,
     worker::State,
 };
 use crate::{app::action, i18n::message};
@@ -93,10 +93,17 @@ fn continuous(s: Rc<Session>, state: &State, field: Field, name: String) -> AnyE
             });
         }
     };
+    let post_pan = matches!(&field, Field::SendLevelDb { id }
+        if state.rig.sends.iter().any(|send| &send.id == id && send.tap == SendTap::PostPan));
     let commit = s.clone();
     let end = move |n| commit.set(field.clone(), Some(FieldValue::Scalar(n)));
     if target == ParameterTargetKind::MixerSend {
-        strip::send_level(name, initial, palette().midi, change, end).into_element()
+        let color = if post_pan {
+            palette().meter
+        } else {
+            palette().action
+        };
+        strip::send_level(name, initial, color, change, end).into_element()
     } else if token == 1 {
         strip::pan(name, initial, change, end).into_element()
     } else {
@@ -171,7 +178,30 @@ fn channel_strip(
         c.kind,
         ChannelKind::Master | ChannelKind::Output | ChannelKind::Aux
     );
-    let input = if fixed {
+    let (instrument, inserts) = slots::strip_slots(s.clone(), state, w, c);
+    let input = if let Some(instrument) = instrument {
+        // Keep MIDI routing reachable while the input slot hosts the instrument.
+        view()
+            .gap(px(2.))
+            .child(
+                heron_native_ui::feedback::ghost(nsh_base::button())
+                    .h(px(16.))
+                    .rounded(px(4.))
+                    .px(px(3.))
+                    .justify_center()
+                    .accessibility_label(format!("{} · {}", message("Input routing"), input))
+                    .tooltip(heron_native_ui::feedback::tip(text(input.clone())))
+                    .on_press(open(w, c.id.clone(), Sheet::Routing))
+                    .child(
+                        text(input)
+                            .text_size(px(9.))
+                            .text_color(rgb(p.subtle))
+                            .truncate(),
+                    ),
+            )
+            .child(instrument)
+            .into_element()
+    } else if fixed {
         strip::indicator(message(match c.kind {
             ChannelKind::Master => "Global",
             ChannelKind::Output => "Mix bus",
@@ -210,79 +240,13 @@ fn channel_strip(
             strip::menu_button(label, input, None, routing).into_element()
         }
     };
-    let mut inserts = view().gap(px(2.));
-    for plug in state.rig.plugins.iter().filter(|pl| pl.channel == c.id) {
-        let name = plug
-            .locator
-            .artifact_path
-            .strip_prefix("builtin:")
-            .map(str::to_owned)
-            .unwrap_or_else(|| {
-                std::path::Path::new(&plug.locator.artifact_path)
-                    .file_stem()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| plug.locator.native_id.clone())
-            });
-        let edit = s.clone();
-        let id = plug.id.clone();
-        let channel = c.id.clone();
-        inserts = inserts.child(
-            view()
-                .flex_row()
-                .gap(px(2.))
-                .child(switch(
-                    s.clone(),
-                    state,
-                    Field::PluginEnabled {
-                        id: plug.id.clone(),
-                    },
-                    format!("{name} · {}", message("Enabled")),
-                    "⏻",
-                    p.meter,
-                ))
-                .child(view().flex_1().child(strip::slot(name, move || {
-                    w.channel.set(channel.clone());
-                    w.sheet.set(Some(Sheet::Parameters));
-                    let id = id.clone();
-                    edit.run(move |s| async move { super::parameters::inspect(&s, id).await })
-                }))),
-        );
-    }
-    if c.kind == ChannelKind::Master {
-        inserts = inserts.child(strip::indicator(message("No insert")));
-    } else if project {
-        inserts = inserts.child(strip::empty_slot(
-            message("Add plug-in"),
-            false,
-            open(w, c.id.clone(), Sheet::Insert),
-        ));
-    }
-    let mut sends = view().gap(px(2.));
+    let mut sends = view().gap(px(1.));
     for send in state.rig.sends.iter().filter(|x| x.source == c.id) {
-        let name = labels::channel(&state.rig, &send.destination).to_string();
-        sends = sends.child(
-            view()
-                .flex_row()
-                .gap(px(2.))
-                .items_center()
-                .child(continuous(
-                    s.clone(),
-                    state,
-                    Field::SendLevelDb {
-                        id: send.id.clone(),
-                    },
-                    format!("{name} · {}", message("Send dB")),
-                ))
-                .child(
-                    view()
-                        .flex_1()
-                        .child(strip::slot(name, open(w, c.id.clone(), Sheet::Routing))),
-                ),
-        );
+        sends = sends.child(routes::send_row(s.clone(), state, w, send));
     }
     if project && !matches!(c.kind, ChannelKind::Output | ChannelKind::Master) {
         sends = sends.child(strip::popup(
-            strip::empty_slot(format!("{} · {}", message("Add send"), c.name), true, || {}),
+            strip::empty_slot(format!("{} · {}", message("Add send"), c.name), true),
             routes::destination_menu(s.clone(), w, c.id.clone(), true),
         ));
     }
@@ -388,7 +352,7 @@ fn channel_strip(
         color,
         selected: w.channel.get() == channel,
         input,
-        inserts: inserts.into_element(),
+        inserts,
         sends: sends.into_element(),
         output,
         pan,
@@ -401,6 +365,9 @@ fn channel_strip(
         select: Rc::new(move || w.channel.set(channel.clone())),
     };
     let has_inserts = c.kind != ChannelKind::Master;
+    let rack_available = has_inserts
+        && (project
+            || (state.running && state.rig.plugins.iter().any(|slot| slot.channel == c.id)));
     let can_delete = project
         && has_inserts
         && (c.kind != ChannelKind::Output
@@ -421,7 +388,7 @@ fn channel_strip(
                 let mut v = view()
                     .gap_1()
                     .child(text(name.clone()).text_xs())
-                    .child(has_inserts.then(|| {
+                    .child(rack_available.then(|| {
                         strip::menu_action(
                             message("Plug-in rack"),
                             open(w, menu_channel.clone(), Sheet::Insert),
@@ -584,7 +551,7 @@ pub(super) fn panel(s: Rc<Session>, state: &State, w: Workspace) -> impl IntoEle
                     .rig
                     .plugins
                     .iter()
-                    .filter(|pl| pl.channel == c.id)
+                    .filter(|pl| pl.channel == c.id && !pl.instrument)
                     .count()
             })
             .max()

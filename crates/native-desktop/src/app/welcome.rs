@@ -1,6 +1,11 @@
 use super::{Destination, Shell};
 use crate::i18n::message;
-use heron_native_ui::{brand::logo, palette};
+use heron_native_ui::{
+    brand::logo,
+    feedback,
+    icons::{Icon, glyph},
+    motion, palette,
+};
 use nsh_base::button;
 use nsh_core::{
     element::{ImageSrc, set_color_scheme, svg},
@@ -122,13 +127,11 @@ pub(super) fn setup(
                     } else {
                         "Continue"
                     });
-                    button()
+                    feedback::primary(button())
                         .h(px(24.))
                         .px(px(20.))
                         .rounded(px(16.))
                         .bg(|| rgb(palette().emphasis))
-                        .hover(|s| s.bg(rgb(palette().emphasis_hover)))
-                        .app_class("active:opacity-75 disabled:opacity-45 focus-visible:outline-2")
                         .items_center()
                         .justify_center()
                         .disabled(move || busy.get() || consent.get().is_err())
@@ -168,51 +171,157 @@ pub(super) fn atmosphere(illustrated: bool) -> impl IntoElement {
     dynamic(move || {
         let b = window();
         let w = b.width.0.max(1.);
-        let h = (b.height.0 - 36.).max(1.);
+        let h = (b.height.0 - 38.).max(1.);
         let p = palette();
-        let wave = include_str!("welcome-wave.svg")
-            .replace("SIGNAL", &format!("#{:06x}", p.action))
-            .replace(
-                "<svg ",
-                &format!(
-                    r#"<svg x="{}" y="{}" preserveAspectRatio="none" "#,
-                    -w * 0.03,
-                    if w <= 900. { 335. } else { h * 0.68 }
-                ),
-            )
-            .replace(
-                "width=\"760\" height=\"220\"",
-                &format!(
-                    r#"width="{}" height="{}""#,
-                    (w * 0.61).min(840.),
-                    (h * 0.29).max(180.)
-                ),
-            );
-        let illustration = if illustrated {
-            let playhead = if w <= 900. { 346. } else { h * 0.7 };
+        let rings = if illustrated {
+            let radius = (w * 0.18).min(260.);
             format!(
-                r##"<g fill="none" stroke="#{edge:06x}" opacity=".14" transform="translate({cx},{cy})"><circle r="48"/><circle r="128"/><circle r="202"/></g>{wave}<g fill="#{ink:06x}" opacity=".52" transform="translate({x},{playhead})"><circle r="4"/><rect width="1" height="190"/></g>"##,
+                r##"<g fill="none" stroke="#{edge:06x}" opacity=".14" transform="translate({cx},{cy})"><circle r="{inner}"/><circle r="{middle}"/><circle r="{radius}"/></g>"##,
                 edge = p.strong,
-                ink = p.action,
-                x = w * 0.046,
                 cx = w * 0.34,
-                cy = h * 0.08
+                cy = h * 0.08,
+                inner = radius * 0.24,
+                middle = radius * 0.64,
             )
         } else {
             String::new()
         };
         let markup = format!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><defs><radialGradient id="a" cx=".16" cy=".22" r=".62"><stop stop-color="#{a:06x}" stop-opacity=".13"/><stop offset="1" stop-color="#{a:06x}" stop-opacity="0"/></radialGradient><radialGradient id="b" cx=".6" cy="1" r=".7"><stop stop-color="#{m:06x}" stop-opacity=".11"/><stop offset="1" stop-color="#{m:06x}" stop-opacity="0"/></radialGradient></defs><rect width="100%" height="100%" fill="url(#a)"/><rect width="100%" height="100%" fill="url(#b)"/>{illustration}</svg>"##,
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">
+              <defs>
+                <radialGradient id="audio" cx="0" cy="0" r=".7" gradientTransform="translate(.16 .22) scale(.48 .7)">
+                  <stop stop-color="#{a:06x}" stop-opacity=".13"/><stop offset="1" stop-color="#{a:06x}" stop-opacity="0"/>
+                </radialGradient>
+                <radialGradient id="record" cx="0" cy="0" r=".7" gradientTransform="translate(.9 .78) scale(.4 .6)">
+                  <stop stop-color="#{r:06x}" stop-opacity=".09"/><stop offset="1" stop-color="#{r:06x}" stop-opacity="0"/>
+                </radialGradient>
+                <radialGradient id="midi" cx="0" cy="0" r=".7" gradientTransform="translate(.46 1) scale(.56 .7)">
+                  <stop stop-color="#{m:06x}" stop-opacity=".12"/><stop offset="1" stop-color="#{m:06x}" stop-opacity="0"/>
+                </radialGradient>
+              </defs>
+              <rect width="100%" height="100%" fill="url(#midi)"/>
+              <rect width="100%" height="100%" fill="url(#record)"/>
+              <rect width="100%" height="100%" fill="url(#audio)"/>
+              {rings}
+            </svg>"##,
             a = p.action,
+            r = p.record,
             m = p.midi
         );
-        svg(ImageSrc::svg_markup(&markup))
+        view()
             .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .w(px(w))
-            .h(px(h))
+            .inset_0()
+            .overflow_hidden()
+            .pointer_events(PointerEvents::None)
+            .child(
+                svg(ImageSrc::svg_markup(&markup))
+                    .absolute()
+                    .w(px(w))
+                    .h(px(h)),
+            )
+            .child(illustrated.then(|| wave(w, h)))
     })
+}
+
+// Keep both SVG layers cached. NSH's animator moves the playhead and pulses
+// the soft trace independently, without a per-frame callback or SVG parse.
+fn wave(w: f32, h: f32) -> impl IntoElement {
+    let (left, top, width, height) = if w <= 900. {
+        (-w * 0.03, 300., w, 220.)
+    } else {
+        let height = (h * 0.29).max(180.);
+        (-w * 0.03, h * 0.98 - height, (w * 0.61).min(840.), height)
+    };
+    let p = palette();
+    let markup = include_str!("welcome-wave.svg")
+        .replace("WIDTH", &width.to_string())
+        .replace("HEIGHT", &height.to_string())
+        .replace("SIGNAL", &format!("#{:06x}", p.action))
+        .replace("EDGE", &format!("#{:06x}", p.strong));
+    let layer = |front, back| {
+        svg(ImageSrc::svg_markup(
+            &markup.replace("FRONT", front).replace("BACK", back),
+        ))
+        .absolute()
+        .w(px(width))
+        .h(px(height))
+    };
+    let running = computed(|| {
+        !reduce_motion()
+            && nsh_core::element::desktop::window_state()
+                .is_none_or(|state| state.visible && !state.minimized)
+    });
+    let position = animated_value(380.);
+    let beat = animated_value(0.);
+    let sweep = Animation::timing(
+        &position,
+        720.,
+        Timing::new(8000., Easing::Linear).frame_rate(60.),
+    )
+    .looped(None);
+    let pulse = Animation::timing(
+        &beat,
+        1.,
+        Timing::new(2000., Easing::Linear).frame_rate(30.),
+    )
+    .looped(None);
+    let x = position.interpolate(&[0., 760.], &[0., width]);
+    let beats = [
+        0., 0.04, 0.16, 0.25, 0.29, 0.41, 0.5, 0.54, 0.66, 0.75, 0.79, 0.91, 1.,
+    ];
+    let lift = beat.interpolate(
+        &beats,
+        &[0., -5., 1., 0., 3.5, -1., 0., -4., 1., 0., 3., -1., 0.],
+    );
+    let glow = beat.interpolate(
+        &beats,
+        &[
+            0.36, 0.56, 0.38, 0.36, 0.49, 0.38, 0.36, 0.51, 0.38, 0.36, 0.48, 0.38, 0.36,
+        ],
+    );
+    effect(move || {
+        if running.get() {
+            position.set(20.);
+            sweep.start();
+            pulse.start();
+        } else {
+            position.set(380.);
+            beat.set(0.);
+        }
+        let sweep = sweep.clone();
+        let pulse = pulse.clone();
+        cleanup(move || {
+            sweep.stop();
+            pulse.stop()
+        });
+    });
+    view()
+        .absolute()
+        .left(px(left))
+        .top(px(top))
+        .w(px(width))
+        .h(px(height))
+        .opacity(0.42)
+        .child(layer("0", "1").bind_translate_y(&lift).bind_opacity(&glow))
+        .child(layer("1", "0"))
+        .child(
+            view()
+                .absolute()
+                .top(px(height * 0.05))
+                .bind_translate_x(&x)
+                .w(px(1.))
+                .h(px(height * 0.9))
+                .bg(rgb(p.action_hover))
+                .child(
+                    view()
+                        .absolute()
+                        .top(px(-5.))
+                        .left(px(-4.5))
+                        .size(px(10.))
+                        .rounded(px(5.))
+                        .bg(rgb(p.action_hover)),
+                ),
+        )
 }
 
 pub(super) fn recent(shell: Rc<Shell>) -> impl IntoElement {
@@ -225,6 +334,7 @@ pub(super) fn recent(shell: Rc<Shell>) -> impl IntoElement {
                 .w_full()
                 .rounded(px(16.))
                 .border_1()
+                .border_dashed()
                 .border_color(|| rgb(palette().border))
                 .bg(|| rgb(palette().raised))
                 .p(px(18.))
@@ -238,42 +348,85 @@ pub(super) fn recent(shell: Rc<Shell>) -> impl IntoElement {
                 )
                 .into_element();
         }
-        view()
-            .gap_1()
+        scroll()
+            .w_full()
+            .max_h(|| px((window().height.0 * 0.31).min(260.)))
             .child(
-                paths
-                    .into_iter()
-                    .take(5)
-                    .map(|path| {
-                        let open = shell.clone();
-                        let name = path
-                            .file_stem()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .into_owned();
-                        let location = path.display().to_string();
-                        button()
-                            .w_full()
-                            .p(px(5.))
-                            .on_press(move || open.request(Destination::Open(path.clone())))
-                            .child(
-                                view()
-                                    .w_full()
-                                    .gap_1()
-                                    .child(
-                                        text(name)
-                                            .text_size(px(14.))
-                                            .font_weight(FontWeight::SEMIBOLD),
-                                    )
-                                    .child(
-                                        text(location)
-                                            .truncate()
-                                            .text_size(px(11.))
-                                            .text_color(|| rgb(palette().subtle)),
-                                    ),
-                            )
-                    })
-                    .collect::<Vec<_>>(),
+                view().gap(px(6.)).p(px(2.)).child(
+                    paths
+                        .into_iter()
+                        .map(|path| {
+                            let open = shell.clone();
+                            let name = path
+                                .file_stem()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .into_owned();
+                            let location = path.display().to_string();
+                            let p = palette();
+                            let mut arrow = view().style_with(motion::fast).child(glyph(
+                                Icon::ArrowRight,
+                                17.,
+                                p.faint,
+                            ));
+                            if !reduce_motion() {
+                                arrow = arrow
+                                    .group_hover(|s| s.translate_x(px(3.)))
+                                    .group_focus_visible(|s| s.translate_x(px(3.)));
+                            }
+                            button()
+                                .group()
+                                .cursor_pointer()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(12.))
+                                .w_full()
+                                .px(px(10.))
+                                .py(px(11.))
+                                .rounded(px(10.))
+                                .border_1()
+                                .border_color(rgba(0))
+                                .style_with(motion::fast)
+                                .hover(move |s| s.bg(rgb(p.raised)).border_color(rgb(p.border)))
+                                .active(move |s| s.bg(rgb(p.hover)))
+                                .focus_visible(feedback::focus_ring)
+                                .accessibility_label(name.clone())
+                                .tooltip(feedback::tip(text(location.clone())))
+                                .on_press(move || open.request(Destination::Open(path.clone())))
+                                .child(
+                                    view()
+                                        .size(px(34.))
+                                        .flex_shrink_0()
+                                        .items_center()
+                                        .justify_center()
+                                        .border_1()
+                                        .border_color(rgb(p.border))
+                                        .rounded(px(10.))
+                                        .bg(rgb(p.raised))
+                                        .child(glyph(Icon::Folder, 17., p.subtle)),
+                                )
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .min_w(px(0.))
+                                        .gap(px(3.))
+                                        .child(
+                                            text(name)
+                                                .truncate()
+                                                .text_size(px(14.))
+                                                .font_weight(FontWeight::SEMIBOLD),
+                                        )
+                                        .child(
+                                            text(location)
+                                                .truncate()
+                                                .text_size(px(12.))
+                                                .text_color(rgb(p.faint)),
+                                        ),
+                                )
+                                .child(arrow)
+                        })
+                        .collect::<Vec<_>>(),
+                ),
             )
             .into_element()
     })

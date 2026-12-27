@@ -249,6 +249,7 @@ pub fn HeronSession(props: SessionProps, cx: Scope<SessionEvent>) -> impl IntoEl
     };
     let status = signal(String::new());
     crate::i18n::restore();
+    crate::plugin_picker::prepare();
     heron_native_ui::brand::register_fonts();
     let appearance = welcome::restore_appearance();
     let onboarded =

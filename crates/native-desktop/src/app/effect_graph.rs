@@ -386,7 +386,7 @@ fn chart(graph: Rc<Snapshot>, camera: Signal<(f32, f32, f32)>) -> impl IntoEleme
                         .items_center()
                         .gap(px(3.))
                         .label(description.clone())
-                        .tooltip(text(description).into_element())
+                        .tooltip(heron_native_ui::feedback::tip(text(description)))
                         .child(
                             view()
                                 .w(px(radius * 2.))

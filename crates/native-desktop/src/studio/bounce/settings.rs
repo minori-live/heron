@@ -8,7 +8,7 @@ use heron_dsp_runtime::{
     protocol::{BounceChannelMode, BounceDither, BounceEncoding, BounceNormalization},
     tempo::TempoMap,
 };
-use heron_native_ui::{form_choice, palette};
+use heron_native_ui::{feedback, form_choice, motion, palette};
 use nsh_core::{
     element::{View, input},
     prelude::*,
@@ -422,14 +422,9 @@ fn help(value: String) -> impl IntoElement {
 }
 
 fn tail_option(include: Signal<bool>) -> impl IntoElement {
-    nsh_base::checkbox().checked(include)
+    feedback::checkbox(move || include.get())
         .on_change(move |checked: &bool| include.set(*checked))
         .accessibility_label(message("Include plug-in tails"))
-        .flex_row().items_start().gap(px(8.))
-        .indicator_style(move |s| s.bg(if include.get(){rgb(palette().action)}else{rgb(palette().sunken)}).size(px(14.)).mt(px(2.)).rounded(px(4.)).border_1()
-            .border_color(rgb(palette().strong)).items_center().justify_center())
-        .indicator(text(move || if include.get() { "✓" } else { "" })
-            .text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(|| rgb(palette().action_text)))
         .child(view().flex_1().min_w(px(0.)).gap(px(4.))
             .child(caption("Include plug-in tails").text_size(px(9.)).line_height(px(14.)).font_weight(FontWeight::SEMIBOLD))
             .child(caption("Continue rendering after the end bar for reverb, delay, and other effect decay.").text_size(px(7.)).line_height(px(10.5)).text_color(||rgb(palette().subtle))))
@@ -529,7 +524,9 @@ fn number_field(
             .bg(|| rgb(palette().daw_raised))
             .text_size(px(9.))
             .text_color(|| rgb(palette().text))
-            .app_class("focus-visible:outline-2")
+            .style_with(motion::fast)
+            .hover(|s| s.bg(|| rgb(palette().surface)))
+            .focus_visible(feedback::focus_ring)
             .value(value)
             .on_key_press(move |key: &str| {
                 if key == "Escape" {

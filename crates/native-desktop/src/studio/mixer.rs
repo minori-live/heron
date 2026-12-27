@@ -36,6 +36,11 @@ pub(crate) fn console(s: Rc<Session>) -> impl IntoElement {
         // Remount parameter readouts from the committed snapshot when a gesture settles.
         let busy = s.busy.get();
         let channels = ordered(&state);
+        let selected = channels
+            .iter()
+            .find(|c| c.id == selected)
+            .or_else(|| channels.first())
+            .map_or("", |ch| ch.id.as_str());
         let layout = surface::Layout {
             inserts: channels
                 .iter()
@@ -65,7 +70,7 @@ pub(crate) fn console(s: Rc<Session>) -> impl IntoElement {
         let insert_drag = plugins::InsertDrag::new();
         let strips = channels
             .into_iter()
-            .map(|ch| channel_strip(s.clone(), &state, ch, layout, &selected, &insert_drag))
+            .map(|ch| channel_strip(s.clone(), &state, ch, layout, selected, &insert_drag))
             .collect();
         Some(
             view()

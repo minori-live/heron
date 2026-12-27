@@ -1,4 +1,5 @@
 use super::*;
+use heron_native_ui::feedback;
 use nsh_base::button;
 fn control(
     label: &'static str,
@@ -7,7 +8,7 @@ fn control(
     callback: impl Fn() + 'static,
 ) -> impl IntoElement {
     let p = palette();
-    button()
+    feedback::ghost(button())
         .h(px(23.))
         .px(px(8.))
         .rounded(px(4.))
@@ -36,16 +37,13 @@ pub(super) fn toolbar(s: Rc<Session>) -> impl IntoElement {
             .collect(),
         move || SNAPS[r.snap.get()].0.to_string(),
         move |value| {
-            row()
+            feedback::select_trigger(row())
                 .w(px(112.))
                 .h(px(23.))
                 .px(px(8.))
                 .flex_row()
                 .items_center()
                 .rounded(px(4.))
-                .bg(rgb(p.surface))
-                .border_1()
-                .border_color(rgb(p.border))
                 .child(
                     text(move || value.get())
                         .flex_1()
@@ -159,7 +157,7 @@ pub(super) fn toolbar(s: Rc<Session>) -> impl IntoElement {
                                     let id = c.id.clone();
                                     let selected = id.clone();
                                     let is_active = active.get() == selected;
-                                    button()
+                                    feedback::ghost(button())
                                         .h(px(22.))
                                         .pr(px(7.))
                                         .rounded(px(4.))

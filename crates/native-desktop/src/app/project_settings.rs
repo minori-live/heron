@@ -3,7 +3,7 @@ use crate::{
     document::{Edit, Snapshot},
     i18n::message,
 };
-use heron_native_ui::palette;
+use heron_native_ui::{feedback, motion, palette};
 use heron_project_document::StudioConfiguration;
 use nsh_base::button;
 use nsh_core::{
@@ -140,14 +140,13 @@ pub(super) fn panel(shell: Rc<Shell>) -> impl IntoElement {
     .text_size(px(9.))
     .text_color(|| rgb(palette().emphasis_text))
     .font_weight(FontWeight::SEMIBOLD);
-    let save = button()
+    let save = feedback::primary(button())
         .min_h(px(24.))
         .rounded(px(20.))
         .px(px(20.))
         .bg(|| rgb(palette().emphasis))
         .disabled(move || busy.get() || !has_changes() || draft.values().is_none())
         .accessibility_label(message("Save changes"))
-        .app_class("disabled:opacity-55 focus-visible:outline-2 hover:opacity-90 active:opacity-75")
         .items_center()
         .justify_center()
         .on_press(apply)
