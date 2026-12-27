@@ -291,6 +291,7 @@ pub fn HeronSession(props: SessionProps, cx: Scope<SessionEvent>) -> impl IntoEl
     let live_open = signal(false);
     let live_session = crate::live::session(
         Arc::clone(&session),
+        editor.clone(),
         status,
         live_ready,
         live_open,
@@ -381,7 +382,10 @@ pub fn HeronSession(props: SessionProps, cx: Scope<SessionEvent>) -> impl IntoEl
             recovering_device,
             status,
         ))
-        .child(editor::editor_window(editor.clone()))
+        .child(editor::editor_window(
+            editor.clone(),
+            Rc::downgrade(&studio),
+        ))
         .child(crate::analysis::window(
             session,
             analysis_busy,

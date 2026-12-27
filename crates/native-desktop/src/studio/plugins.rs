@@ -14,6 +14,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
 };
+mod editor_routing;
 mod picker;
 #[cfg(test)]
 mod tests;
@@ -27,6 +28,13 @@ struct Instance {
     latency: u32,
     tail: Option<u32>,
     baseline: [u8; 32],
+    keep_when_frozen: bool,
+}
+
+impl Instance {
+    fn matches(&self, slot: &StudioPlugin) -> bool {
+        self.state_id == slot.state_id && self.audio == slot.slot.audio
+    }
 }
 
 #[derive(Default)]
@@ -71,18 +79,15 @@ impl Rack {
             .get(slot_id)
             .map(|instance| instance.handle.clone())
     }
-    pub(super) fn keeps(&self, handle: &str, state: &Snapshot, rate: u32) -> bool {
-        let Ok(state) = super::freeze::playback(state) else {
-            return false;
-        };
-        let active = self.active.borrow();
-        state.plugins.iter().any(|p| {
-            active.get(&p.slot.id).is_some_and(|v| {
-                v.handle == handle
-                    && v.state_id == p.state_id
-                    && v.rate == rate
-                    && v.audio == p.slot.audio
-            })
+    pub(super) fn retires(&self, handle: &str, state: &Snapshot, rate: u32) -> bool {
+        // Never dismiss an editor belonging to Analysis on a Studio graph change.
+        self.active.borrow().iter().any(|(id, instance)| {
+            instance.handle == handle
+                && (instance.rate != rate
+                    || !state
+                        .plugins
+                        .iter()
+                        .any(|p| &p.slot.id == id && instance.matches(p)))
         })
     }
     async fn candidate(
@@ -118,10 +123,18 @@ impl Rack {
                         }
                         Err(error) => return Err(format!("{}: {error}", data.name)),
                     };
-                    let state = if let Some(active) = current {
-                        plugin_instance::state(audio, &active.handle).await?
+                    let (state, pending_baseline) = if let Some(active) = current {
+                        // Rebuilding a processor at another sample rate is not a
+                        // save. Preserve edits made in the editor before playback.
+                        let state = plugin_instance::state(audio, &active.handle).await?;
+                        let changed =
+                            state_digest(&state).map_err(|e| e.to_string())? != active.baseline;
+                        (state, changed.then_some(active.baseline))
                     } else {
-                        doc.plugin_state(data.id.clone(), state.revision).await?
+                        (
+                            doc.plugin_state(data.id.clone(), state.revision).await?,
+                            None,
+                        )
                     };
                     let handle = format!("{operation}-p{i}");
                     let (latency, tail) = match plugin_instance::load(
@@ -155,7 +168,8 @@ impl Rack {
                         audio: data.audio.clone(),
                         latency,
                         tail,
-                        baseline,
+                        baseline: pending_baseline.unwrap_or(baseline),
+                        keep_when_frozen: false,
                     }
                 };
                 candidate.plugins.push(LivePluginInstance {
@@ -211,10 +225,11 @@ impl Rack {
         let slot = selected.plugins.first_mut().ok_or("Missing plug-in slot")?;
         if let Some(instance) = self
             .active
-            .borrow()
-            .get(id)
-            .filter(|a| a.state_id == slot.state_id && a.audio == slot.slot.audio)
+            .borrow_mut()
+            .get_mut(id)
+            .filter(|a| a.matches(slot))
         {
+            instance.keep_when_frozen = true;
             return Ok(instance.handle.clone());
         }
         slot.enabled = true;
@@ -236,7 +251,8 @@ impl Rack {
         if let Some(reason) = candidate.unavailable.remove(id) {
             return Err(reason);
         }
-        let instance = candidate.slots.remove(id).ok_or("Inactive plug-in slot")?;
+        let mut instance = candidate.slots.remove(id).ok_or("Inactive plug-in slot")?;
+        instance.keep_when_frozen = true;
         let handle = instance.handle.clone();
         if let Some(old) = self.active.borrow_mut().insert(id.into(), instance) {
             self.retired.borrow_mut().insert(old.handle);
@@ -255,11 +271,10 @@ impl Rack {
             .borrow()
             .iter()
             .filter(|(id, instance)| {
-                !state.plugins.iter().any(|p| {
-                    &p.slot.id == *id
-                        && p.state_id == instance.state_id
-                        && p.slot.audio == instance.audio
-                })
+                !state
+                    .plugins
+                    .iter()
+                    .any(|p| &p.slot.id == *id && instance.matches(p))
             })
             .map(|(id, instance)| (id.clone(), instance.handle.clone()))
             .collect::<Vec<_>>();
@@ -306,6 +321,7 @@ impl Rack {
         if rate == 0 {
             return Err("Start audio before playing the arrangement".into());
         }
+        let document = state;
         let playback = super::freeze::playback(state)?;
         let state = playback.as_ref();
         let mut graph = arrangement::graph(state, rate)?;
@@ -345,6 +361,23 @@ impl Rack {
             // The host may have lost its acknowledgement after switching.
             self.retired.borrow_mut().extend(candidate.owned);
             return Err(err);
+        }
+        // A frozen processor can still be edited. Retain it outside the audio
+        // graph until capture invalidates the freeze or the slot is replaced.
+        if state.plugins.len() != document.plugins.len() {
+            let active = self.active.borrow();
+            for p in &document.plugins {
+                if let Some(instance) = active.get(&p.slot.id)
+                    && instance.keep_when_frozen
+                    && instance.matches(p)
+                    && !state
+                        .plugins
+                        .iter()
+                        .any(|playing| playing.slot.id == p.slot.id)
+                {
+                    candidate.slots.insert(p.slot.id.clone(), instance.clone());
+                }
+            }
         }
         let kept: BTreeSet<_> = candidate.slots.values().map(|i| i.handle.clone()).collect();
         let old = self.active.replace(candidate.slots);
@@ -457,20 +490,51 @@ impl Rack {
     }
 }
 
-fn access_slot(s: Rc<Session>, id: String, name: String, retry: bool) {
+// The mixer publishes its new rows before the playback graph is ready.
+// Keep only the latest click during the operation and resolve it against
+// the surviving slot. Closing or switching documents clears the request.
+pub(super) fn watch_pending_editor(session: &Rc<Session>) {
+    let busy = session.busy;
+    let session = Rc::downgrade(session);
+    effect(move || {
+        if !busy.get()
+            && let Some(session) = session.upgrade()
+            && let Some(id) = session.pending_editor.take()
+        {
+            access_slot(session, id);
+        }
+    });
+}
+
+fn access_slot(s: Rc<Session>, id: String) {
     if s.busy.get_untracked() {
+        s.pending_editor.replace(Some(id));
         return;
     }
+    let Some(state) = s.state.get_untracked() else {
+        return;
+    };
+    let Some(slot) = state.plugins.iter().find(|p| p.slot.id == id) else {
+        return;
+    };
+    let name = state
+        .channels
+        .iter()
+        .find(|channel| channel.id == slot.slot.channel && !channel.name.trim().is_empty())
+        .map_or_else(
+            || slot.slot.name.clone(),
+            |channel| format!("{} — {}", channel.name, slot.slot.name),
+        );
     s.busy.set(true);
     s.tasks.spawn(async move {
         let result = async {
-            let state = s.state.get_untracked().ok_or("Open a Studio document")?;
             let doc = s
                 .document
                 .borrow()
                 .clone()
                 .ok_or("Open a Studio document")?;
-            if retry
+            if s.unavailable_plugins
+                .with_untracked(|errors| errors.contains_key(&id))
                 && s.deployed.get()
                 && super::freeze::playback(&state)?
                     .plugins
@@ -478,12 +542,12 @@ fn access_slot(s: Rc<Session>, id: String, name: String, retry: bool) {
                     .any(|p| p.slot.id == id && p.enabled)
             {
                 s.deploy(&doc, &state).await?;
-                return s
+                if let Some(reason) = s
                     .unavailable_plugins
-                    .with_untracked(|errors| match errors.get(&id) {
-                        Some(reason) => Err(reason.clone()),
-                        None => Ok(()),
-                    });
+                    .with_untracked(|errors| errors.get(&id).cloned())
+                {
+                    return Err(reason);
+                }
             }
             let handle = match s
                 .rack
@@ -501,11 +565,7 @@ fn access_slot(s: Rc<Session>, id: String, name: String, retry: bool) {
             s.unavailable_plugins.update(|errors| {
                 errors.remove(&id);
             });
-            if retry {
-                Ok(())
-            } else {
-                s.editor.open_existing(handle, name).await
-            }
+            s.editor.open_existing(handle, name).await
         }
         .await;
         s.status.set(result.err().unwrap_or_default());

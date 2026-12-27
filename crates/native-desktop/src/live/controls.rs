@@ -302,6 +302,7 @@ pub(super) fn document(s: Rc<Session>, state: State, w: Workspace) -> impl IntoE
                     false,
                     move || {
                         preview.run(move |s| async move {
+                            s.capture_editor().await?;
                             s.worker()?.with(|d| d.preview()).await?;
                             w.sheet.set(Some(Sheet::Capture));
                             Ok(())
@@ -312,11 +313,15 @@ pub(super) fn document(s: Rc<Session>, state: State, w: Workspace) -> impl IntoE
             )
             .child(
                 pill(message("Return to Edit"), false, false, move || {
-                    if toggle.current().is_ok_and(|st| st.pending > 0) {
-                        w.sheet.set(Some(Sheet::Leave))
-                    } else {
-                        toggle.run(|s| async move { s.stop(false).await });
-                    }
+                    toggle.run(move |s| async move {
+                        s.finish_editor().await?;
+                        if s.current()?.pending > 0 {
+                            w.sheet.set(Some(Sheet::Leave));
+                            Ok(())
+                        } else {
+                            s.stop(false).await
+                        }
+                    });
                 })
                 .disabled(move || busy.get()),
             );

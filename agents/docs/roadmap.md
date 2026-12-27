@@ -262,7 +262,7 @@ a layer edits its resolved Mixer without activating audio. All entities remain
 Project-owned in this stage. Complete state Capture can update its defining layer
 or create an active Patch override in the same transaction
 ([Live Capture](live-documents.md#save-capture-and-exit)). Scoped Channels/bindings, routing
-overrides, document MIDI control execution, plug-in editors, complete recursive
+overrides, document MIDI control execution, complete recursive
 entity deletion and Studio import remain open. Completing this editing stage does not close Live project
 delivery.
 

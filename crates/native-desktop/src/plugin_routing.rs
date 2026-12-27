@@ -174,6 +174,47 @@ impl Slot {
     }
 }
 
+pub(crate) fn sidechain_inputs(class: Class, format: PluginFormat) -> Vec<LivePluginAuxInputBus> {
+    class
+        .buses
+        .into_iter()
+        .filter(|bus| {
+            bus.direction == "input" && bus.kind == "aux" && (1..=2).contains(&bus.channels)
+        })
+        .filter_map(|bus| {
+            let input_port_key = match (bus.port_key, format) {
+                (Some(key), _) => key,
+                (None, PluginFormat::Vst3) => format!("vst3:audio:input:{}", bus.index),
+                (None, PluginFormat::Clap) => return None,
+            };
+            Some(LivePluginAuxInputBus {
+                input_port_key,
+                name: bus.name,
+                channels: bus.channels as u8,
+                source_channel_id: None,
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn route_sidechain(
+    audio: &PluginAudio,
+    bus: &LivePluginAuxInputBus,
+    source: Option<String>,
+) -> PluginAudio {
+    let mut audio = audio.clone();
+    audio
+        .buses
+        .retain(|b| b.input_port_key != bus.input_port_key);
+    if source.is_some() {
+        audio.buses.push(LivePluginAuxInputBus {
+            source_channel_id: source,
+            ..bus.clone()
+        });
+    }
+    audio
+}
+
 pub(crate) fn panel(
     slot: Slot,
     sources: Vec<(String, String)>,
@@ -239,19 +280,12 @@ pub(crate) fn panel(
                             action(label(mode), move || change(audio.clone())).into_element(),
                         );
                     }
-                    for bus in class.buses.into_iter().filter(|b| {
-                        b.direction == "input" && b.kind == "aux" && (1..=2).contains(&b.channels)
-                    }) {
-                        let key = match (bus.port_key, slot.locator.format) {
-                            (Some(key), _) => key,
-                            (None, PluginFormat::Vst3) => format!("vst3:audio:input:{}", bus.index),
-                            (None, PluginFormat::Clap) => continue,
-                        };
+                    for bus in sidechain_inputs(class, slot.locator.format) {
                         let current = slot
                             .audio
                             .buses
                             .iter()
-                            .find(|b| b.input_port_key == key)
+                            .find(|b| b.input_port_key == bus.input_port_key)
                             .and_then(|b| b.source_channel_id.as_ref());
                         let name = current
                             .and_then(|id| sources.iter().find(|(s, _)| s == id))
@@ -261,16 +295,7 @@ pub(crate) fn panel(
                         for (source, name) in std::iter::once((None, message("None")))
                             .chain(sources.iter().map(|(id, n)| (Some(id.clone()), n.clone())))
                         {
-                            let mut audio = slot.audio.clone();
-                            audio.buses.retain(|b| b.input_port_key != key);
-                            if source.is_some() {
-                                audio.buses.push(LivePluginAuxInputBus {
-                                    input_port_key: key.clone(),
-                                    name: bus.name.clone(),
-                                    channels: bus.channels as u8,
-                                    source_channel_id: source,
-                                });
-                            }
+                            let audio = route_sidechain(&slot.audio, &bus, source);
                             let change = change.clone();
                             rows.push(action(name, move || change(audio.clone())).into_element());
                         }

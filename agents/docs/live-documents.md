@@ -154,8 +154,15 @@ the following scope is implemented:
   components/targets are visibly unavailable without blocking Edit. Its concrete
   vocabulary remains deferred.
 
-Scoped entities, routing/binding overrides, MIDI control execution, Live plug-in
-editors, Edit audition, Studio import and the full deletion workflow remain in
+Selecting a loaded Live slot opens the shared plug-in editor. Edit restores
+the resolved state and parameter fields into a silent instance. Save, close
+and layer switches capture changes at the defining layers. Perform borrows
+the running instance and records changes as volatile observations. Only
+Capture promotes them to document fields. The slot badge still opens the
+parameter override and MIDI controls.
+
+Scoped entities, routing/binding overrides, MIDI control execution,
+Edit audition, Studio import and the full deletion workflow remain in
 the roadmap. Studio-only arrangement, clips, media, recording, automation and
 musical timelines do not enter Live implicitly. Future playback, Clock,
 preloading/residency and tail-preserving transitions need explicit product scope.

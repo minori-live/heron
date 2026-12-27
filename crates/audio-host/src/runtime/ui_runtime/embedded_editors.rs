@@ -5,7 +5,7 @@ use std::{
 };
 
 use heron_dsp_runtime::protocol::{
-    ControlResult, PluginEditorAction, PluginEditorCompareSlot, PluginEditorMode,
+    ControlResult, ParameterGesture, PluginEditorAction, PluginEditorCompareSlot, PluginEditorMode,
     PluginEditorPreference, PluginEditorSidechainBus, PluginEditorSidechainSource,
     PluginEditorSidechainSourceKind, PluginEditorToolbarState, PluginStateEnvelope,
 };
@@ -149,16 +149,6 @@ struct ParameterEdit {
     after: f64,
 }
 
-fn parameter_value(runtime: &Vst3Runtime, instance_id: &str, parameter_id: u32) -> Option<f64> {
-    let parameter_key = format!("vst3:{parameter_id}");
-    runtime
-        .parameters(instance_id)
-        .ok()?
-        .into_iter()
-        .find(|parameter| parameter.parameter_key == parameter_key)
-        .map(|parameter| parameter.normalized)
-}
-
 #[path = "embedded_editors/operation_error.rs"]
 mod operation_error;
 use operation_error::EditorOperationError;
@@ -169,25 +159,10 @@ fn apply_parameter_value(
     parameter_id: u32,
     normalized: f64,
 ) -> Result<(), EditorOperationError> {
-    use heron_dsp_runtime::protocol::ParameterGesture;
-    runtime.set_parameter_from_editor(
-        instance_id,
-        parameter_id,
-        normalized,
-        ParameterGesture::Begin,
-    )?;
-    runtime.set_parameter_from_editor(
-        instance_id,
-        parameter_id,
-        normalized,
-        ParameterGesture::Perform,
-    )?;
-    runtime.set_parameter_from_editor(
-        instance_id,
-        parameter_id,
-        normalized,
-        ParameterGesture::End,
-    )?;
+    use ParameterGesture::{Begin, End, Perform};
+    for gesture in [Begin, Perform, End] {
+        runtime.set_parameter_from_editor(instance_id, parameter_id, normalized, gesture)?;
+    }
     Ok(())
 }
 
@@ -227,6 +202,54 @@ pub(in crate::runtime) struct EmbeddedEditorHost {
 }
 
 impl EmbeddedEditorHost {
+    // Host sliders use plain values. History records the controller's actual
+    // normalized endpoints, just as it does for the plug-in's own editor.
+    pub(super) fn parameter_result(
+        &mut self,
+        runtime: &Vst3Runtime,
+        instance: &str,
+        id: u32,
+        gesture: ParameterGesture,
+        result: &ControlResult,
+    ) {
+        if !self.open || self.preference.mode != PluginEditorMode::Parameters {
+            return;
+        }
+        if !matches!(result, ControlResult::Accepted) {
+            self.pending_edits.remove(&id);
+            return;
+        }
+        match gesture {
+            ParameterGesture::Begin => self.begin_edit(runtime, instance, id),
+            ParameterGesture::End => self.end_edit(runtime, instance, id),
+            ParameterGesture::Perform => {}
+        }
+    }
+
+    fn begin_edit(&mut self, runtime: &Vst3Runtime, instance: &str, id: u32) {
+        if let Some(before) = runtime.editor_parameter_value(instance, id) {
+            self.pending_edits.entry(id).or_insert(before);
+        }
+    }
+
+    fn end_edit(&mut self, runtime: &Vst3Runtime, instance: &str, parameter_id: u32) {
+        if let Some(before) = self.pending_edits.remove(&parameter_id)
+            && let Some(after) = runtime.editor_parameter_value(instance, parameter_id)
+            && (before - after).abs() > f64::EPSILON
+        {
+            push_edit(
+                &mut self.undo,
+                ParameterEdit {
+                    parameter_id,
+                    before,
+                    after,
+                },
+            );
+            self.redo.clear();
+            update_compare_slot(runtime, instance, self);
+        }
+    }
+
     fn snapshot(&self, instance_id: &str) -> EmbeddedEditorHostSnapshot {
         let (width, height, resizable, attached) = self.attachment.as_ref().map_or(
             (
@@ -881,28 +904,11 @@ impl EmbeddedUiHost {
             for gesture in gestures {
                 match gesture {
                     EditorParameterGesture::Begin { parameter_id } => {
-                        if let Some(before) = parameter_value(runtime, &instance_id, parameter_id) {
-                            host.pending_edits.entry(parameter_id).or_insert(before);
-                        }
+                        host.begin_edit(runtime, &instance_id, parameter_id);
                     }
                     EditorParameterGesture::Perform { .. } => {}
                     EditorParameterGesture::End { parameter_id } => {
-                        let before = host.pending_edits.remove(&parameter_id);
-                        let after = parameter_value(runtime, &instance_id, parameter_id);
-                        if let (Some(before), Some(after)) = (before, after)
-                            && (before - after).abs() > f64::EPSILON
-                        {
-                            push_edit(
-                                &mut host.undo,
-                                ParameterEdit {
-                                    parameter_id,
-                                    before,
-                                    after,
-                                },
-                            );
-                            host.redo.clear();
-                            update_compare_slot(runtime, &instance_id, host);
-                        }
+                        host.end_edit(runtime, &instance_id, parameter_id);
                     }
                 }
             }

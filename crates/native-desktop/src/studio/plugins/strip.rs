@@ -94,7 +94,6 @@ fn occupied(
         let missing = unavailable.with(|map| map.contains_key(&id));
         let open = s.clone();
         let key = id.clone();
-        let label = name.clone();
         surface::insert(
             surface::Insert {
                 name: name.clone(),
@@ -126,7 +125,7 @@ fn occupied(
                 },
                 options: options.clone(),
             },
-            move || access_slot(open.clone(), key.clone(), label.clone(), missing),
+            move || access_slot(open.clone(), key.clone()),
         )
     })
     .into_element()
@@ -181,6 +180,14 @@ fn slot_options(
         {
             menu = menu.child(text(reason).text_xs())
         }
+        let open = session.clone();
+        let key = slot.id.clone();
+        menu = menu.child(surface::menu_action(
+            message("Open plug-in editor"),
+            move || {
+                access_slot(open.clone(), key.clone());
+            },
+        ));
         menu = menu.child(surface::picker_popup(trigger, move || {
             picker::panel(replace.clone(), target.clone()).into_element()
         }));

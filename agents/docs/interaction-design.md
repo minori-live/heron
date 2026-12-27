@@ -172,6 +172,14 @@ keeps the controls visible. Bypass changes the face of the entire slot. In
 Studio, dropping a processor back into the same gap leaves undo and redo intact.
 Live limits structural edits to the stopped Project layer.
 
+Click a loaded instrument or effect name to open its editor. Selecting that
+instance again brings its window forward. The desktop shows one plug-in
+editor at a time across Studio, Live, Analysis and the settings preview.
+Changing the selected slot closes the previous editor before attaching the
+next one. The host toolbar switches between the plug-in view and searchable
+parameters. Inline zoom controls keep the targets clear of native surfaces.
+In Studio, Side-chain opens its own window for the same reason.
+
 ## Project asset library
 
 The accepted baseline is a project asset library, not a disk-wide media manager.

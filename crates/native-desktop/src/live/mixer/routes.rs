@@ -443,6 +443,7 @@ pub(in crate::live) fn remove(
                 .child(dialog::danger("Delete channel", move || {
                     let id = id.clone();
                     s.run(move |s| async move {
+                        s.finish_editor().await?;
                         let rev = s.current()?.rig.revision;
                         let op = s.operation();
                         s.worker()?

@@ -127,13 +127,17 @@ pub(super) fn panel(s: Rc<Session>, state: &State, w: Workspace) -> impl IntoEle
             let play = s.clone();
             let target = layer.id.clone();
             row = row.child(pill(message("Activate"), is_active, false, move || {
-                if play.current().is_ok_and(|st| st.pending > 0) {
-                    w.switch_to.set(target.clone());
-                    w.sheet.set(Some(Sheet::Switch));
-                } else {
-                    let target = target.clone();
-                    play.run(move |s| async move { s.activate(target).await });
-                }
+                let target = target.clone();
+                play.run(move |s| async move {
+                    s.finish_editor().await?;
+                    if s.current()?.pending > 0 {
+                        w.switch_to.set(target);
+                        w.sheet.set(Some(Sheet::Switch));
+                        Ok(())
+                    } else {
+                        s.activate(target).await
+                    }
+                });
             }));
         }
         row
@@ -212,11 +216,17 @@ pub(super) fn panel(s: Rc<Session>, state: &State, w: Workspace) -> impl IntoEle
             footer=footer.child(caption("Channels, routing and plug-in chains belong to Project. Select Project to change their structure.").text_size(px(12.)).line_height(px(12.)).text_color(rgb(p.muted)))
                 .child(pill(message("Go to Project"),false,false,move||{w.selected.set("project".into());select.select("project".into());}));
         }
-        footer = footer.child(fields(s, state, w, false)).child(pill(
+        footer = footer.child(fields(s.clone(), state, w, false)).child(pill(
             message("Field overrides…"),
             false,
             false,
-            move || w.sheet.set(Some(Sheet::Fields)),
+            move || {
+                s.run(move |s| async move {
+                    s.finish_editor().await?;
+                    w.sheet.set(Some(Sheet::Fields));
+                    Ok(())
+                });
+            },
         ));
     } else {
         footer=footer.child(caption("Select a row to browse. Activate Project or a Patch to change the sound. Mixer controls always adjust the active performance.").text_size(px(12.)).line_height(px(12.)).text_color(rgb(p.muted)));
@@ -638,6 +648,7 @@ pub(super) fn edit_form(
             }
         };
         s.run(move |s| async move {
+            s.finish_editor().await?;
             let revision = s.current()?.rig.revision;
             let operation = s.operation();
             let layer = selected.clone();

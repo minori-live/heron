@@ -319,5 +319,21 @@
   "Input offset (ms)": "输入偏移（毫秒）",
   "Invalid MIDI offset": "MIDI 偏移无效",
   "About Heron": "关于 Heron",
-  "Duplicate": "创建副本"
+  "Duplicate": "创建副本",
+  "Search parameters": "搜索参数",
+  "No parameters available": "当前插件没有可显示的参数",
+  "No matching parameters": "没有匹配的参数",
+  "Double-click to reset": "双击恢复默认值",
+  "Read only": "只读",
+  "Could not update the plug-in parameter": "无法更新插件参数",
+  "Could not read the plug-in parameters": "无法读取插件参数",
+  "Native editor unavailable. Showing parameters.": "原生编辑器不可用，已显示参数。",
+  "Could not open the plug-in editor": "无法打开插件编辑器",
+  "Could not close the plug-in editor": "无法关闭插件编辑器",
+  "Could not update the plug-in editor": "无法更新插件编辑器",
+  "No side-chain inputs": "无侧链输入",
+  "Side-chain": "侧链",
+  "Editor": "编辑器",
+  "Parameters": "参数",
+  "Reset zoom": "重置缩放"
 }

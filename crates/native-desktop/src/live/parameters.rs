@@ -10,6 +10,9 @@ use std::rc::Rc;
 pub(super) use crate::plugin_instance::controllable_parameters as list;
 
 pub(super) async fn inspect(s: &Session, id: String) -> Result<(), String> {
+    if s.editing_slot(&id) {
+        s.finish_editor().await?;
+    }
     s.parameters.set(None);
     let active = s.active_ids.borrow().get(&id).cloned();
     let parameters = if let Some(instance) = active {

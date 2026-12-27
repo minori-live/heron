@@ -59,6 +59,7 @@ pub struct Session {
     audio: Arc<AudioSession>,
     rack: plugins::Rack,
     unavailable_plugins: Signal<std::collections::BTreeMap<String, String>>,
+    pending_editor: RefCell<Option<String>>,
     editor: Rc<crate::editor::Editor>,
     deployed: Cell<bool>,
     pending_seek: Cell<Option<i64>>,
@@ -179,9 +180,9 @@ impl Session {
 
     async fn deploy(&self, doc: &Document, state: &Snapshot) -> Result<(), String> {
         if let Some(handle) = self.editor.project_instance()
-            && !self
+            && self
                 .rack
-                .keeps(&handle, state, self.audio.host.telemetry().sample_rate)
+                .retires(&handle, state, self.audio.host.telemetry().sample_rate)
         {
             self.editor.release().await?;
         }
@@ -248,6 +249,7 @@ impl Session {
                     .await?;
             }
             self.document.replace(None);
+            self.pending_editor.take();
             self.state.set(None);
             self.clear_waveform();
             self.recover.set(None);
@@ -266,7 +268,7 @@ impl Session {
         editor: Rc<crate::editor::Editor>,
         status: Signal<String>,
     ) -> Rc<Self> {
-        Rc::new(Self {
+        let session = Rc::new(Self {
             panels: WorkspacePanels::new(),
             freeze_job: freeze::Job::new(),
             playhead: signal(0),
@@ -290,6 +292,7 @@ impl Session {
             recovered_device: signal(None),
             rack: plugins::Rack::default(),
             unavailable_plugins: signal(Default::default()),
+            pending_editor: RefCell::default(),
             editor,
             document: RefCell::default(),
             epoch: audio.host.session_epoch(),
@@ -312,7 +315,9 @@ impl Session {
             capture: signal(None),
             midi_capture: signal(Vec::new()),
             stopping_capture: Cell::new(false),
-        })
+        });
+        plugins::watch_pending_editor(&session);
+        session
     }
 
     fn next_operation(&self) -> String {
@@ -638,6 +643,7 @@ impl Session {
                 {
                     self.status.set(error);
                 }
+                self.pending_editor.take();
                 self.state.set(Some(state));
                 self.recover.set(None);
             }
@@ -698,6 +704,7 @@ impl Session {
                 | Edit::Note(..)
                 | Edit::RenameChannel(..)
         );
+        let routed_editor = self.routed_editor(&command);
         let session = self.clone();
         self.tasks.spawn(async move {
             let edit = async {
@@ -751,6 +758,14 @@ impl Session {
                         } else {
                             Ok(())
                         };
+                    // Layout and side-chain changes replace the processor. Wait
+                    // for the old editor to detach before opening its successor.
+                    if result.is_ok()
+                        && session.editor.active_instance().is_none()
+                        && let Some(id) = routed_editor
+                    {
+                        session.pending_editor.borrow_mut().get_or_insert(id);
+                    }
                     session.status.set(result.err().unwrap_or_default());
                 }
                 Err(error) => {

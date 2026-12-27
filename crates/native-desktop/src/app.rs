@@ -27,6 +27,7 @@ mod shortcuts;
 mod surface;
 mod tour;
 mod welcome;
+pub(crate) use chrome::window_controls;
 pub(crate) use settings::{form_row, settings_choice};
 pub(crate) use shortcuts::COMMANDS;
 
@@ -198,13 +199,15 @@ impl Shell {
         if self.live.get_untracked() && !self.live_ready.get_untracked() {
             self.status
                 .set(crate::i18n::message("Stop Perform before closing the show"));
-        } else if self.live.get_untracked() && self.live_session.dirty() {
-            self.pending.set(Some(goal));
-        } else if !self.live.get_untracked() {
+        } else {
             self.switching.set(true);
             let shell = self.clone();
             self.studio.tasks.spawn(async move {
-                let dirty = shell.studio.dirty().await;
+                let dirty = if shell.live.get_untracked() {
+                    shell.live_session.dirty().await
+                } else {
+                    shell.studio.dirty().await
+                };
                 shell.switching.set(false);
                 match dirty {
                     Ok(true) => shell.pending.set(Some(goal)),
@@ -212,8 +215,6 @@ impl Shell {
                     Err(error) => shell.status.set(error),
                 }
             });
-        } else {
-            self.clean_transition(goal);
         }
     }
 

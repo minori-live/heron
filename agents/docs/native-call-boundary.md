@@ -103,6 +103,14 @@ events through the native window lifecycle. Detach the plug-in before
 unregistering callbacks and destroying the parent. Quarantine a resource when
 detach ownership is unknown.
 
+The NSH editor window registers the surface containing its mounted view.
+On Windows this HWND anchors the host's separate plug-in popup. Never use
+the hidden application root as the anchor. The hosting rectangle excludes
+the toolbar and uses device pixels on Windows and X11, points on macOS.
+Plug-in size requests arrive in logical units. The host adds the toolbar
+and window decorations once. An open editor in Parameters mode owns no
+plug-in view and still requires explicit close and unregistration.
+
 A successful attachment alone cannot establish visible rendering. Capture the
 visible desktop region, including separate native child surfaces. On Linux
 verify the X11 or XWayland embedding path, keyboard focus and window teardown.

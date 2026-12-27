@@ -1,5 +1,31 @@
 use super::*;
+use crate::plugin_routing::{route_sidechain, sidechain_inputs};
 use heron_project_document::plugin_audio::PluginAudio;
+
+#[test]
+fn editor_routes_only_the_selected_aux_input_using_the_plugins_port_identity() {
+    let class: crate::editor::Class = serde_json::from_value(serde_json::json!({
+        "classId":"test", "name":"Dynamics", "categories":["Fx"],
+        "buses":[
+            {"index":0,"direction":"input","kind":"main","channels":2,"name":"Stereo"},
+            {"index":1,"direction":"input","kind":"aux","channels":2,"name":"Key"},
+            {"index":2,"direction":"input","kind":"aux","channels":1,"name":"Duck","portKey":"duck"}
+        ]
+    }))
+    .unwrap();
+    let ports = sidechain_inputs(class.clone(), PluginFormat::Vst3);
+    assert_eq!(ports.len(), 2);
+    assert_eq!(ports[0].input_port_key, "vst3:audio:input:1");
+    assert_eq!(
+        sidechain_inputs(class, PluginFormat::Clap),
+        [ports[1].clone()]
+    );
+    let original = sidechain("keys");
+    let patched = route_sidechain(&original, &ports[1], Some("drums".into()));
+    assert_eq!(patched.buses[1].source_channel_id.as_deref(), Some("drums"));
+    assert_eq!(patched.buses[1].input_port_key, "duck");
+    assert_eq!(route_sidechain(&patched, &ports[1], None), original);
+}
 
 pub(crate) fn sidechain(source: &str) -> PluginAudio {
     PluginAudio {

@@ -17,7 +17,7 @@ use nsh_core::{
 };
 use std::rc::Rc;
 
-pub(super) fn window_controls() -> impl IntoElement {
+pub(crate) fn window_controls() -> impl IntoElement {
     use nsh_core::desktop::WindowControl;
     view()
         .style_with(|s| {

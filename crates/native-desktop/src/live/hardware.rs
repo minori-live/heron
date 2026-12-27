@@ -420,6 +420,7 @@ pub(super) fn choices(s: Rc<Session>, w: Workspace) -> impl IntoElement {
             }
         }
         apply.run(move |s| async move {
+            s.finish_editor().await?;
             let rev = s.current()?.rig.revision;
             let op = s.operation();
             s.worker()?

@@ -226,14 +226,7 @@ pub(super) async fn deploy(
         let role = if p.instrument { "instrument" } else { "effect" };
         let (latency_samples, tail_samples) = load_slot(audio, rig, p, &instance_id, rate).await?;
         ids.insert(p.id.clone(), instance_id.clone());
-        for (field, baseline) in &rig.fields {
-            if let (Field::PluginParameter { id, key }, FieldValue::Scalar(n)) =
-                (field, &baseline.value)
-                && id == &p.id
-            {
-                set_parameter(audio, &instance_id, key, *n).await?;
-            }
-        }
+        apply_parameters(audio, rig, &p.id, &instance_id).await?;
         graph.plugins.push(LivePluginInstance {
             instance_id,
             instance_generation: 1,
@@ -291,6 +284,23 @@ pub(super) async fn load_slot(
         },
     )
     .await
+}
+
+pub(super) async fn apply_parameters(
+    audio: &AudioSession,
+    rig: &LiveActivation,
+    slot: &str,
+    instance: &str,
+) -> Result<(), String> {
+    for (field, baseline) in &rig.fields {
+        if let (Field::PluginParameter { id, key }, FieldValue::Scalar(n)) =
+            (field, &baseline.value)
+            && id == slot
+        {
+            set_parameter(audio, instance, key, *n).await?;
+        }
+    }
+    Ok(())
 }
 
 async fn set_parameter(

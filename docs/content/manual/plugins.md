@@ -43,6 +43,22 @@ On any compatible mixer channel:
 Effects may support mono, stereo, mono-to-stereo, or dual-mono layouts. An
 unsupported mode remains unavailable in the picker.
 
+## Open a plug-in editor
+
+Click the instrument or effect name in Studio or Live. Click the same name
+again to bring its window forward. Opening another plug-in closes the previous
+editor. Both slots retain their settings.
+
+Choose **Parameters** to edit the controls that the plug-in exposes to
+Heron. This view also opens automatically when the plug-in cannot show its
+own interface. Double-click a value to reset it. Choose **Editor** to
+return to the plug-in view. Use **−** and **+** to change its size and
+click the percentage to reset zoom.
+
+In Live, **Edit** saves changes with the show. During **Perform**, use
+**Capture** to keep changes. To manage individual overrides or MIDI Learn,
+open the slot's mode badge and choose **Show parameters**.
+
 ## Heron EQ
 
 **Heron EQ** is a bundled effect with up to 24 bands. Add it through an
@@ -98,11 +114,10 @@ supports undo.
 
 ## Route a side-chain input
 
-When a VST3 instrument or effect exposes a mono or stereo auxiliary audio input,
-its native editor toolbar shows **Side-chain**. Open it, choose the auxiliary
-input bus, then select **Audio**, **Instrument**, or **Aux** and a source
-channel. Choose **None** to disconnect that bus. Each auxiliary input is routed
-independently.
+In Studio, open **Side-chain** on the editor toolbar. Choose a source
+channel for each available mono or stereo auxiliary input. Choose **None**
+to disconnect an input. The editor reopens when a routing change replaces
+the processor.
 
 The source is the channel's post-pan signal: its plug-in chain, fader, mute,
 solo, and pan all affect the side-chain. Hardware inputs and internal BUS slots

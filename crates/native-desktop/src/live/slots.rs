@@ -9,7 +9,7 @@ use crate::{
     plugin_instance::Choice,
     plugin_picker, plugin_routing,
 };
-use heron_dsp_runtime::protocol::{ControlCommand, ControlResult, PluginAudioMode as Mode};
+use heron_dsp_runtime::protocol::PluginAudioMode as Mode;
 use heron_native_ui::{feedback, palette, strip};
 use heron_project_document::live::*;
 use nsh_core::prelude::*;
@@ -196,7 +196,7 @@ fn confirm(session: Rc<Session>, pending: Replacement) -> impl IntoElement {
     })
 }
 
-fn name(slot: &ResolvedPlugin) -> String {
+pub(super) fn name(slot: &ResolvedPlugin) -> String {
     if let Some(name) = plugin_picker::display_name(&slot.locator) {
         return name;
     }
@@ -283,7 +283,6 @@ pub(super) fn strip_slots(
             .is_some_and(|f| f.value == FieldValue::Scalar(0.));
         let toggle = s.clone();
         let open = s.clone();
-        let channel = c.id.clone();
         let id = slot.id.clone();
         let mut face = strip::Insert {
             name: name(slot),
@@ -307,49 +306,57 @@ pub(super) fn strip_slots(
             face.remove = Some(Rc::new(move || {
                 remove.edit(vec![LiveEdit::RemovePlugin { id: key.clone() }])
             }));
-            let slot = slot.clone();
-            let target = index.map_or_else(|| chain.instrument(), |i| chain.effect(i));
-            let moves = index.map(|i| chain.moves(i)).unwrap_or_default();
-            let edit = s.clone();
-            face.options =
-                Some(Rc::new(move || {
-                    let mut menu = view().gap_1().child(text(name(&slot)).text_xs()).child(
-                        target.clone().picker(
-                            edit.clone(),
-                            pending,
-                            picker_button("Replace plug-in"),
-                        ),
-                    );
-                    for (label, other) in &moves {
-                        let session = edit.clone();
-                        let id = slot.id.clone();
-                        let other = other.clone();
-                        menu = menu.child(strip::menu_action(message(label), move || {
-                            session.edit(vec![LiveEdit::MovePlugin {
-                                id: id.clone(),
-                                other: other.clone(),
-                            }])
-                        }));
-                    }
-                    let sources = edit.state.with_untracked(|state| {
-                        state
-                            .as_ref()
-                            .map(|state| {
-                                plugin_routing::Sources::live(&state.rig).for_channel(&slot.channel)
-                            })
-                            .unwrap_or_default()
-                    });
-                    menu.child(routing(edit.clone(), &slot, sources))
-                        .into_element()
-                }));
         }
-        strip::insert(face, move || {
-            w.channel.set(channel.clone());
-            w.sheet.set(Some(Sheet::Parameters));
-            let id = id.clone();
-            open.run(move |s| async move { super::parameters::inspect(&s, id).await })
-        })
-        .into_element()
+        let slot = slot.clone();
+        let target = index.map_or_else(|| chain.instrument(), |i| chain.effect(i));
+        let moves = index.map(|i| chain.moves(i)).unwrap_or_default();
+        let edit = s.clone();
+        face.options = Some(Rc::new(move || {
+            let session = edit.clone();
+            let channel = slot.channel.clone();
+            let key = slot.id.clone();
+            let mut menu =
+                view()
+                    .gap_1()
+                    .child(text(name(&slot)).text_xs())
+                    .child(strip::menu_action(message("Show parameters"), move || {
+                        w.channel.set(channel.clone());
+                        w.sheet.set(Some(Sheet::Parameters));
+                        let id = key.clone();
+                        session
+                            .run(move |s| async move { super::parameters::inspect(&s, id).await })
+                    }));
+            if !editable {
+                return menu.into_element();
+            }
+            menu = menu.child(target.clone().picker(
+                edit.clone(),
+                pending,
+                picker_button("Replace plug-in"),
+            ));
+            for (label, other) in &moves {
+                let session = edit.clone();
+                let id = slot.id.clone();
+                let other = other.clone();
+                menu = menu.child(strip::menu_action(message(label), move || {
+                    session.edit(vec![LiveEdit::MovePlugin {
+                        id: id.clone(),
+                        other: other.clone(),
+                    }])
+                }));
+            }
+            let sources = edit.state.with_untracked(|state| {
+                state
+                    .as_ref()
+                    .map(|state| {
+                        plugin_routing::Sources::live(&state.rig).for_channel(&slot.channel)
+                    })
+                    .unwrap_or_default()
+            });
+            menu.child(routing(edit.clone(), &slot, sources))
+                .into_element()
+        }));
+        strip::insert(face, move || open.open_editor(id.clone())).into_element()
     };
     let instrument = if let Some(slot) = chain.instrument {
         Some(
@@ -511,10 +518,15 @@ pub(super) fn rack(s: Rc<Session>, state: &State, selected: String) -> impl Into
         {
             let edit = s.clone();
             let id = p.id.clone();
+            let open = s.clone();
+            let slot = id.clone();
             let mut menu = view()
                 .flex_row()
                 .flex_wrap()
                 .gap(px(6.))
+                .child(action("Open editor", move || {
+                    open.open_editor(slot.clone())
+                }))
                 .child(action("Remove plug-in", move || {
                     edit.edit(vec![LiveEdit::RemovePlugin { id: id.clone() }])
                 }));
@@ -557,37 +569,42 @@ pub(super) fn rack(s: Rc<Session>, state: &State, selected: String) -> impl Into
         for plugin in state.rig.plugins.iter().filter(|p| p.channel == selected) {
             let s = s.clone();
             let id = plugin.id.clone();
+            let open = s.clone();
+            let slot = id.clone();
             rows.push(
-                action(
-                    message("Read {plugin} state for capture")
-                        .replace("{plugin}", &plugin.locator.native_id),
-                    move || {
-                        let id = id.clone();
-                        s.run(move |s| async move {
-                            let instance = s
-                                .active_ids
-                                .borrow()
-                                .get(&id)
-                                .cloned()
-                                .ok_or("Plug-in is inactive")?;
-                            let ControlResult::PluginState { state } = s
-                                .audio
-                                .request(ControlCommand::SavePluginState {
-                                    instance_id: instance,
-                                })
-                                .await?
-                            else {
-                                return Err("Unable to read native plug-in state".into());
-                            };
-                            s.worker()?
-                                .with(move |d| {
-                                    d.observe(Field::PluginState { id }, FieldValue::State(state))
-                                })
-                                .await
-                        })
-                    },
-                )
-                .into_element(),
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(6.))
+                    .child(action("Open editor", move || {
+                        open.open_editor(slot.clone())
+                    }))
+                    .child(action(
+                        message("Read {plugin} state for capture")
+                            .replace("{plugin}", &name(plugin)),
+                        move || {
+                            let id = id.clone();
+                            s.run(move |s| async move {
+                                let instance = s
+                                    .active_ids
+                                    .borrow()
+                                    .get(&id)
+                                    .cloned()
+                                    .ok_or("Plug-in is inactive")?;
+                                let state =
+                                    crate::plugin_instance::state(&s.audio, &instance).await?;
+                                s.worker()?
+                                    .with(move |d| {
+                                        d.observe(
+                                            Field::PluginState { id },
+                                            FieldValue::State(state),
+                                        )
+                                    })
+                                    .await
+                            })
+                        },
+                    ))
+                    .into_element(),
             );
         }
     }

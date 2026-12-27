@@ -176,19 +176,10 @@ impl Vst3Runtime {
                 parameter_key,
                 value,
                 gesture,
-            } => match parameter_key
-                .strip_prefix("vst3:")
-                .and_then(|id| id.parse().ok())
-            {
-                Some(parameter_id) => {
-                    self.set_parameter_plain(&instance_id, parameter_id, value, gesture)
-                }
-                None => invalid_argument(
-                    &instance_id,
-                    PluginFailureStage::Parameter,
-                    "VST3 parameter key is invalid",
-                ),
-            },
+            } => {
+                self.set_keyed_parameter(&instance_id, &parameter_key, value, gesture)
+                    .0
+            }
             ControlCommand::SavePluginState { instance_id } => self.save_state(&instance_id),
             ControlCommand::OpenPluginEditor {
                 instance_id,
@@ -964,6 +955,38 @@ impl Vst3Runtime {
             );
         }
         ControlResult::Accepted
+    }
+
+    /// Return the resolved ID alongside the outcome so the editor can pair
+    /// gesture boundaries (including a rejected End) without reparsing keys.
+    pub(crate) fn set_keyed_parameter(
+        &mut self,
+        instance_id: &str,
+        key: &str,
+        value: f64,
+        gesture: ParameterGesture,
+    ) -> (ControlResult, Option<u32>) {
+        let id = key.strip_prefix("vst3:").and_then(|id| id.parse().ok());
+        let result = match id {
+            Some(id) => self.set_parameter_plain(instance_id, id, value, gesture),
+            None => invalid_argument(
+                instance_id,
+                PluginFailureStage::Parameter,
+                "VST3 parameter key is invalid",
+            ),
+        };
+        (result, id)
+    }
+
+    pub(crate) fn editor_parameter_value(&self, instance_id: &str, id: u32) -> Option<f64> {
+        self.instances
+            .get(instance_id)?
+            .plugin
+            .parameters()
+            .ok()?
+            .into_iter()
+            .find(|p| p.id == id)
+            .map(|p| p.normalized)
     }
 
     fn set_parameter_plain(
