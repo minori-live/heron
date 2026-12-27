@@ -167,20 +167,59 @@ pub(crate) fn musical_display(session: Rc<Session>, clock: Signal<String>) -> im
             .into_element()
     };
     let keys = session.clone();
-    let key=nsh_base::popover().trigger(nsh_base::button().accessibility_label(message("Key signature")).child(text(move||active(Lane::Key).map_or_else(||message("C Major"),Marker::label)).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD)))
-        .child(view().flex_row().p(px(6.)).rounded(px(6.)).border_1().border_color(||rgb(palette().border)).bg(||rgb(palette().surface)).child([false,true].map(move |minor|{
-            let keys=keys.clone();
-            view().child((-7..=7).map(move|fifths|{
-                let s=keys.clone();
-                let key=KeySignature {tick:0,minor,fifths};
-                crate::app::action(Marker::Key(key).label(),move||{
-                    let current=active(Lane::Key);
-                    if matches!(current,Some(Marker::Key(v)) if (v.minor,v.fifths)==(minor,fifths)){return;}
-                    let tick=current.map(Marker::tick);
-                    commit(&s,Lane::Key,tick,Marker::Key(KeySignature{tick:tick.unwrap_or(0),..key}));
-                })
-            }).collect::<Vec<_>>())
-        }).into_iter().collect::<Vec<_>>()));
+    let signatures = [false, true]
+        .into_iter()
+        .flat_map(|minor| {
+            (-7..=7).map(move |fifths| KeySignature {
+                tick: 0,
+                minor,
+                fifths,
+            })
+        })
+        .collect::<Vec<_>>();
+    let key_id = |key: KeySignature| format!("{}:{}", key.minor, key.fifths);
+    let options = signatures
+        .iter()
+        .map(|&key| (key_id(key), Marker::Key(key).label()))
+        .collect();
+    let key = heron_native_ui::choice_with_trigger(
+        message("Key signature"),
+        options,
+        move || match active(Lane::Key) {
+            Some(Marker::Key(key)) => key_id(key),
+            _ => key_id(KeySignature {
+                tick: 0,
+                minor: false,
+                fifths: 0,
+            }),
+        },
+        |value| {
+            view().justify_center().min_h(px(20.)).child(
+                text(move || value.get())
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+        },
+        move |id| {
+            let current = active(Lane::Key);
+            let Some(key) = signatures.iter().find(|&&key| key_id(key) == id) else {
+                return;
+            };
+            if matches!(current, Some(Marker::Key(v)) if key_id(v) == id) {
+                return;
+            }
+            let tick = current.map(Marker::tick);
+            commit(
+                &keys,
+                Lane::Key,
+                tick,
+                Marker::Key(KeySignature {
+                    tick: tick.unwrap_or(0),
+                    ..*key
+                }),
+            );
+        },
+    );
     view()
         .h(px(43.))
         .flex_row()

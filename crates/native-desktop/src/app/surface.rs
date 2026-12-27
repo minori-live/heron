@@ -424,9 +424,7 @@ pub fn HeronPane(props: PaneProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     let shell = w.shell.clone();
     match props.kind {
         PaneKind::Logo => heron_native_ui::brand::logo(15.).into_element(),
-        PaneKind::Menu => nsh_base::menu_bar()
-            .title_class("px-2 text-xs")
-            .into_element(),
+        PaneKind::Menu => heron_native_ui::menu::application_bar().into_element(),
         PaneKind::WindowControls => chrome::window_controls().into_element(),
         PaneKind::Atmosphere => welcome::atmosphere(true).into_element(),
         PaneKind::Recent => welcome::recent(shell).into_element(),

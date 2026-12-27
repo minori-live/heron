@@ -95,11 +95,11 @@ pub(super) fn regions(
             let activeid = id.clone();
             let pal = palette();
             let mut body = view()
-                .absolute()
-                .left(px(x))
-                .top(px(row as f32 * row_height + 1.))
-                .w(px(w))
-                .h(px((row_height - 2.).max(1.)))
+                .relative()
+                .focusable(true)
+                .label(a.name.clone())
+                .w_full()
+                .h_full()
                 .overflow_hidden()
                 .rounded(px(4.))
                 .border_1()
@@ -112,6 +112,7 @@ pub(super) fn regions(
                 })
                 .bg(rgb(pal.surface))
                 .on_press(move |e: &PressEvent| {
+                    sel.focus_arrangement();
                     sel.selected.set(channel.clone());
                     sel.select_audio_clip(Some(id.clone()));
                     if e.clicks >= 2 {
@@ -159,7 +160,14 @@ pub(super) fn regions(
                         row_height,
                     ));
             }
-            lane = lane.child(body);
+            lane = lane.child(
+                super::context::clip(body, s, &clip.id, &ch.id, false, map.clone())
+                    .absolute()
+                    .left(px(x))
+                    .top(px(row as f32 * row_height + 1.))
+                    .w(px(w))
+                    .h(px((row_height - 2.).max(1.))),
+            );
         }
     } else {
         for clip in state
@@ -202,11 +210,11 @@ pub(super) fn regions(
             );
             let outline = selected.clone();
             let mut body = view()
-                .absolute()
-                .left(px(x))
-                .top(px(5.))
-                .w(px(w))
-                .h(px(h - 10.))
+                .relative()
+                .focusable(true)
+                .label(name.clone())
+                .w_full()
+                .h_full()
                 .overflow_hidden()
                 .rounded(px(4.))
                 .border_1()
@@ -218,27 +226,13 @@ pub(super) fn regions(
                     })
                 })
                 .bg(rgb(super::tint(pal.surface, color, 30)))
-                .on_context_menu(super::commands::midi_menu(s, clip, map.clone()))
                 .on_press(move |e: &PressEvent| {
+                    sel.focus_arrangement();
                     sel.selected.set(ch.id.clone());
                     let additive = e.modifiers.shift || e.modifiers.ctrl || e.modifiers.cmd;
                     sel.select_midi_clip(&id, additive);
                     if e.clicks >= 2 {
-                        if let Some(start) = sel.state.with_untracked(|state| {
-                            state
-                                .as_ref()?
-                                .musical
-                                .midi_clips
-                                .iter()
-                                .filter(|c| {
-                                    sel.roll.open.with_untracked(|open| open.contains(&c.id))
-                                })
-                                .map(|c| c.start_tick)
-                                .min()
-                        }) {
-                            sel.roll.offset.set(start);
-                        }
-                        sel.panels.dock.set(Some(super::super::Dock::PianoRoll));
+                        sel.open_selected_midi();
                     }
                 })
                 .on_pan_end(midi_drag(s, clip, index, &targets, g, h, Handle::Move))
@@ -298,7 +292,14 @@ pub(super) fn regions(
                         midi_drag(s, clip, index, &targets, g, h, Handle::Right),
                     ));
             }
-            lane = lane.child(body);
+            lane = lane.child(
+                super::context::clip(body, s, &clip.id, &clip.channel_id, true, map.clone())
+                    .absolute()
+                    .left(px(x))
+                    .top(px(5.))
+                    .w(px(w))
+                    .h(px(h - 10.)),
+            );
         }
     }
     lane

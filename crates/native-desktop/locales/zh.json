@@ -1,4 +1,13 @@
 {
+  "Search destinations": "搜索目标",
+  "Search inputs": "搜索输入",
+  "Search plug-ins": "搜索插件",
+  "Track name": "轨道名称",
+  "Application audio": "应用音频",
+  "No results for “{query}”": "没有与“{query}”匹配的结果",
+  "No matching plug-ins": "没有匹配的插件",
+  "New MIDI region at playhead": "在播放头处新建 MIDI 片段",
+  "Paste at playhead": "在播放头处粘贴",
   "Missing MIDI reservation": "找不到 MIDI 录制记录",
   "MIDI input · {port}": "MIDI 输入 · {port}",
   "MIDI channel · {channel}": "MIDI 声道 · {channel}",

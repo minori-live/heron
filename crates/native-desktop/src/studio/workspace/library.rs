@@ -9,7 +9,7 @@ use heron_native_ui::{
     icons::{Icon, glyph},
     palette,
 };
-use nsh_core::{element::input, prelude::*};
+use nsh_core::prelude::*;
 use std::rc::Rc;
 
 pub(super) fn panel(s: Rc<Session>) -> impl IntoElement {
@@ -68,20 +68,10 @@ pub(super) fn panel(s: Rc<Session>) -> impl IntoElement {
                             move || musical::choose(midi.clone(), pending),
                         )),
                 )
-                .child(
-                    input()
-                        .h(px(27.))
-                        .px(px(8.))
-                        .rounded(px(5.))
-                        .border_1()
-                        .border_color(rgb(pal.border))
-                        .bg(rgb(pal.raised))
-                        .text_size(px(9.))
-                        .value(search)
-                        .placeholder(message("Search project assets"))
-                        .label(message("Search project assets"))
-                        .on_change(move |v: &str| search.set(v.to_owned())),
-                )
+                .child(heron_native_ui::search::field(
+                    message("Search project assets"),
+                    search,
+                ))
                 .child(
                     view().flex_row().gap(px(3.)).child(
                         ["All", "Audio", "MIDI"]

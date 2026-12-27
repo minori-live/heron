@@ -69,15 +69,45 @@ fn create_from_welcome(path: &Path) -> Result<(), String> {
         app.press("label:New Studio")?;
         app.wait_for_within("label:Piano roll", WAIT)?;
         app.wait_for_within("text:Audio 1", WAIT)?;
+        // Opening the list must focus its query. Enter commits the filtered
+        // source to the channel and dismisses the entire picker.
+        app.press("label:IN 1–2")?;
+        app.press_keys(&["i", "n", "space", "8"])?;
+        app.wait_for_within("text:IN 8", WAIT)?;
+        app.press_key("enter")?;
+        app.wait_for_gone("label:Search inputs", WAIT)?;
+        app.wait_for_within("label:IN 8", WAIT)?;
+        app.press("label:Add send · Audio 1")?;
+        app.press_keys(&["b", "u", "s", "space", "2", "5", "6"])?;
+        app.wait_for_within("text:BUS 256", WAIT)?;
+        app.press_key("escape")?;
+        app.wait_for_within("text:Stereo", WAIT)?;
+        app.press_key("escape")?;
+        app.wait_for_gone("label:Search destinations", WAIT)?;
+        app.press("label:Add send · Audio 1")?;
+        app.press("text:Mono")?;
+        app.press("text:BUS 1–16")?;
+        app.press("text:BUS 3")?;
+        app.wait_for_gone("label:Search destinations", WAIT)?;
+        app.wait_for_within("label:BUS 3", WAIT)?;
         app.press("label:Add audio")?;
         let edited = format!("text:{} •", path.file_stem().unwrap().to_string_lossy());
         app.wait_for_within(&edited, WAIT)?;
+        app.wait_for_within("text:Audio 2", WAIT)?;
+        app.right_click("label:Track · Audio 1")?;
+        app.press("label:Rename")?;
+        app.wait_for_within("label:Track name", WAIT)?;
+        app.press_key("escape")?;
         app.press_window_close("workspace")?;
         app.wait_for_within("label:Save and continue", WAIT)?;
         app.press("label:Cancel")?;
         app.wait_for_within("label:Piano roll", WAIT)?;
         app.press("label:Piano roll")?;
         app.wait_for_within("text:Velocity lane", WAIT)?;
+        app.press("label:Snap resolution")?;
+        app.press("text:1/8 T")?;
+        app.wait_for_gone("text:1/32 T", WAIT)?;
+        app.wait_for_within("text:1/8 T", WAIT)?;
     } else {
         app.press("label:New Live")?;
         app.wait_for_within("text:Start Perform", WAIT)?;

@@ -90,6 +90,24 @@ pub(crate) fn console(s: Rc<Session>) -> impl IntoElement {
     })
 }
 
+pub(super) fn add_channel(s: &Rc<Session>, kind: &str, label: &str) {
+    let index = s.state.with_untracked(|state| {
+        state.as_ref().map_or(1, |state| {
+            state
+                .channels
+                .iter()
+                .filter(|c| c.kind == kind && c.id != "metronome")
+                .count()
+                + 1
+        })
+    });
+    s.edit(Edit::AddChannel {
+        id: format!("{kind}-{}", s.next_operation()),
+        name: format!("{} {index}", message(label)),
+        kind: kind.into(),
+    })
+}
+
 fn add_controls(s: Rc<Session>) -> impl IntoElement {
     let p = palette();
     let undo = s.clone();
@@ -119,21 +137,7 @@ fn add_controls(s: Rc<Session>) -> impl IntoElement {
             .map(|(kind, label, add)| {
                 let s = s.clone();
                 surface::add_channel_button(message(label), message(add), move || {
-                    let index = s.state.with_untracked(|state| {
-                        state.as_ref().map_or(1, |state| {
-                            state
-                                .channels
-                                .iter()
-                                .filter(|c| c.kind == kind && c.id != "metronome")
-                                .count()
-                                + 1
-                        })
-                    });
-                    s.edit(Edit::AddChannel {
-                        id: format!("{kind}-{}", s.next_operation()),
-                        name: format!("{} {index}", message(label)),
-                        kind: kind.into(),
-                    })
+                    add_channel(&s, kind, label)
                 })
             })
             .collect::<Vec<_>>(),

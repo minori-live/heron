@@ -270,22 +270,12 @@ fn pick(
     options: Vec<(String, String)>,
     update: impl Fn(&str) + 'static,
 ) -> impl IntoElement {
-    use nsh_base::{SelectItem, select};
     let p = palette();
-    let value = options
-        .iter()
-        .find(|(k, _)| *k == current)
-        .map(|(_, v)| v.clone())
-        .unwrap_or_default();
-    let items = options
-        .into_iter()
-        .map(|(k, v)| SelectItem::new(k, v))
-        .collect::<Vec<_>>();
-    select()
-        .items(items)
-        .value(Some(SharedString::from(current)))
-        .accessibility_label(message(label))
-        .trigger(
+    heron_native_ui::choice_with_trigger(
+        message(label),
+        options,
+        move || current.clone(),
+        move |value| {
             view()
                 .h(px(24.))
                 .w_full()
@@ -297,20 +287,16 @@ fn pick(
                 .border_color(rgb(p.border))
                 .bg(rgb(p.surface))
                 .child(
-                    text(value)
+                    text(move || value.get())
                         .flex_1()
+                        .truncate()
                         .font_family("Cascadia Mono")
                         .text_size(px(8.)),
                 )
-                .child(text("⌄").text_color(rgb(p.subtle)).text_size(px(9.))),
-        )
-        .item_class("px-2 py-1 focus:bg-neutral-500/20")
-        .popup_class("rounded border bg-neutral-100 dark:bg-neutral-800")
-        .on_change(move |v: &Option<SharedString>| {
-            if let Some(v) = v {
-                update(v.as_ref())
-            }
-        })
+                .child(text("⌄").text_color(rgb(p.subtle)).text_size(px(9.)))
+        },
+        update,
+    )
 }
 fn header(
     s: Rc<Session>,

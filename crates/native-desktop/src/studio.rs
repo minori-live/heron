@@ -682,6 +682,10 @@ impl Session {
         let new_midi =
             matches!(&command, Edit::NewMidiClip { .. } | Edit::CopyMidi(..)).then(|| id.clone());
         let new_audio = matches!(&command, Edit::PasteAudio(..)).then(|| id.clone());
+        let removed_clip = match &command {
+            Edit::DeleteMidi(id) | Edit::Region(id, None) => Some(id.clone()),
+            _ => None,
+        };
         let selected_notes = piano_roll::inserted_keys(&command, &id);
         let importing = matches!(&command, Edit::Import(..));
         let has_preview = matches!(
@@ -728,6 +732,9 @@ impl Session {
             match edit {
                 Ok(updated) => {
                     session.state.set(Some(updated.clone()));
+                    if let Some(id) = removed_clip {
+                        session.deselect_removed_clip(&id);
+                    }
                     if let Some(id) = new_audio {
                         session.select_audio_clip(Some(id));
                     }

@@ -26,7 +26,7 @@ pub(super) fn channel(s: Rc<Session>, ch: &Channel, color: u32) -> AnyElement {
                 menu = menu.child(surface::menu_slot(message("Delete channel"), move || {
                     let s = s.clone();
                     let id = id.clone();
-                    surface::slot(message("Confirm delete channel"), move || {
+                    surface::menu_action(message("Confirm delete channel"), move || {
                         s.edit(Edit::RemoveChannel(id.clone()))
                     })
                     .into_element()
@@ -73,7 +73,7 @@ pub(super) fn hardware(s: Rc<Session>, state: &Snapshot, ch: &Channel) -> AnyEle
         {
             let s = s.clone();
             let id = id.clone();
-            menu = menu.child(surface::slot(name(first), move || {
+            menu = menu.child(surface::menu_action(name(first), move || {
                 s.edit(Edit::StripSetting(
                     id.clone(),
                     StripSetting::Hardware(first),
@@ -83,7 +83,7 @@ pub(super) fn hardware(s: Rc<Session>, state: &Snapshot, ch: &Channel) -> AnyEle
         let bounce = s.panels.export;
         let select = s.selected;
         let output = id.clone();
-        menu.child(surface::slot(message("Bounce output"), move || {
+        menu.child(surface::menu_action(message("Bounce output"), move || {
             select.set(output.clone());
             bounce.set(true)
         }))

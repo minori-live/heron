@@ -195,6 +195,10 @@ impl Shell {
             let editing_studio =
                 !live && shell.tab.get() == Tab::Arrange && shell.studio.current_path().is_some();
             for &(id, label, default) in COMMANDS {
+                // NSH adds the desktop's standard Quit item itself.
+                if id == "application.quit" && shell.shortcuts.get(id, default).is_empty() {
+                    continue;
+                }
                 let clip_command = matches!(
                     id,
                     "edit.cut"

@@ -1,7 +1,7 @@
 use super::*;
 use heron_project_document::PROJECT_SAMPLE_RATES;
 use navigation::eyebrow;
-use nsh_base::{SelectItem, number_input, select};
+use nsh_base::number_input;
 use nsh_core::element::input;
 
 fn note(label: &'static str, size: f32) -> impl IntoElement {
@@ -62,21 +62,11 @@ fn pick(
     selected: String,
     change: impl Fn(&str) + 'static,
 ) -> impl IntoElement {
-    let current = options
-        .iter()
-        .find(|(key, _)| key == &selected)
-        .map(|(_, v)| v.clone())
-        .unwrap_or_default();
-    select()
-        .value(Some(SharedString::from(selected)))
-        .items(
-            options
-                .into_iter()
-                .map(|(k, v)| SelectItem::new(k, v))
-                .collect::<Vec<_>>(),
-        )
-        .accessibility_label(message(label))
-        .trigger(
+    heron_native_ui::choice_with_trigger(
+        message(label),
+        options,
+        move || selected.clone(),
+        |current| {
             view()
                 .w_full()
                 .h(px(40.))
@@ -88,8 +78,9 @@ fn pick(
                 .border_1()
                 .border_color(|| rgb(palette().strong))
                 .child(
-                    text(current)
+                    text(move || current.get())
                         .flex_1()
+                        .truncate()
                         .text_size(px(10.))
                         .font_weight(FontWeight::SEMIBOLD),
                 )
@@ -97,15 +88,10 @@ fn pick(
                     text("⌄")
                         .text_size(px(13.))
                         .text_color(|| rgb(palette().muted)),
-                ),
-        )
-        .popup_class("rounded-lg border bg-neutral-100 dark:bg-neutral-800")
-        .item_class("px-3 py-2 focus:bg-neutral-500/20")
-        .on_change(move |value: &Option<SharedString>| {
-            if let Some(v) = value {
-                change(v.as_ref())
-            }
-        })
+                )
+        },
+        change,
+    )
 }
 
 pub(super) fn general(draft: Draft) -> impl IntoElement {

@@ -22,7 +22,11 @@ pub(super) fn slots(s: Rc<Session>, state: &Snapshot, ch: &Channel) -> AnyElemen
         .gap(px(2.))
         .child(rows)
         .child(surface::popup(
-            surface::empty_slot(message("Add send"), true, || {}),
+            surface::empty_slot(
+                format!("{} · {}", message("Add send"), ch.name),
+                true,
+                || {},
+            ),
             move || {
                 let s = s.clone();
                 let source = source.clone();
@@ -128,7 +132,7 @@ fn occupied(s: Rc<Session>, state: &Snapshot, send: &StudioSend) -> AnyElement {
             } else {
                 message(title)
             };
-            menu = menu.child(surface::slot(label, move || {
+            menu = menu.child(surface::menu_action(label, move || {
                 edit.edit(Edit::SetSend(id.clone(), Some(updated.clone())))
             }))
         }
@@ -137,7 +141,7 @@ fn occupied(s: Rc<Session>, state: &Snapshot, send: &StudioSend) -> AnyElement {
         let mut settings = details.settings.clone();
         settings.enabled = !settings.enabled;
         let remove = s.clone();
-        menu.child(surface::slot(
+        menu.child(surface::menu_action(
             message(if details.settings.enabled {
                 "Bypass"
             } else {
@@ -145,7 +149,7 @@ fn occupied(s: Rc<Session>, state: &Snapshot, send: &StudioSend) -> AnyElement {
             }),
             move || enable.edit(Edit::SetSend(enabled_id.clone(), Some(settings.clone()))),
         ))
-        .child(surface::slot(message("Remove send"), move || {
+        .child(surface::menu_action(message("Remove send"), move || {
             remove.edit(Edit::SetSend(id.clone(), None))
         }))
         .into_element()

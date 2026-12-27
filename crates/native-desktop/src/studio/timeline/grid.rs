@@ -1,9 +1,11 @@
 use crate::arrangement::PROJECT_SAMPLE_RATE;
 use heron_dsp_runtime::{
     MUSICAL_TICKS_PER_QUARTER,
+    protocol::TrackFreezeMode,
     tempo::{TempoMap, TimeSignatureEvent},
 };
-use nsh_core::prelude::*;
+use nsh_core::{prelude::*, storage::Storage};
+use std::collections::BTreeMap;
 
 pub(super) const QUARTER: u64 = MUSICAL_TICKS_PER_QUARTER as u64;
 pub(super) fn rail() -> f32 {
@@ -15,6 +17,7 @@ pub(super) fn rail() -> f32 {
 }
 pub(super) const RULER: f32 = 43.;
 pub(super) const GLOBAL_HEIGHT: f32 = 240.;
+const SHOW_FREEZE: &str = "studio-show-freeze-button";
 
 #[derive(Clone, Copy)]
 pub(in crate::studio) struct Viewport {
@@ -22,7 +25,9 @@ pub(in crate::studio) struct Viewport {
     pub(super) quarter: Signal<f32>,
     pub(super) width: Signal<f32>,
     pub(super) height: Signal<f32>,
-    scales: Signal<std::collections::BTreeMap<String, f32>>,
+    scales: Signal<BTreeMap<String, f32>>,
+    pub(super) freeze_modes: Signal<BTreeMap<String, TrackFreezeMode>>,
+    pub(super) show_freeze: Signal<bool>,
     pub(super) amplitude: Signal<f32>,
     pub(super) globals: Signal<bool>,
     pub(super) canvas: ElementRef,
@@ -38,6 +43,8 @@ impl Viewport {
             width: signal(700.),
             height: signal(104.),
             scales: signal(Default::default()),
+            freeze_modes: signal(Default::default()),
+            show_freeze: signal(Storage::get_item(SHOW_FREEZE).as_deref() != Some("false")),
             amplitude: signal(1.),
             // Reserve a full audio lane above the default open mixer. Only
             // choose the initial state here, resizing must respect the toggle.
@@ -62,6 +69,20 @@ impl Viewport {
     }
     pub(in crate::studio) fn reset_tracks(self) {
         self.scales.set(Default::default());
+        self.freeze_modes.set(Default::default());
+    }
+    pub(super) fn toggle_freeze_button(self) {
+        let show = !self.show_freeze.get_untracked();
+        self.show_freeze.set(show);
+        let _ = Storage::set_item(SHOW_FREEZE, show.to_string());
+    }
+    pub(super) fn freeze_mode(self, channel: &str) -> TrackFreezeMode {
+        self.freeze_modes.with_untracked(|modes| {
+            modes
+                .get(channel)
+                .copied()
+                .unwrap_or(TrackFreezeMode::PreFader)
+        })
     }
     pub(super) fn grid(self) -> Grid {
         Grid {

@@ -184,7 +184,7 @@ fn occupied(s: Rc<Session>, p: StudioPlugin, state: &Snapshot) -> AnyElement {
                             let s = s.clone();
                             let a = id.clone();
                             let b = other.clone();
-                            menu = menu.child(surface::slot(message(label), move || {
+                            menu = menu.child(surface::menu_action(message(label), move || {
                                 s.edit(Edit::Plugin(PluginEdit::Swap {
                                     id: a.clone(),
                                     other: b.clone(),
@@ -210,7 +210,7 @@ fn occupied(s: Rc<Session>, p: StudioPlugin, state: &Snapshot) -> AnyElement {
                             }))
                         },
                     ))
-                    .child(surface::slot(message("Remove"), move || {
+                    .child(surface::menu_action(message("Remove"), move || {
                         delete.edit(Edit::Plugin(PluginEdit::Remove(remove_id.clone())))
                     }))
                     .into_element()

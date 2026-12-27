@@ -1,6 +1,11 @@
 use super::*;
-use crate::{i18n::message, plugin_instance::Choice};
-use heron_native_ui::strip as surface;
+use crate::{
+    i18n::{formatted, message},
+    plugin_instance::Choice,
+};
+use heron_dsp_runtime::protocol::PluginFormat;
+use heron_native_ui::{palette, search, strip as surface};
+use nsh_base::CommandItem;
 
 #[derive(Clone)]
 pub(super) struct Target {
@@ -58,12 +63,11 @@ pub(super) fn panel(s: Rc<Session>, target: Target) -> impl IntoElement {
                         .into_iter()
                         .filter(|o| o.instrument == instrument)
                         .collect();
-                    alert.set(if list.is_empty() {
-                        message("No matching plug-ins")
-                    } else {
-                        String::new()
-                    });
-                    options.set(list)
+                    alert.set(String::new());
+                    if !bundled {
+                        query.set(String::new());
+                    }
+                    options.set(list);
                 }
                 Ok(None) => {}
                 Err(e) => alert.set(e),
@@ -72,6 +76,7 @@ pub(super) fn panel(s: Rc<Session>, target: Target) -> impl IntoElement {
         })
     };
     scan(true);
+    let p = palette();
     view()
         .gap_1()
         .child(
@@ -80,31 +85,66 @@ pub(super) fn panel(s: Rc<Session>, target: Target) -> impl IntoElement {
             } else {
                 "Audio FX"
             }))
-            .text_xs(),
+            .text_xs()
+            .text_color(rgb(p.subtle)),
         )
         .child(
-            nsh_core::element::input()
-                .placeholder(message("Search plug-ins"))
-                .h(px(27.))
-                .on_change(move |v: &str| query.set(v.into())),
-        )
-        .child(dynamic(move || {
-            let search = query.get().to_lowercase();
-            view().gap_1().child(
-                options
-                    .get()
-                    .into_iter()
-                    .filter(|p| p.name.to_lowercase().contains(&search))
-                    .map(|choice| {
-                        let s = s.clone();
-                        let t = target.clone();
-                        surface::slot(choice.name.clone(), move || t.add(&s, choice.clone()))
-                            .into_element()
+            search::menu(message("Search plug-ins"), query, move || {
+                options.with(|options| {
+                    options
+                        .iter()
+                        .enumerate()
+                        .map(|(index, choice)| {
+                            let format = match choice.locator.format {
+                                PluginFormat::Vst3 => "VST3",
+                                PluginFormat::Clap => "CLAP",
+                            };
+                            CommandItem::new(index.to_string(), choice.name.clone())
+                                .keywords([format])
+                        })
+                        .collect()
+                })
+            })
+            .loading(move || pending.get())
+            .empty(when(
+                move || alert.with(String::is_empty),
+                move || {
+                    text(move || {
+                        let filter = query.get();
+                        if filter.trim().is_empty() {
+                            message("No matching plug-ins")
+                        } else {
+                            formatted("No results for “{query}”", &[("query", filter)])
+                        }
                     })
-                    .collect::<Vec<_>>(),
-            )
-        }))
-        .child(text(move || alert.get()).text_xs())
+                    .p(px(8.))
+                    .text_size(px(12.))
+                    .text_color(rgb(p.muted))
+                },
+            ))
+            .on_select(move |id: &SharedString| {
+                if let Ok(index) = id.parse::<usize>()
+                    && let Some(choice) = options.with_untracked(|items| items.get(index).cloned())
+                {
+                    surface::close_popup();
+                    target.add(&s, choice);
+                }
+            }),
+        )
+        .child(when(
+            move || pending.get() || alert.with(|msg| !msg.is_empty()),
+            move || {
+                text(move || {
+                    if pending.get() {
+                        message("Loading…")
+                    } else {
+                        alert.get()
+                    }
+                })
+                .text_xs()
+                .text_color(move || rgb(if pending.get() { p.muted } else { p.warning }))
+            },
+        ))
         .child(surface::slot(message("Browse plug-in"), move || {
             scan(false)
         }))

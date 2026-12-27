@@ -5,11 +5,13 @@ use nsh_core::{element::Text, prelude::*};
 include!(concat!(env!("OUT_DIR"), "/palette.rs"));
 mod choice;
 mod option_card;
-pub use choice::choice;
+pub use choice::{choice, choice_with_trigger};
 pub use option_card::option_card;
 pub mod brand;
 pub mod icons;
 pub mod master;
+pub mod menu;
+pub mod search;
 pub mod strip;
 
 pub fn palette() -> Palette {

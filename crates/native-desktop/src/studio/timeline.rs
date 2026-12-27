@@ -25,6 +25,7 @@ pub(super) fn musical_playhead(
 
 mod clips;
 pub(in crate::studio) mod commands;
+mod context;
 pub(in crate::studio) mod drop;
 mod globals;
 pub(in crate::studio) mod grid;
@@ -42,6 +43,29 @@ use nsh_core::prelude::*;
 use std::rc::Rc;
 
 impl Session {
+    fn focus_arrangement(&self) {
+        self.piano_focus.set(false);
+        self.media_focus.set(false);
+    }
+
+    pub(super) fn deselect_removed_clip(&self, id: &str) {
+        if self.selected_region.with_untracked(|active| active == id) {
+            self.selected_region.set(String::new());
+        }
+        if self.roll.open.with_untracked(|open| open.contains(id)) {
+            self.roll.open.update(|open| {
+                open.remove(id);
+            });
+            if self.selected_midi.with_untracked(|active| active == id) {
+                self.selected_midi.set(
+                    self.roll
+                        .open
+                        .with_untracked(|open| open.first().cloned().unwrap_or_default()),
+                );
+            }
+        }
+    }
+
     // Keep the arrangement selection current even when the piano roll is unmounted.
     pub(super) fn select_midi_clip(&self, id: &str, additive: bool) {
         self.selected_region.set(String::new());
@@ -53,6 +77,22 @@ impl Session {
         self.roll.select_notes(Default::default());
         self.selected_midi.set(String::new());
         self.selected_region.set(id.unwrap_or_default());
+    }
+
+    fn open_selected_midi(&self) {
+        if let Some(start) = self.state.with_untracked(|state| {
+            state
+                .as_ref()?
+                .musical
+                .midi_clips
+                .iter()
+                .filter(|c| self.roll.open.with_untracked(|open| open.contains(&c.id)))
+                .map(|c| c.start_tick)
+                .min()
+        }) {
+            self.roll.offset.set(start);
+        }
+        self.panels.dock.set(Some(super::Dock::PianoRoll));
     }
 }
 
@@ -143,6 +183,8 @@ pub(super) fn panel(session: Rc<Session>) -> impl IntoElement {
                 let mut lane = view()
                     .relative()
                     .flex_1()
+                    .focusable(true)
+                    .label(format!("{} · {}", message("Arrangement"), ch.name))
                     .h(px(h))
                     .overflow_hidden()
                     .bg(rgb(if index % 2 == 0 {
@@ -153,6 +195,7 @@ pub(super) fn panel(session: Rc<Session>) -> impl IntoElement {
                     .border_b_1()
                     .border_color(rgb(p.border))
                     .on_press(move |e: &PressEvent| {
+                        s.focus_arrangement();
                         s.selected.set(track.clone());
                         s.select_audio_clip(None);
                         if midi && e.clicks >= 2 {
@@ -194,30 +237,34 @@ pub(super) fn panel(session: Rc<Session>) -> impl IntoElement {
                             index + 1,
                             targets.clone(),
                         ))
-                        .child(lane),
+                        .child(context::lane(lane, &session, ch, map.clone())),
                 );
             }
             let extra = 300.;
-            rows = rows.child(
-                view()
-                    .flex_row()
-                    .h(px(extra))
-                    .child(
-                        view()
-                            .w(px(rail()))
-                            .bg(rgb(p.surface))
-                            .border_r_1()
-                            .border_color(rgb(p.border)),
-                    )
-                    .child(
-                        view()
-                            .flex_1()
-                            .relative()
-                            .overflow_hidden()
-                            .child(lines(g, &marks, extra))
-                            .child(cursor(&session, map.clone(), g, extra)),
-                    ),
-            );
+            let background = view()
+                .flex_row()
+                .flex_grow(1.)
+                .min_h(px(extra))
+                // Restoring focus to this entire spacer scrolls real tracks
+                // out of view after "Add track". The panel owns keyboard focus.
+                .accessible(true)
+                .label(message("Arrangement"))
+                .child(
+                    view()
+                        .w(px(rail()))
+                        .bg(rgb(p.surface))
+                        .border_r_1()
+                        .border_color(rgb(p.border)),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .relative()
+                        .overflow_hidden()
+                        .child(lines(g, &marks, extra))
+                        .child(cursor(&session, map.clone(), g, extra)),
+                );
+            rows = rows.child(context::background(background, &session));
             let importer = session.clone();
             Some(
                 stack

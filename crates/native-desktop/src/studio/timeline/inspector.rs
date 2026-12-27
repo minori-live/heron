@@ -4,7 +4,7 @@ use heron_project_document::{Asset, AudioClip, AudioPlacement};
 use nsh_core::prelude::*;
 use std::rc::Rc;
 #[derive(Clone, Copy)]
-enum RegionAction {
+pub(super) enum RegionAction {
     Move,
     Track,
     TrimStart,
@@ -15,7 +15,16 @@ enum RegionAction {
     ClearFades,
 }
 
-fn change(
+pub(super) fn trim_frames(p: &AudioPlacement, asset: &Asset, head: i64) -> Option<u64> {
+    let distance = u64::try_from(head.checked_sub(p.start_frame)?).ok()?;
+    let source = u64::try_from(
+        u128::from(distance) * u128::from(asset.sample_rate) / u128::from(PROJECT_SAMPLE_RATE),
+    )
+    .ok()?;
+    (source > 0 && source < p.length).then_some(source)
+}
+
+pub(super) fn change(
     action: RegionAction,
     session: &Session,
     original: &AudioPlacement,
@@ -27,15 +36,7 @@ fn change(
         RegionAction::Track => p.channel_id = session.selected.get_untracked(),
         RegionAction::TrimStart | RegionAction::TrimEnd => {
             let head = playhead(session)?;
-            let distance = u64::try_from(head.checked_sub(p.start_frame)?).ok()?;
-            let source = u64::try_from(
-                u128::from(distance) * u128::from(asset.sample_rate)
-                    / u128::from(PROJECT_SAMPLE_RATE),
-            )
-            .ok()?;
-            if source == 0 || source >= p.length {
-                return None;
-            }
+            let source = trim_frames(&p, asset, head)?;
             if matches!(action, RegionAction::TrimStart) {
                 p.start_frame = head;
                 p.source_offset += source;

@@ -181,8 +181,13 @@ fn channel_strip(
     } else {
         let target = c.id.clone();
         let label = format!("{} · {}", c.name, message("Input"));
-        let routing =
-            move || action("Input routing", open(w, target.clone(), Sheet::Routing)).into_element();
+        let routing = move || {
+            strip::menu_action(
+                message("Input routing"),
+                open(w, target.clone(), Sheet::Routing),
+            )
+            .into_element()
+        };
         if c.kind == ChannelKind::Audio && !inputs.is_empty() {
             let selected = state.rig.inputs[&c.id].clone();
             let id = c.id.clone();
@@ -408,10 +413,13 @@ fn channel_strip(
                     .gap_1()
                     .child(text(name.clone()).text_xs())
                     .child(has_inserts.then(|| {
-                        action("Plug-in rack", open(w, menu_channel.clone(), Sheet::Insert))
+                        strip::menu_action(
+                            message("Plug-in rack"),
+                            open(w, menu_channel.clone(), Sheet::Insert),
+                        )
                     }))
-                    .child(action(
-                        "Routing",
+                    .child(strip::menu_action(
+                        message("Routing"),
                         open(w, menu_channel.clone(), Sheet::Routing),
                     ));
                 if project {
@@ -429,8 +437,8 @@ fn channel_strip(
                     ));
                 }
                 if can_delete {
-                    v = v.child(action(
-                        "Delete channel",
+                    v = v.child(strip::menu_action(
+                        message("Delete channel"),
                         open(w, menu_channel.clone(), Sheet::RemoveChannel),
                     ));
                 }

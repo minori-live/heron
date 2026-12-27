@@ -20,7 +20,12 @@ pub(super) fn header(
     let resize_id = ch.id.clone();
     let reset_id = ch.id.clone();
     let p = palette();
-    let selected = session.selected.get() == ch.id;
+    // Keep selection changes local to the paint bindings. Rebuilding the entire
+    // timeline here would dispose an opening menu on an unselected track.
+    let selection = session.selected;
+    let key = ch.id.clone();
+    let selected = move || selection.with(|id| id == &key);
+    let highlight = selected.clone();
     let tint =
         state
             .mixer_settings
@@ -33,8 +38,9 @@ pub(super) fn header(
                 0x4f8cff
             });
     let id = ch.id.clone();
-    let select = session.selected;
+    let select = session.clone();
     let rename = signal(false);
+    let header_focused = signal(false);
     let name = ch.name.clone();
     let naming = session.clone();
     let name_id = id.clone();
@@ -116,32 +122,34 @@ pub(super) fn header(
     let is_frozen = frozen.is_some();
     let freeze = session.clone();
     let freeze_id = id.clone();
-    row = row.child(
-        button()
-            .w(px(17.))
-            .h(px(17.))
-            .items_center()
-            .justify_center()
-            .rounded(px(3.))
-            .border_1()
-            .border_color(rgb(p.border))
-            .bg(rgb(if is_frozen { p.action } else { p.sunken }))
-            .disabled(!is_frozen && !freezable)
-            .accessibility_label(format!("{} · {}", message("Freeze track"), ch.name))
-            .on_press(move || {
-                freeze.selected.set(freeze_id.clone());
-                if is_frozen {
-                    freeze.edit(Edit::Unfreeze(freeze_id.clone()))
-                } else {
-                    freeze.freeze_job.start(
-                        freeze.clone(),
-                        freeze_id.clone(),
-                        heron_dsp_runtime::protocol::TrackFreezeMode::PreFader,
-                    )
-                }
-            })
-            .child(text("❄").text_size(px(10.)).text_color(rgb(p.subtle))),
-    );
+    if viewport.show_freeze.get() {
+        row = row.child(
+            button()
+                .w(px(17.))
+                .h(px(17.))
+                .items_center()
+                .justify_center()
+                .rounded(px(3.))
+                .border_1()
+                .border_color(rgb(p.border))
+                .bg(rgb(if is_frozen { p.action } else { p.sunken }))
+                .disabled(!is_frozen && !freezable)
+                .accessibility_label(format!("{} · {}", message("Freeze track"), ch.name))
+                .on_press(move || {
+                    freeze.selected.set(freeze_id.clone());
+                    if is_frozen {
+                        freeze.edit(Edit::Unfreeze(freeze_id.clone()))
+                    } else {
+                        freeze.freeze_job.start(
+                            freeze.clone(),
+                            freeze_id.clone(),
+                            viewport.freeze_mode(&freeze_id),
+                        )
+                    }
+                })
+                .child(text("❄").text_size(px(10.)).text_color(rgb(p.subtle))),
+        );
+    }
     let id_for_press = id.clone();
     let id_for_name = id.clone();
     let fader = level(session.clone(), ch, false);
@@ -151,18 +159,21 @@ pub(super) fn header(
     let kid = id.clone();
     let instrument = ch.kind == "instrument";
     let count = state.timeline_tracks().len();
-    let pan = level(session, ch, true);
-    view()
+    let pan = level(session.clone(), ch, true);
+    let header = view()
         .relative()
+        .label(format!("{} · {}", message("Track"), ch.name))
         .overflow_hidden()
         .w(px(super::rail()))
         .h(px(h))
         .flex_shrink_0()
-        .bg(rgb(if selected {
-            p.track_selected
-        } else {
-            p.track_header
-        }))
+        .bg(move || {
+            rgb(if selected() {
+                p.track_selected
+            } else {
+                p.track_header
+            })
+        })
         .justify_center()
         .border_r_1()
         .border_r_color(rgb(p.border))
@@ -170,8 +181,13 @@ pub(super) fn header(
         .border_b_color(rgb(p.border))
         .px(px(8.))
         .gap(px(1.))
-        .on_press(move || select.set(id_for_press.clone()))
+        .on_press(move || {
+            select.focus_arrangement();
+            select.selected.set(id_for_press.clone());
+        })
         .focusable(true)
+        .on_focus(move || header_focused.set(true))
+        .on_blur(move || header_focused.set(false))
         .on_pan_end(move |e: &PanEvent| {
             if !e.cancelled {
                 let index = super::row_after_drag(&targets, number - 1, e.translation.y.0)
@@ -182,6 +198,10 @@ pub(super) fn header(
             }
         })
         .on_key_down(move |e: &KeyEvent| {
+            // Enter on a name editor or a track button also bubbles here.
+            if !header_focused.get_untracked() {
+                return;
+            }
             let key = e.key.as_ref();
             if e.modifiers.alt && matches!(key, "ArrowUp" | "ArrowDown") {
                 let dst = (number - 1)
@@ -215,7 +235,13 @@ pub(super) fn header(
                 .top(px(0.))
                 .bottom(px(0.))
                 .w(px(3.))
-                .bg(rgb(if selected { p.action } else { p.track_header })),
+                .bg(move || {
+                    rgb(if highlight() {
+                        p.action
+                    } else {
+                        p.track_header
+                    })
+                }),
         )
         .child(
             view()
@@ -250,15 +276,18 @@ pub(super) fn header(
                         name_input()
                             .flex_1()
                             .h(px(22.))
+                            .auto_focus(true)
+                            .select_text_on_focus(true)
                             .value(value)
                             .label(message("Track name"))
                             .on_change(move |v: &str| value.set(v.into()))
                             .on_submit(move |v: &str| {
+                                rename.set(false);
                                 if !v.trim().is_empty() {
                                     naming.edit(Edit::RenameChannel(id.clone(), v.trim().into()));
                                 }
-                                rename.set(false)
                             })
+                            .on_blur(move || rename.set(false))
                             .on_key_down(move |e: &KeyEvent| {
                                 if e.key.as_ref() == "Escape" {
                                     rename.set(false)
@@ -269,7 +298,8 @@ pub(super) fn header(
                         view()
                             .flex_1()
                             .on_press(move |e: &PressEvent| {
-                                select.set(select_id.clone());
+                                naming.focus_arrangement();
+                                selection.set(select_id.clone());
                                 if e.clicks >= 2 {
                                     rename.set(true);
                                 }
@@ -315,7 +345,8 @@ pub(super) fn header(
                         viewport.scale_track(&reset_id, 1.);
                     }
                 }),
-        )
+        );
+    super::context::track(header, &session, ch, rename, frozen.map(|f| f.source.mode))
 }
 
 fn level(session: Rc<Session>, ch: &Channel, pan: bool) -> AnyElement {

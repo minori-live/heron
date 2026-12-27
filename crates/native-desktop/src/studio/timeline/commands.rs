@@ -1,10 +1,6 @@
 use super::{Edit, PROJECT_SAMPLE_RATE, Session, Snapshot};
 use heron_dsp_runtime::{protocol::LiveMidiClip, tempo::TempoMap};
 use heron_project_document::{AudioClip, midi::MidiPlacement};
-use nsh_core::{
-    element::desktop::{MenuItem, popup_menu_at},
-    prelude::ContextMenuEvent,
-};
 use std::{collections::BTreeSet, rc::Rc};
 #[derive(Clone, PartialEq)]
 pub(in crate::studio) enum Region {
@@ -30,50 +26,29 @@ fn split_targets(
         .collect()
 }
 
-pub(super) fn midi_menu(
-    s: &Rc<Session>,
-    clip: &LiveMidiClip,
-    map: Rc<TempoMap>,
-) -> impl Fn(&ContextMenuEvent) + use<> {
-    let s = s.clone();
-    let id = clip.id.clone();
-    let track = clip.channel_id.clone();
-    move |event| {
-        s.selected.set(track.clone());
-        s.select_midi_clip(&id, false);
-        s.piano_focus.set(false);
-        let tick = super::musical_playhead(&s, &map).unwrap_or_default();
-        let targets = s
-            .state
-            .with_untracked(|state| {
-                let state = state.as_ref()?;
-                Some(s.roll.open.with_untracked(|selection| {
-                    split_targets(&state.musical.midi_clips, selection, &id, tick)
-                }))
-            })
-            .unwrap_or_default();
-        let trim = targets.contains(&id);
-        let item = |label: &str, command: &'static str, enabled: bool| {
-            let s = s.clone();
-            MenuItem::new(crate::i18n::message(label))
-                .disabled(!enabled)
-                .on_select(move || run(&s, command))
-        };
-        drop(popup_menu_at(
-            vec![
-                item(
-                    "Split at playhead",
-                    "edit.split-at-playhead",
+pub(super) fn playhead_actions(s: &Session, map: &TempoMap, id: &str, midi: bool) -> (bool, bool) {
+    s.state
+        .with_untracked(|state| {
+            let state = state.as_ref()?;
+            if midi {
+                let tick = super::musical_playhead(s, map)?;
+                let targets = s.roll.open.with_untracked(|selection| {
+                    split_targets(&state.musical.midi_clips, selection, id, tick)
+                });
+                Some((
                     !targets.is_empty(),
-                ),
-                item("Trim start to playhead", "edit.trim-start", trim),
-                item("Trim end to playhead", "edit.trim-end", trim),
-                MenuItem::separator(),
-                item("Delete", "edit.delete", true),
-            ],
-            event.page_position,
-        ));
-    }
+                    targets.iter().any(|target| target == id),
+                ))
+            } else {
+                let clip = state.clips.iter().find(|c| c.id == id)?;
+                let asset = state.assets.iter().find(|a| a.id == clip.asset_id)?;
+                let inside =
+                    super::inspector::trim_frames(&clip.placement, asset, super::playhead(s)?)
+                        .is_some();
+                Some((inside, inside))
+            }
+        })
+        .unwrap_or_default()
 }
 
 fn selected(s: &Session, state: &Snapshot) -> Option<Region> {
@@ -109,7 +84,10 @@ pub(in crate::studio) fn run(s: &Rc<Session>, id: &str) {
         .unwrap_or(0);
     let current = selected(s, &state);
     if matches!(id, "edit.copy" | "edit.cut") {
-        s.viewport.clipboard.set(current.clone());
+        let Some(region) = &current else {
+            return;
+        };
+        s.viewport.clipboard.set(Some(region.clone()));
         if id == "edit.copy" {
             return;
         }
@@ -129,6 +107,22 @@ pub(in crate::studio) fn run(s: &Rc<Session>, id: &str) {
             match id {
                 "edit.delete" | "edit.cut" => s.edit(Edit::Region(c.id, None)),
                 "edit.split-at-playhead" => s.edit(Edit::SplitRegion(c.id, frame)),
+                "edit.trim-start" | "edit.trim-end" | "edit.reset-fades" => {
+                    let Some(asset) = state.assets.iter().find(|a| a.id == c.asset_id) else {
+                        return;
+                    };
+                    use super::inspector::RegionAction;
+                    let action = match id {
+                        "edit.trim-start" => RegionAction::TrimStart,
+                        "edit.trim-end" => RegionAction::TrimEnd,
+                        _ => RegionAction::ClearFades,
+                    };
+                    if let Some(next) = super::inspector::change(action, s, &p, asset)
+                        && next != p
+                    {
+                        s.edit(Edit::Region(c.id, Some(next)));
+                    }
+                }
                 "edit.duplicate" | "edit.paste" => {
                     if id == "edit.paste" {
                         p.start_frame = frame;
