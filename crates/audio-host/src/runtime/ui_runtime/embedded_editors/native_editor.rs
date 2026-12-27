@@ -129,7 +129,7 @@ impl EmbeddedNativeEditor {
             if accepted {
                 callback_size.set(requested);
                 let (width, height) =
-                    electron_extent(requested, callback_strategy, scale.display, scale.zoom);
+                    logical_extent(requested, callback_strategy, scale.display, scale.zoom);
                 events.borrow_mut().push_back(EmbeddedEditorHostEvent {
                     instance_id: callback_instance_id.clone(),
                     width,
@@ -187,9 +187,9 @@ impl EmbeddedNativeEditor {
         })
     }
 
-    pub(super) fn electron_extent(&self) -> (u32, u32) {
+    pub(super) fn logical_extent(&self) -> (u32, u32) {
         let scale = self.scale.get();
-        electron_extent(self.size.get(), self.strategy, scale.display, scale.zoom)
+        logical_extent(self.size.get(), self.strategy, scale.display, scale.zoom)
     }
 
     pub(super) fn resize(&mut self, width: u32, height: u32, top_inset: u32, display_scale: f64) {
@@ -347,7 +347,7 @@ fn geometry(
     }
 }
 
-fn electron_extent(
+fn logical_extent(
     rect: ViewRect,
     strategy: ScaleStrategy,
     display_scale: f64,
@@ -355,18 +355,18 @@ fn electron_extent(
 ) -> (u32, u32) {
     let geometry = geometry(rect, strategy, display_scale, zoom, 0);
     (
-        electron_dimension(geometry.frame_width, display_scale),
-        electron_dimension(geometry.frame_height, display_scale),
+        logical_dimension(geometry.frame_width, display_scale),
+        logical_dimension(geometry.frame_height, display_scale),
     )
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn electron_dimension(value: u32, _display_scale: f64) -> u32 {
+pub(super) fn logical_dimension(value: u32, _display_scale: f64) -> u32 {
     value.max(1)
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(super) fn electron_dimension(value: u32, display_scale: f64) -> u32 {
+pub(super) fn logical_dimension(value: u32, display_scale: f64) -> u32 {
     (f64::from(value) / display_scale.max(0.01))
         .round()
         .max(1.0) as u32

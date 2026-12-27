@@ -1,10 +1,9 @@
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join, relative } from "node:path"
 
 const workspaceRoot = process.cwd()
 const versionFilePath = join(workspaceRoot, "VERSION")
 const cargoTomlPath = join(workspaceRoot, "Cargo.toml")
-const packageGlobs = ["apps", "packages", "crates"] as const
 const semverPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
 const workspacePackageSection = /\[workspace\.package\][^\n]*\n([\s\S]*?)(?=\n\[|\s*$)/
 const workspacePackageVersion = /^\s*version\s*=\s*"([^"]+)"/m
@@ -35,19 +34,6 @@ function readCanonicalVersion(): string {
   }
 
   return raw
-}
-
-function collectPackageManifests(directory: string): string[] {
-  return readdirSync(directory).flatMap((entry) => {
-    const path = join(directory, entry)
-    if (!statSync(path).isDirectory()) return []
-    const manifest = join(path, "package.json")
-    try {
-      return statSync(manifest).isFile() ? [manifest] : []
-    } catch {
-      return []
-    }
-  })
 }
 
 function readPackageJsonVersion(path: string): string {
@@ -100,10 +86,7 @@ function writeCargoWorkspaceVersion(version: string): void {
 }
 
 function collectTargets(): Target[] {
-  const packagePaths = [
-    join(workspaceRoot, "package.json"),
-    ...packageGlobs.flatMap((directory) => collectPackageManifests(join(workspaceRoot, directory)))
-  ]
+  const path = join(workspaceRoot, "package.json")
 
   return [
     {
@@ -112,12 +95,12 @@ function collectTargets(): Target[] {
       read: readCargoWorkspaceVersion,
       write: writeCargoWorkspaceVersion
     },
-    ...packagePaths.map((path) => ({
-      label: relative(workspaceRoot, path).replaceAll("\\", "/"),
+    {
+      label: "package.json",
       path,
       read: () => readPackageJsonVersion(path),
       write: (version: string) => writePackageJsonVersion(path, version)
-    }))
+    }
   ]
 }
 

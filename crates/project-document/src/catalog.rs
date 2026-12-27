@@ -75,7 +75,7 @@ fn revision_of(tx: &StorageTransaction<'_>) -> Result<i64> {
     match rows.as_slice() {
         [row] => {
             let version = row[0].as_int().ok_or(DocumentError::InvalidDocument)?;
-            if !(1..=9).contains(&version) {
+            if version != 10 {
                 return Err(DocumentError::UnsupportedVersion(version));
             }
             row[1]
@@ -97,59 +97,6 @@ pub fn initialize(db: &mut ProjectStorage) -> Result<()> {
     tx.connection().execute(include_str!("track_order.sql"))?;
     crate::studio_plugins::initialize_metronome(tx.connection())?;
     Ok(tx.commit()?)
-}
-
-pub(super) fn upgrade(db: &mut ProjectStorage) -> Result<()> {
-    let tx = db.read_transaction()?;
-    let version = query(
-        tx.connection(),
-        "SELECT format_version FROM studio WHERE singleton=1",
-        [],
-    )?;
-    let version = version
-        .first()
-        .and_then(|row| row.first())
-        .and_then(Value::as_int)
-        .ok_or(DocumentError::InvalidDocument)?;
-    match version {
-        9 => return Ok(()),
-        1..=8 => {}
-        other => return Err(DocumentError::UnsupportedVersion(other)),
-    }
-    let columns = query(tx.connection(), "PRAGMA table_info(mixer_channel)", [])?;
-    if ![
-        "id",
-        "kind",
-        "sort_order",
-        "input_bus",
-        "output_id",
-        "visible",
-        "gain_db",
-        "muted",
-        "soloed",
-        "pan",
-    ]
-    .iter()
-    .all(|name| {
-        columns
-            .iter()
-            .any(|row| row.get(1).and_then(Value::to_text) == Some(*name))
-    }) {
-        return Err(DocumentError::UnsupportedVersion(1));
-    }
-    drop(tx);
-    let schema = db.schema_transaction()?;
-    let conn = schema.connection();
-    if version < 8 {
-        conn.execute(include_str!("studio_plugins.sql"))?;
-        conn.execute(include_str!("midi.sql"))?;
-        conn.execute("DROP VIEW IF EXISTS studio_signal_edges; DROP VIEW IF EXISTS studio_signal_routes; DROP VIEW IF EXISTS studio_bus_inputs")?;
-        conn.execute(include_str!("arrangement.sql"))?;
-        crate::studio_plugins::initialize_metronome(conn)?;
-    }
-    conn.execute(include_str!("track_order.sql"))?;
-    conn.execute("UPDATE studio SET format_version=9 WHERE singleton=1")?;
-    Ok(schema.commit()?)
 }
 
 pub fn validate(db: &ProjectStorage) -> Result<()> {

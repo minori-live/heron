@@ -5,9 +5,7 @@ import { basename, join, resolve } from "node:path"
 import { rustTarget } from "./rust-target.ts"
 import { WORKSPACE_ROOT, captureCommand, runCommand, runTask } from "./task-process.ts"
 
-const cli = createRequire(new URL("../apps/desktop/package.json", import.meta.url)).resolve(
-  "@sentry/cli/bin/sentry-cli"
-)
+const cli = createRequire(import.meta.url).resolve("@sentry/cli/bin/sentry-cli")
 const programs = ["heron-native-desktop", "heron-vst3-probe", "heron-clap-probe"]
 
 async function debugIds(path: string, needDebug = false) {

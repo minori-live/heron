@@ -6,6 +6,7 @@ use crate::{
     plugin_instance::{self, Choice},
 };
 use heron_dsp_runtime::protocol::PluginStateEnvelope;
+use heron_native_ui::strip::menu_action;
 use nsh_core::prelude::*;
 use std::{
     rc::Rc,
@@ -255,12 +256,12 @@ pub(super) fn chain(panel: Rc<Panel>, lane: usize) -> impl IntoElement {
                     let mut items = view().gap_1();
                     let p = menu.clone();
                     let editing = slot.clone();
-                    items = items.child(action("Open plug-in editor", move || {
+                    items = items.child(menu_action(message("Open plug-in editor"), move || {
                         p.edit_slot(editing.clone())
                     }));
                     let p = menu.clone();
-                    items = items.child(action(
-                        if slot.enabled { "Bypass" } else { "Enable" },
+                    items = items.child(menu_action(
+                        message(if slot.enabled { "Bypass" } else { "Enable" }),
                         move || {
                             if p.selecting.get_untracked() || p.running.get_untracked() {
                                 return;
@@ -276,7 +277,7 @@ pub(super) fn chain(panel: Rc<Panel>, lane: usize) -> impl IntoElement {
                     ] {
                         if let Some(dst) = dst.filter(|&i| i < count) {
                             let p = menu.clone();
-                            items = items.child(action(name, move || {
+                            items = items.child(menu_action(message(name), move || {
                                 if p.selecting.get_untracked() || p.running.get_untracked() {
                                     return;
                                 }
@@ -287,7 +288,7 @@ pub(super) fn chain(panel: Rc<Panel>, lane: usize) -> impl IntoElement {
                     }
                     let p = menu.clone();
                     items
-                        .child(action("Remove", move || {
+                        .child(menu_action(message("Remove"), move || {
                             if p.selecting.get_untracked() || p.running.get_untracked() {
                                 return;
                             }

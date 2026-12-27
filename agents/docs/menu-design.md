@@ -24,15 +24,15 @@ itself stays neutral and quiet. It must never resemble a second inspector.
 
 ## Component family
 
-Use one shared menu content renderer behind these public interaction primitives:
+Use one content model for the following interaction patterns.
 
-| Primitive           | Opens from                          | Purpose                            | Value behavior            |
-| ------------------- | ----------------------------------- | ---------------------------------- | ------------------------- |
-| `UiContextMenu`     | Right click, Menu key, or Shift+F10 | Commands for a target or selection | Emits an action ID        |
-| `UiDropdownMenu`    | Button or split-button disclosure   | Commands related to the trigger    | Emits an action ID        |
-| `UiCascadingSelect` | Form or compact value trigger       | Choose one value from a hierarchy  | Owns a string model value |
+| Primitive          | Opens from                         | Purpose                            | Value behavior        |
+| ------------------ | ---------------------------------- | ---------------------------------- | --------------------- |
+| Context menu       | Right click, Menu key or Shift+F10 | Commands for a target or selection | Emits an action ID    |
+| Dropdown menu      | Button or split-button disclosure  | Commands related to the trigger    | Emits an action ID    |
+| Cascading selector | Form or compact value trigger      | Choose a value from a hierarchy    | Owns a selected value |
 
-`UiPopover` remains the primitive for persistent controls, explanatory content, sliders, forms,
+Use popovers for persistent controls, explanatory content, sliders, forms,
 or multiple independent inputs. A menu is for choosing a command or value and closes after a
 terminal choice. Do not put text fields in a menu except for the optional menu search field.
 
@@ -40,9 +40,6 @@ A menu or popover is not a substitute for a primary control on its owning surfac
 promotion rules in [Product interaction design](interaction-design.md) before choosing a floating
 primitive. In particular, time-sensitive, frequently adjusted, comparison-worthy, or
 signal-defining values remain visible and directly operable.
-
-The existing `UiCascadingMenu` should converge on the shared renderer rather than remain a
-separate visual system. Product code must not import Reka menu primitives directly.
 
 ## Anatomy
 
@@ -152,8 +149,7 @@ same.
 - Closing clears the transient query unless the product is a persistent picker rather than a
   menu.
 
-IME composition must finish before Enter chooses a result. Do not filter or activate while
-`KeyboardEvent.isComposing` is true.
+Finish IME composition before filtering or activating an item with Enter.
 
 ## Invocation and targeting
 
@@ -167,18 +163,17 @@ IME composition must finish before Enter chooses a result. Do not filter or acti
   stale clip or note target.
 - Keep the target's normal selected treatment or signal rail visible until close. Do not add a
   second colored outline solely for the menu.
-- Do not replace the browser/OS editing menu in text or numeric entry unless Cut, Copy, Paste,
+- Preserve the OS editing menu in text and numeric entries unless Cut, Copy, Paste,
   Select all, undo behavior, and disabled states are all provided correctly.
 - Every pointer-only context menu has a discoverable equivalent: dropdown button, application menu
   command, shortcut, or documented keyboard invocation.
 
-Prevent the native `contextmenu` event only when an enabled product menu can actually open. A
+Consume a context-menu request only when an enabled product menu can actually open. A
 loading or unavailable menu must not leave the user with no response.
 
 ### Dropdown menus
 
-- The trigger is a semantic button with an accessible name and `aria-haspopup="menu"` for an
-  ordinary menu, or `aria-haspopup="dialog"` for a searchable popup.
+- Give the button an accessible name and expose whether it opens a menu or searchable dialog.
 - Use a downward chevron for disclosure. Use an ellipsis only for a collection of secondary
   commands, not as a generic menu affordance.
 - Reopening starts at the first enabled row for actions and at the current value for selections.
@@ -262,7 +257,7 @@ workspaces and 280 px in standard UI. Widen only when visible labels or metadata
 - Disabled rows use `--ui-opacity-disabled`, cannot highlight, and may expose an accessible
   reason. Avoid tooltips inside nested menus because they compete with submenu hover intent.
 - A destructive terminal item uses `--ui-color-danger` for its default icon and label. Highlight
-  uses the normal highlight. Irreversible commitment still opens `UiAlertDialog`.
+  uses the normal highlight. Irreversible commitment still opens a confirmation dialog.
 - Group labels use muted small text and sentence case. All caps are only for domain abbreviations
   such as MIDI.
 - Open and close use one 100 ms fade with at most 2 px translation. Submenus do not stagger.
@@ -289,57 +284,11 @@ Every applicable row or panel defines:
 
 ## Content model
 
-The shared renderer consumes an explicit discriminated union. Product hosts derive it from stores
-and translate the emitted stable ID into intent. `@heron/ui` does not read Pinia, Electron, IPC,
-or project data.
-
-```ts
-type UiMenuEntry =
-  | {
-      kind: "item"
-      id: string
-      label: string
-      icon?: UiMenuIconName
-      shortcut?: string
-      metadata?: string
-      keywords?: readonly string[]
-      disabled?: boolean
-      disabledReason?: string
-      tone?: "default" | "danger"
-    }
-  | {
-      kind: "submenu"
-      id: string
-      label: string
-      children: readonly UiMenuEntry[]
-      icon?: UiMenuIconName
-      disabled?: boolean
-    }
-  | {
-      kind: "group"
-      id: string
-      label?: string
-      children: readonly UiMenuEntry[]
-    }
-  | { kind: "separator"; id: string }
-  | {
-      kind: "checkbox"
-      id: string
-      label: string
-      checked: boolean
-      disabled?: boolean
-    }
-  | {
-      kind: "radio-group"
-      id: string
-      label?: string
-      value: string
-      options: readonly { id: string; label: string; disabled?: boolean }[]
-    }
-```
-
-The exported API may adapt this sketch, but it retains explicit entry kinds. Do not infer
-separators, submenus, danger, or selection semantics from missing values or label strings. IDs
+Use explicit item kinds for actions, submenus, groups, separators, checkboxes
+and radio choices. Actions carry stable IDs, labels, optional icons, shortcuts,
+metadata, search keywords and disabled reasons. The host resolves the target
+and applies the selected intent. Keep product state outside the shared menu.
+Do not infer separators, submenus, danger or selection from absent values. IDs
 are stable within a menu and labels are localizable. Search configuration supplies an accessible
 label, placeholder, empty copy, and optional declared keywords.
 
@@ -348,9 +297,8 @@ label, placeholder, empty copy, and optional declared keywords.
 - Use `menu`, `menuitem`, `menuitemcheckbox`, and `menuitemradio` only for desktop-like
   application commands and choices. Use listbox or combobox semantics for editable form entry.
 - A searchable popup uses a named dialog container. Its search field and result status sit
-  alongside the named `menu` that owns the command items; text inputs must not be descendants of
-  `role="menu"`. With no matches, keep search and status available and omit the empty command menu.
-  This containment preserves the same floating surface, search gestures, and Reka focus handling.
+  alongside the named command list. With no matches, keep search and status
+  available and omit the empty command list.
 - A trigger exposes expanded state. A context menu has a name associated with its target or
   selection.
 - Roving focus keeps one highlighted item per open panel and skips disabled rows.
@@ -399,7 +347,7 @@ The path is metadata, not part of the action name. Choosing emits the stable plu
 
 ### Track header freeze
 
-The arrangement track header opens `UiContextMenu`. Freeze and unfreeze stay on the snowflake
+The arrangement track header opens a context menu. Freeze and unfreeze stay on the snowflake
 button. The menu chooses the tap and whether that button is shown:
 
 ```text
@@ -417,19 +365,15 @@ setting, so the same checkbox appears on every track header. Render progress use
 operation dialog: the label names the track and shows the percent, and cancel stays on that
 dialog. The header snowflake only indicates that the track is frozen.
 
-### Menus left on their current primitive
+### Persistent controls
 
-These surfaces are not right-click command menus, so they stay on the primitive they already use:
-
-- `MixerChannelMenu` is a button popover with a color input and a delete action.
-- `PluginAudioModeMenu` is a stepped picker inside the plug-in slot, not a pointer menu.
-- Mixer output and send editors use popovers because they hold persistent routing controls.
-- `MixerPluginPicker` already uses `UiDropdownMenu`.
-- Arrangement audio and MIDI clips already use `UiContextMenu`.
+Keep channel color editing, plug-in audio mode, Mixer outputs and Send controls
+on their owning surfaces or in popovers. Plug-in choice uses a dropdown.
+Clip context menus target the clicked clip or the current selection.
 
 ### Output routing selection
 
-Use `UiCascadingSelect` with radio semantics. Hardware outputs and buses may be categories; the
+Use a hierarchical selector with radio semantics. Hardware outputs and buses may be categories. The
 current route is checked. Search is unnecessary for a small project but may turn on when routable
 targets exceed the threshold.
 
@@ -445,7 +389,7 @@ targets exceed the threshold.
 - Escape, Tab, focus restoration, Menu key, Shift+F10, and typeahead/search are tested.
 - Editable text keeps a complete editing menu or the native menu.
 - Dark, light, forced-colors, reduced-motion, 200% zoom, and 320 CSS px are reviewed.
-- Storybook includes action, single-select, searchable taxonomy, nested submenu, and edge-collision
-  stories with Axe configured to fail on violations.
-- Product components pass data and handle emitted intent; shared UI remains free of product stores
-  and preload calls.
+- Exercise action, single-select, searchable taxonomy, nested submenu and
+  edge-collision behavior with keyboard and pointer.
+- Product components supply data and handle intent. Shared UI stays independent
+  of the project and audio services.

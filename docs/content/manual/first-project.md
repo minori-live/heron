@@ -8,13 +8,6 @@ vstTrademark: true
 
 This walkthrough gets sound through Heron and saves a small session.
 
-In the native desktop preview, open **Settings** to select and start your audio
-device. Use **Mixer** to add a track and **Import audio** to bring in a recording.
-In **Library**, choose **Place at playhead**. **Arrangement** shows the region
-and its waveform. The transport and workspace tabs stay visible while you
-scroll. **Save a copy** produces a single file you can move to another native
-installation. Open projects saved by Electron 0.9.1 in that version.
-
 ## 1. Check the audio device
 
 Open **Settings**, then choose **Audio → Devices**.
@@ -30,8 +23,9 @@ XRUN count. If the audio engine does not start, see
 
 ## 2. Create the project
 
-On the welcome screen, select **Create project** and choose where to save the
-`.heron` archive.
+On the welcome screen, choose **New Studio** and select a location for the
+`.hrs` project. For a live performance, **New Live** creates a separate
+`.hrl` document.
 
 A new project starts at:
 
@@ -44,15 +38,14 @@ in **File → Project Settings**.
 
 ## 3. Add something to play
 
-Open the **Mixer** from the top bar.
+To play a recording, select an audio track and open **Media browser** from the
+top bar. Choose **Import audio** and select a WAV, BWF, MP3, or FLAC file.
+Drag the imported asset onto the track, or select the asset and choose **Place**
+to insert it at the playhead.
 
-- Choose **Instrument** to add an instrument track, then assign a VST® 3
-  instrument from the input slot or Sound Browser.
-- Choose **Audio** to add an audio track. Select its hardware input before
-  recording.
-
-For an instrument track, double-click an empty point in its timeline lane to
-create a MIDI clip. Select the clip and open **Piano Roll** to draw notes.
+To play an instrument, open the **Mixer**, add an instrument track, and choose
+a VST® 3 or CLAP instrument. Double-click an empty point in its timeline lane
+to create a MIDI clip. Select the clip and open **Piano roll** to draw notes.
 
 ## 4. Use the transport
 
@@ -65,12 +58,13 @@ event at the current position.
 
 ## 5. Save
 
-Choose **File → Save Project** or press <kbd>Ctrl</kbd>/<kbd>Cmd</kbd> +
+Choose **File → Save** or press <kbd>Ctrl</kbd>/<kbd>Cmd</kbd> +
 <kbd>S</kbd>. The unsaved indicator beside the project name disappears after
 the archive has been written.
 
 ::: info Working copy and archive
 Heron keeps an active working copy while the project is open. Saving writes
-that state and its media into the `.heron` archive. If the application closes
+that state and its media into the Studio project. Use **Save a copy** to move
+the project and its media to another computer. If the application closes
 unexpectedly, Heron can offer to recover a newer working copy next time.
 :::

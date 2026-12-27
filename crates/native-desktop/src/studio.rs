@@ -17,7 +17,7 @@ use std::{
     rc::Rc,
     sync::Arc,
 };
-pub(crate) use workspace::{Dock, RightPanel, Tab, WorkspacePanels, panel};
+pub(crate) use workspace::{Dock, RightPanel, StudioPart, Tab, WorkspacePanels, workspace_part};
 
 use heron_dsp_runtime::protocol::{ControlCommand, ControlResult};
 use heron_project_document::OpenMode;
@@ -59,6 +59,7 @@ pub struct Session {
     audio: Arc<AudioSession>,
     rack: plugins::Rack,
     unavailable_plugins: Signal<std::collections::BTreeMap<String, String>>,
+    pending_editor: RefCell<Option<String>>,
     editor: Rc<crate::editor::Editor>,
     deployed: Cell<bool>,
     pending_seek: Cell<Option<i64>>,
@@ -86,28 +87,18 @@ impl Session {
     pub(crate) fn recovery_prompt(self: &Rc<Self>) -> impl IntoElement + use<> {
         let s = self.clone();
         dynamic(move || {
-            s.recover.get()?;
+            let path = s.recover.get()?;
             let recover = s.clone();
             let saved = s.clone();
-            let cancel = s.clone();
-            Some(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(crate::i18n::caption("Unsaved edits were found"))
-                    .child(action("Recover edits", move || {
-                        recover.choose_recovery(OpenMode::Recover)
-                    }))
-                    .child(action("Discard edits and open saved", move || {
-                        saved.choose_recovery(OpenMode::Saved)
-                    }))
-                    .child(action("Cancel", move || {
-                        if !cancel.busy.get_untracked() {
-                            cancel.recover.set(None);
-                        }
-                    })),
-            )
+            let pending = s.recover;
+            Some(crate::app::dialog::recovery(
+                path,
+                s.busy,
+                s.status,
+                move || pending.set(None),
+                move || recover.choose_recovery(OpenMode::Recover),
+                move || saved.choose_recovery(OpenMode::Saved),
+            ))
         })
     }
     pub fn update_idle(&self) -> bool {
@@ -189,9 +180,9 @@ impl Session {
 
     async fn deploy(&self, doc: &Document, state: &Snapshot) -> Result<(), String> {
         if let Some(handle) = self.editor.project_instance()
-            && !self
+            && self
                 .rack
-                .keeps(&handle, state, self.audio.host.telemetry().sample_rate)
+                .retires(&handle, state, self.audio.host.telemetry().sample_rate)
         {
             self.editor.release().await?;
         }
@@ -258,6 +249,7 @@ impl Session {
                     .await?;
             }
             self.document.replace(None);
+            self.pending_editor.take();
             self.state.set(None);
             self.clear_waveform();
             self.recover.set(None);
@@ -276,7 +268,7 @@ impl Session {
         editor: Rc<crate::editor::Editor>,
         status: Signal<String>,
     ) -> Rc<Self> {
-        Rc::new(Self {
+        let session = Rc::new(Self {
             panels: WorkspacePanels::new(),
             freeze_job: freeze::Job::new(),
             playhead: signal(0),
@@ -300,6 +292,7 @@ impl Session {
             recovered_device: signal(None),
             rack: plugins::Rack::default(),
             unavailable_plugins: signal(Default::default()),
+            pending_editor: RefCell::default(),
             editor,
             document: RefCell::default(),
             epoch: audio.host.session_epoch(),
@@ -322,7 +315,9 @@ impl Session {
             capture: signal(None),
             midi_capture: signal(Vec::new()),
             stopping_capture: Cell::new(false),
-        })
+        });
+        plugins::watch_pending_editor(&session);
+        session
     }
 
     fn next_operation(&self) -> String {
@@ -611,7 +606,13 @@ impl Session {
                 }
                 self.deployed.set(false);
                 self.pending_seek.set(None);
-                self.selected.set("audio-1".into());
+                self.selected.set(
+                    state
+                        .timeline_tracks()
+                        .next()
+                        .map(|track| track.id.clone())
+                        .unwrap_or_default(),
+                );
                 self.selected_region.set(String::new());
                 self.selected_midi.set(String::new());
                 self.pending_midi.set(None);
@@ -642,6 +643,7 @@ impl Session {
                 {
                     self.status.set(error);
                 }
+                self.pending_editor.take();
                 self.state.set(Some(state));
                 self.recover.set(None);
             }
@@ -682,6 +684,10 @@ impl Session {
         let new_midi =
             matches!(&command, Edit::NewMidiClip { .. } | Edit::CopyMidi(..)).then(|| id.clone());
         let new_audio = matches!(&command, Edit::PasteAudio(..)).then(|| id.clone());
+        let removed_clip = match &command {
+            Edit::DeleteMidi(id) | Edit::Region(id, None) => Some(id.clone()),
+            _ => None,
+        };
         let selected_notes = piano_roll::inserted_keys(&command, &id);
         let importing = matches!(&command, Edit::Import(..));
         let has_preview = matches!(
@@ -698,6 +704,7 @@ impl Session {
                 | Edit::Note(..)
                 | Edit::RenameChannel(..)
         );
+        let routed_editor = self.routed_editor(&command);
         let session = self.clone();
         self.tasks.spawn(async move {
             let edit = async {
@@ -728,15 +735,17 @@ impl Session {
             match edit {
                 Ok(updated) => {
                     session.state.set(Some(updated.clone()));
+                    if let Some(id) = removed_clip {
+                        session.deselect_removed_clip(&id);
+                    }
                     if let Some(id) = new_audio {
-                        session.selected_region.set(id);
-                        session.selected_midi.set(String::new());
+                        session.select_audio_clip(Some(id));
                     }
                     if let Some(notes) = selected_notes.filter(|notes| !notes.is_empty()) {
                         session.roll.select_notes(notes);
                     }
                     if let Some(id) = new_midi {
-                        session.selected_midi.set(id);
+                        session.select_midi_clip(&id, false);
                     }
                     let result =
                         if graph_changed && (monitor || session.needs_playback_graph(&updated)) {
@@ -749,6 +758,14 @@ impl Session {
                         } else {
                             Ok(())
                         };
+                    // Layout and side-chain changes replace the processor. Wait
+                    // for the old editor to detach before opening its successor.
+                    if result.is_ok()
+                        && session.editor.active_instance().is_none()
+                        && let Some(id) = routed_editor
+                    {
+                        session.pending_editor.borrow_mut().get_or_insert(id);
+                    }
                     session.status.set(result.err().unwrap_or_default());
                 }
                 Err(error) => {

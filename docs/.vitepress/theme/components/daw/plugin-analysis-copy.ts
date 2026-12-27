@@ -33,7 +33,7 @@ export const analysisCopy = {
     intro:
       "Measure an effect on its own or study an entire chain. Plugin Analysis brings frequency response, phase, distortion, and processing performance into one workspace, with independent experiment chains that leave your project untouched.",
     included:
-      "Built into Heron Studio. Open Help → Plugin Analysis… to start, with no project required.",
+      "Built into Heron Studio. Open Help → Plug-in analysis to start, with no project required.",
     download: "Download Heron Studio",
     manual: "Read the manual",
     enlarge: "View full-size screenshot",
@@ -92,14 +92,14 @@ export const analysisCopy = {
     ],
     startTitle: "Get to know your effects",
     startBody:
-      "Open Help → Plugin Analysis… in Heron Studio, add an effect, and make your first measurement. The independent analysis window is ready even before you open a project."
+      "Open Help → Plug-in analysis in Heron Studio, add an effect, and make your first measurement. The independent analysis window is ready even before you open a project."
   },
   zh: {
     tagline: "看清插件如何改变声音",
     introTitle: "从声音变化，看到实际响应",
     intro:
       "测量一个效果器，也可以研究整条效果链。Plugin Analysis 将频响、相位、失真与处理性能放在同一个工作区，用独立的实验链探索插件，不改变工程中的设置。",
-    included: "Heron Studio 已内置。从帮助 → Plugin Analysis… 打开，无需先创建或打开工程。",
+    included: "Heron Studio 已内置。从帮助 → 插件分析打开，无需先创建或打开工程。",
     download: "下载 Heron Studio",
     manual: "阅读使用手册",
     enlarge: "查看完整截图",
@@ -157,6 +157,6 @@ export const analysisCopy = {
     ],
     startTitle: "从熟悉的插件开始探索",
     startBody:
-      "在 Heron Studio 中打开帮助 → Plugin Analysis…，添加一个效果器，开始第一次测量。无需打开工程，即可使用独立的分析窗口。"
+      "在 Heron Studio 中打开帮助 → 插件分析，添加一个效果器，开始第一次测量。无需打开工程，即可使用独立的分析窗口。"
   }
 } satisfies Record<"en" | "zh", AnalysisCopy>

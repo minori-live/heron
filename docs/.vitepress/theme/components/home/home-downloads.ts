@@ -1,5 +1,5 @@
 import { onMounted, ref, watch, type Ref } from "vue"
-import type { InstallPlatform, InstallProduct } from "./home-copy"
+import type { InstallPlatform, InstallProduct } from "./home-copy.ts"
 
 export type DownloadId =
   | "daw-mac"
@@ -13,12 +13,10 @@ export type DownloadId =
   | "plugins-linux-x64"
   | "plugins-linux-arm64"
 
-export interface DownloadAsset {
+export type DownloadAsset = {
   id: DownloadId
-  /** Matches the versioned file name in a GitHub release. */
-  match: RegExp
   primary?: boolean
-}
+} & ({ nativeSuffix: string } | { match: RegExp })
 
 export const releaseRepos: Record<InstallProduct, string> = {
   daw: "minori-live/heron",
@@ -30,11 +28,11 @@ export const releasesPage = (product: InstallProduct): string =>
 
 export const downloadAssets: Record<InstallProduct, Record<InstallPlatform, DownloadAsset[]>> = {
   daw: {
-    macos: [{ id: "daw-mac", match: /-mac-universal\.dmg$/, primary: true }],
-    windows: [{ id: "daw-win", match: /-win-x64\.exe$/, primary: true }],
+    macos: [{ id: "daw-mac", nativeSuffix: "Darwin-universal.dmg", primary: true }],
+    windows: [{ id: "daw-win", nativeSuffix: "Windows-AMD64.exe", primary: true }],
     linux: [
-      { id: "daw-linux-x64", match: /-linux-x86_64\.AppImage$/, primary: true },
-      { id: "daw-linux-arm64", match: /-linux-arm64\.AppImage$/ }
+      { id: "daw-linux-x64", nativeSuffix: "x86_64.AppImage", primary: true },
+      { id: "daw-linux-arm64", nativeSuffix: "aarch64.AppImage" }
     ]
   },
   plugins: {
@@ -124,7 +122,10 @@ export function useLatestRelease(product: Ref<InstallProduct>): {
 }
 
 export function findFile(release: LatestRelease | undefined, asset: DownloadAsset) {
-  return release?.files.find((file) => asset.match.test(file.name))
+  if (!release) return undefined
+  if ("match" in asset) return release.files.find((file) => asset.match.test(file.name))
+  const native = `Heron-Native-${release.version}-${asset.nativeSuffix}`
+  return release.files.find((file) => file.name === native)
 }
 
 export function formatSize(bytes: number, locale: string): string {

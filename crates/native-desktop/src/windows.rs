@@ -1,5 +1,5 @@
 use nsh_platform_windows::{
-    AppOptions, AppView, Root,
+    AppOptions, AppView, Bundle,
     windows::Win32::UI::{
         HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
         WindowsAndMessaging::{DispatchMessageW, GetMessageW, MSG, TranslateMessage},
@@ -7,7 +7,7 @@ use nsh_platform_windows::{
 };
 use std::process::ExitCode;
 
-pub fn run(root: Root, options: AppOptions) -> ExitCode {
+pub fn run(bundle: Bundle, options: AppOptions) -> ExitCode {
     // NSH's standalone Windows runner creates a second UI thread and exits the
     // process directly. An embedded AppView shares Heron's plugin/COM owner.
     // SAFETY: configure the calling process before creating the first HWND.
@@ -21,8 +21,8 @@ pub fn run(root: Root, options: AppOptions) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    view.load(root.into());
-    view.show();
+    view.load(bundle.into());
+    // The TSX <Window> is the user-facing window. Keep the embedded host hidden.
     let mut msg = MSG::default();
     loop {
         // SAFETY: MSG is writable; retrieving every message for this UI thread

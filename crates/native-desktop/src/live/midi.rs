@@ -1,9 +1,13 @@
 use super::{Session, runtime, worker::State};
 use crate::i18n::message;
-use crate::{app::action, audio::AudioSession};
+use crate::{
+    app::{action, dialog},
+    audio::AudioSession,
+};
 use heron_dsp_runtime::protocol::{
     ControlCommand, ControlResult, MidiControlEvent, MidiControlEventKind,
 };
+use heron_native_ui::{choice, palette};
 use heron_project_document::live::*;
 use nsh_core::prelude::*;
 use std::{
@@ -255,20 +259,45 @@ pub(super) fn panel(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
     if state.running {
         return view().into_element();
     }
-    let refresh = s.clone();
+    let scanning = signal(false);
+    let failed = signal(String::new());
+    let owner = crate::tasks::WindowTasks::here();
+    let audio = s.audio.clone();
+    let ports = s.midi_ports;
+    let refresh = move || {
+        if scanning.get_untracked() {
+            return;
+        }
+        scanning.set(true);
+        failed.set(String::new());
+        let audio = audio.clone();
+        owner.spawn(async move {
+            match audio.request(ControlCommand::MidiInputSnapshot).await {
+                Ok(ControlResult::MidiInputSnapshot { midi_input }) => ports.set(midi_input.ports),
+                Ok(_) => failed.set(message("Could not read MIDI ports")),
+                Err(reason) => failed.set(reason),
+            }
+            scanning.set(false);
+        });
+    };
+    refresh();
     rows.push(
-        action("MIDI inputs", move || {
-            refresh.run(|s| async move {
-                let ControlResult::MidiInputSnapshot { midi_input } =
-                    s.audio.request(ControlCommand::MidiInputSnapshot).await?
-                else {
-                    return Err("MIDI ports unavailable".into());
-                };
-                s.midi_ports.set(midi_input.ports);
-                Ok(())
-            })
-        })
-        .into_element(),
+        view()
+            .flex_row()
+            .flex_wrap()
+            .gap_2()
+            .items_center()
+            .child(
+                text(message("MIDI inputs"))
+                    .flex_1()
+                    .min_w(px(110.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(px(13.)),
+            )
+            .child(
+                dialog::secondary("Refresh MIDI ports", refresh).disabled(move || scanning.get()),
+            )
+            .into_element(),
     );
     let config = state.rig.config.clone();
     let instruments: Vec<_> = state
@@ -287,7 +316,7 @@ pub(super) fn panel(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
                 .into_iter()
                 .map(|p| {
                     let enabled = config.enabled_midi_devices.contains(&p.id);
-                    let mut row = view().flex_row().gap_2().items_center();
+                    let mut row = view().flex_row().flex_wrap().gap_2().items_center();
                     let s = midi.clone();
                     let config = config.clone();
                     let id = p.id.clone();
@@ -331,37 +360,60 @@ pub(super) fn panel(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
                     row
                 })
                 .collect::<Vec<_>>();
-            view().gap_2().child(choices)
+            let empty = choices.is_empty() && !scanning.get();
+            view().gap_2().child(choices).child(empty.then(|| {
+                text(if failed.with(String::is_empty) {
+                    message("No MIDI devices found")
+                } else {
+                    failed.get()
+                })
+                .text_size(px(12.))
+                .text_color(rgb(palette().muted))
+            }))
         })
         .into_element(),
     );
     for (ch, route) in &state.rig.midi {
-        let mut filters = view().flex_row().app_class("flex-wrap").gap_1();
-        for value in std::iter::once(None).chain((0_u8..16).map(Some)) {
-            let edit = s.clone();
-            let channel = ch.clone();
-            let mut updated = route.clone();
-            updated.channel = value;
-            let name = value.map_or_else(|| message("All channels"), |n| (n + 1).to_string());
-            filters = filters.child(action(
-                format!("{}{}", if route.channel == value { "✓ " } else { "" }, name),
-                move || {
-                    edit.edit(vec![LiveEdit::Rig(RigEdit::SetMidiRoute {
-                        channel: channel.clone(),
-                        route: Some(updated.clone()),
-                    })])
-                },
-            ));
-        }
+        let edit = s.clone();
+        let channel = ch.clone();
+        let mut options = vec![("0".to_owned(), message("All channels"))];
+        options.extend((1..=16).map(|n| (n.to_string(), n.to_string())));
+        let current = route.channel.map_or(0, |channel| channel + 1);
+        let selected = route.clone();
+        let title = format!(
+            "{} · {}",
+            super::labels::channel(&state.rig, ch),
+            route.port_name
+        );
         rows.push(
             view()
-                .gap_1()
-                .child(text(format!(
-                    "{} · {}",
-                    super::labels::channel(&state.rig, ch),
-                    route.port_name
+                .flex_row()
+                .items_center()
+                .flex_wrap()
+                .gap_2()
+                .child(
+                    text(title.clone())
+                        .min_w(px(110.))
+                        .flex_1()
+                        .text_size(px(13.))
+                        .truncate(),
+                )
+                .child(view().w(px(156.)).child(choice(
+                    title,
+                    options,
+                    current.to_string(),
+                    move |key| {
+                        let Ok(number) = key.parse::<u8>() else {
+                            return;
+                        };
+                        let mut updated = selected.clone();
+                        updated.channel = number.checked_sub(1);
+                        edit.edit(vec![LiveEdit::Rig(RigEdit::SetMidiRoute {
+                            channel: channel.clone(),
+                            route: Some(updated),
+                        })])
+                    },
                 )))
-                .child(filters)
                 .into_element(),
         );
         let id = ch.clone();
@@ -415,8 +467,16 @@ pub(super) fn panel(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
             rows.push(
                 view()
                     .flex_row()
-                    .gap_2()
-                    .child(text(c.name.clone()))
+                    .flex_wrap()
+                    .gap(px(6.))
+                    .items_center()
+                    .child(
+                        text(c.name.clone())
+                            .flex_1()
+                            .min_w(px(100.))
+                            .truncate()
+                            .text_size(px(13.)),
+                    )
                     .child(actions)
                     .into_element(),
             );
@@ -520,5 +580,5 @@ pub(super) fn panel(s: Rc<Session>, state: &State) -> impl IntoElement + use<> {
         })
         .into_element(),
     );
-    view().gap_2().child(rows).into_element()
+    view().gap(px(12.)).child(rows).into_element()
 }

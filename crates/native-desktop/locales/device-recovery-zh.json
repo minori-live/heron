@@ -9,6 +9,7 @@
   "Opening the selected devices": "正在打开所选设备",
   "The replacement device could not be opened": "无法打开替换设备",
   "Audio device disconnected": "音频设备已断开",
-  "Keep restored device": "继续使用已恢复的设备",
+  "Audio devices": "音频设备",
+  "{device} — unavailable": "{device} — 不可用",
   "Use selected devices": "使用所选设备"
 }

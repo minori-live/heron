@@ -146,10 +146,7 @@ pub fn state_digest(envelope: &PluginStateEnvelope) -> Result<[u8; 32]> {
         if chunk.key.is_empty() || !keys.insert(&chunk.key) {
             return Err(DocumentError::InvalidCommand);
         }
-        let bytes = chunk
-            .bytes
-            .as_inline()
-            .ok_or(DocumentError::InvalidCommand)?;
+        let bytes = &chunk.bytes.bytes;
         digest.update((chunk.key.len() as u64).to_le_bytes());
         digest.update(&chunk.key);
         digest.update((bytes.len() as u64).to_le_bytes());
@@ -512,10 +509,7 @@ impl PluginEdit {
             ),
             Self::State { envelope, .. } | Self::ControllerState { envelope, .. } => {
                 for (ordinal, chunk) in envelope.chunks.iter().enumerate() {
-                    let bytes = chunk
-                        .bytes
-                        .as_inline()
-                        .ok_or(DocumentError::InvalidCommand)?;
+                    let bytes = &chunk.bytes.bytes;
                     let oid = query(c, "SELECT lo_create(0)", [])?
                         .first()
                         .and_then(|r| r[0].as_int())

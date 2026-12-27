@@ -1,8 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use super::{BinaryPayload, SharedBlobRef};
+use super::BinaryPayload;
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiveMidiNote {
     pub start_tick: u64,
@@ -13,7 +12,6 @@ pub struct LiveMidiNote {
     pub release_velocity: u8,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiveMidiClip {
     pub id: String,
@@ -21,19 +19,10 @@ pub struct LiveMidiClip {
     pub start_tick: u64,
     pub source_offset_ticks: u64,
     pub length_ticks: u64,
-    pub notes: MidiNoteBatch,
-    pub events: MidiEventBatch,
+    pub notes: Vec<LiveMidiNote>,
+    pub events: Vec<LiveMidiEvent>,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "storage", rename_all = "kebab-case")]
-pub enum MidiNoteBatch {
-    Inline { notes: Vec<LiveMidiNote> },
-    Shared { reference: SharedBlobRef },
-}
-
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiveMidiEvent {
     pub tick: u64,
@@ -42,15 +31,6 @@ pub struct LiveMidiEvent {
     pub data: BinaryPayload,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "storage", rename_all = "kebab-case")]
-pub enum MidiEventBatch {
-    Inline { events: Vec<LiveMidiEvent> },
-    Shared { reference: SharedBlobRef },
-}
-
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TransportControl {
     pub kind: String,
@@ -63,7 +43,6 @@ pub struct TransportControl {
     pub loop_end_tick: Option<i64>,
 }
 
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TransportState {
     pub state: String,

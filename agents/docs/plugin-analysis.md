@@ -1,30 +1,19 @@
 # Plugin Analysis
 
-Plugin Analysis owns a secure auxiliary renderer, two volatile experiment chains
-and reports independent of projects and audio devices. [ADR-0016](adr/0016-plugin-analysis.md)
-explains this ownership; [performance notes](plugin-analysis-performance.md) own
-measurement-cost investigations. This document owns the feature contract.
+Plugin Analysis runs in an auxiliary NSH window with two volatile experiment
+chains and reports independent of the open project and audio device. See
+[performance notes](plugin-analysis-performance.md) for local diagnostics.
 
 ## Sessions, instances and jobs
 
-Only `window.heronPluginAnalysis` is exposed. Handlers authenticate the exact
-owner WebContents, main frame and entrypoint. Chains are explicitly addressed by
-session and index; each accepts at most sixteen effects with independent order,
-bypass and editor state. Instances remain in the embedded host but are excluded
-from document graph retirement and dirty notifications. Controller/editor work
-stays on Electron's UI thread.
-
-Measurement loads disposable independent instances from complete state and
-authoritative parameters; cloning processor handles would share live state.
-One bounded native worker drives real-time-mode endpoints. Allocation, FFTs,
-fitting, timing aggregation and serialization happen outside device callbacks.
+The host owns the session and each effect locator. The native worker loads
+independent instances for a measurement. Keep controller and editor work on
+the platform UI thread. Run allocation, FFTs, fitting and timing aggregation
+outside device callbacks.
 Cancellation occurs between blocks; third-party calls are non-preemptible.
 
-Notifications and sampled writable parameter changes advance experiment revision.
-A 600 ms trailing debounce retains the latest parameter/settings intent.
-Successful insert/remove/move/bypass and enabling automatic analysis enqueue
-immediately. That immediate intent survives cancellation/cleanup and intervening
-parameter notifications. Launch waits for mutations to commit.
+Invalidate work when the experiment changes. Publish a complete report only
+for the matching request. Keep experiment state separate from document history.
 
 Measure chain A, chain B and actual sample-wise A−B sequentially under the same
 excitation. Difference retains phase and latency differences; it is neither a
@@ -33,25 +22,10 @@ after worker termination, release and endpoint cleanup. Edits invalidate the
 batch; cancellation also stops remaining groups and repetition. Preparation
 failure retains previous reports. Unknown cleanup quarantines remaining endpoints.
 
-| Operation | Commit                                                 | Failure and cleanup                                                  |
-| --------- | ------------------------------------------------------ | -------------------------------------------------------------------- |
-| Open      | Publish the prepared singleton window                  | Destroy failed candidates; owner disposal invalidates pending loads  |
-| Insert    | Insert loaded original and advance revision            | Unload candidate; quarantine unknown release                         |
-| Remove    | Remove slot after editor close/unload                  | Retain slot if release is unconfirmed                                |
-| Analyze   | Publish current batch after terminal cleanup           | Cancel stale work; retain prior report; quarantine unknown ownership |
-| Cancel    | Observe terminal cancellation                          | Never unload worker-owned endpoints                                  |
-| Close     | Destroy window after timers, mutations and jobs settle | Retain quarantined endpoints until runtime shutdown                  |
-
-Commands carry resource, revision, operation ID and idempotency key. Main retains
-at most 128 unacknowledged receipts. Successful commands acknowledge through an
-authoritative snapshot; replay before acknowledgement reuses the result. Native
-jobs have explicit start/status/cancel/release IDs and retain terminal status until
-release. Boundary failures are typed recoverable/quarantined outcomes.
-
-Shutdown closes analysis before native UI drains stop. Offline bounce closes it
-before replacing the runtime while the old client can release instances. Unknown
-worker outcomes prohibit ordinary unload. Fatal faults retain the same-process
-application failure boundary.
+Retain worker-owned endpoints until the corresponding job settles. Request
+cancellation on window close and release instances while the UI thread can
+still service native callbacks. Quarantine an instance if cleanup is uncertain.
+An unrecoverable third-party failure can terminate the desktop.
 
 ## Measurements
 
@@ -96,12 +70,10 @@ dynamics or longer memory can exceed this approximation without a plug-in defect
 The earlier single-FIR strict Hammerstein model is historical.
 
 CPU metrics time warmed callbacks at five supported block sizes against their
-deadlines, excluding FFT, fitting, pacing and IPC. RSS deltas describe main process
-memory; workspace estimates are separate. Neither measures exact third-party
-allocations. Rust owns settings/report wire shapes and generated TypeScript.
-Native missing settings fields use compatible defaults; renderer mutations submit
-a complete validated shape. Optional comparison endpoints validate identities,
-duplicates and cardinality.
+deadlines, excluding FFT, fitting and pacing. RSS deltas describe process
+memory. Workspace estimates are separate. Neither measures exact third-party
+allocations. Rust owns settings and reports. Validate identities, duplicates
+and cardinality before running comparisons.
 
 ## Coordinates and presentation
 
@@ -119,19 +91,11 @@ Log frequency does not pan below 1 Hz; phase auto-range starts at −3° to +3°
 Linear ticks use rounded intervals and precision matching their steps. Display
 limits do not round or alter measurement data.
 
-The dominant scientific plot has per-view controls, a neutral readout strip and
-a shared command bar with one phase/progress state. Settings use a docked nonmodal
-inspector; the sidebar reuses MixerPluginSection and chain comparison. AppTitleBar
-owns window chrome. Display results and actionable state, avoiding implementation
-notes, job IDs and catalog counts. Rescan uses existing catalog discovery and
-retains chains/reports on failure; unavailable effects show compatibility reasons.
-Input-level drags display local preview and commit on release/keyboard change.
-
-Plot zoom/pan/reset and channel/sweep/scale/color changes use retained reports
-without launching measurements. Snapshot requests omit report bodies for the known
-batch identity. Repeated runs at the same experiment revision still have distinct
-identities and rebuild plot data. The shared ECharts adapter owns resizing, theme
-and disposal; spectrogram hover exposes original FFT time/band/peak values.
+Give the plot a readout and a single phase/progress state. Report actionable
+errors and unavailable effects. Presentation changes such as channel, sweep
+and color selection use the retained report. Keep resizing, hit testing and
+drawing in the native view. Spectrogram hover reads the original FFT time,
+frequency band and peak.
 
 Analysis reports remain volatile. Disk/CLI loading, report export/persistence,
 external hardware and an analyzer plug-in are outside current scope. Portable

@@ -152,7 +152,7 @@ pub(in crate::studio) fn place(s: Rc<Session>, media: Vec<Media>, point: Option<
                     .await?;
                 s.state.set(Some(state.clone()));
                 s.selected.set(track);
-                s.selected_region.set(op);
+                s.select_audio_clip(Some(op));
                 frame = frame.saturating_add(
                     (u128::from(asset.frame_count) * u128::from(PROJECT_SAMPLE_RATE)
                         / u128::from(asset.sample_rate)) as i64,

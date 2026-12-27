@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import { execFileSync } from "node:child_process"
 import { appendFileSync, readFileSync } from "node:fs"
 
@@ -80,7 +81,7 @@ export function classifyDocumentation(
   }
 }
 
-/** Workflow and runner changes must exercise every installer, even in a PR. */
+/** Workflow, packaging and embedded NSH bundle changes exercise every installer. */
 export function canUsePrSmokeBuild(event: ChangeEvent, cwd = process.cwd()): boolean {
   const base = event.pull_request?.base?.sha
   const head = event.pull_request?.head?.sha
@@ -96,8 +97,10 @@ export function canUsePrSmokeBuild(event: ChangeEvent, cwd = process.cwd()): boo
     return !paths.some(
       (path) =>
         /^(?:\.github\/(?:actions|workflows)\/|scripts\/ci-|\.mise\/tasks\/)/u.test(path) ||
-        /^(?:mise(?:\.ci)?\.toml|mise\.lock|electron-builder.*)$/u.test(path) ||
-        /(?:^|\/)electron-builder[^/]*(?:\/|$)/u.test(path)
+        path.startsWith("packaging/native/") ||
+        /^scripts\/(?:native-build|native-appimage|package-native-macos)\.ts$/u.test(path) ||
+        /^crates\/native-desktop\/(?:ui\/|build\.rs$|Cargo\.toml$)/u.test(path) ||
+        /^(?:mise(?:\.ci)?\.toml|mise\.lock)$/u.test(path)
     )
   } catch {
     return false

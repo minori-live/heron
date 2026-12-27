@@ -23,6 +23,9 @@ pub async fn controllable_parameters(
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Choice {
     pub name: String,
+    pub vendor: String,
+    pub categories: Vec<String>,
+    pub modes: Vec<heron_dsp_runtime::protocol::PluginAudioMode>,
     pub instrument: bool,
     pub locator: PluginLocator,
     pub builtin: Option<String>,
@@ -53,7 +56,7 @@ impl Choice {
 
 pub async fn bundled() -> Result<Vec<Choice>, String> {
     let external = crate::app::catalog::cached();
-    let entries = match nsh_core::prelude::blocking(crate::builtin::inventory)
+    let entries = match nsh_core::prelude::blocking(builtins)
         .await
         .map_err(|e| e.to_string())?
     {
@@ -64,17 +67,23 @@ pub async fn bundled() -> Result<Vec<Choice>, String> {
             return Ok(external);
         }
     };
-    Ok(entries
+    Ok(entries.into_iter().chain(external).collect())
+}
+
+pub(crate) fn builtins() -> Result<Vec<Choice>, String> {
+    Ok(crate::builtin::inventory()?
         .into_iter()
         .map(|e| Choice {
             instrument: e.instrument(),
             locator: e.portable_locator(),
             name: e.name,
+            vendor: "Heron Studio".into(),
+            categories: Vec::new(),
+            modes: Vec::new(),
             builtin: Some(e.builtin_id),
             ara_factory_class_id: None,
             audio: Default::default(),
         })
-        .chain(external)
         .collect())
 }
 
@@ -119,6 +128,9 @@ pub(crate) fn from_classes(
                 .categories
                 .iter()
                 .any(|c| c.eq_ignore_ascii_case("instrument")),
+            vendor: class.vendor,
+            categories: class.categories,
+            modes: class.supported_audio_modes,
             locator: PluginLocator {
                 format,
                 artifact_path: path.into(),

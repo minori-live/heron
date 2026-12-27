@@ -1,6 +1,8 @@
-use super::{action, settings::section};
+use super::{
+    action, dialog,
+    settings::{form_row, settings_choice, small_action},
+};
 use crate::{audio::AudioSession, i18n::message, preferences::options::Options};
-use heron_native_ui::choice;
 use nsh_core::{file_dialog::OpenDialog, prelude::*};
 use std::sync::Arc;
 
@@ -20,15 +22,13 @@ fn numbers(
 ) -> impl IntoElement {
     let mut options = vec![("auto".into(), message("Automatic"))];
     options.extend(list.map(|n| (n.to_string(), n.to_string())));
-    view()
-        .gap_1()
-        .child(text(move || message(label)).text_size(px(12.)))
-        .child(choice(
-            message(label),
-            options,
-            selected.map_or_else(|| "auto".into(), |n| n.to_string()),
-            move |s| apply(s.parse().ok()),
-        ))
+    settings_choice(
+        false,
+        message(label),
+        options,
+        selected.map_or_else(|| "auto".into(), |n| n.to_string()),
+        move |s| apply(s.parse().ok()),
+    )
 }
 pub(super) fn engine(audio: Arc<AudioSession>, status: Signal<String>) -> impl IntoElement {
     let value = signal(Options::read().unwrap_or_default());
@@ -38,32 +38,34 @@ pub(super) fn engine(audio: Arc<AudioSession>, status: Signal<String>) -> impl I
         let a = v.workers;
         let b = v.blocking_threads;
         view()
-            .gap(px(12.))
-            .child(numbers("Worker threads", 1..=8, a, move |a| {
-                value.update(|v| v.workers = a)
-            }))
-            .child(numbers("Blocking threads", 2..=16, b, move |b| {
-                value.update(|v| v.blocking_threads = b)
-            }))
+            .child(form_row(
+                "Async worker threads",
+                "Runs protocol, engine, background I/O and telemetry tasks. VST3 stays thread-affine.",
+                numbers("Worker threads", 1..=8, a, move |a| value.update(|v| v.workers = a)),
+            ))
+            .child(form_row(
+                "Blocking thread ceiling",
+                "Caps plug-in loading, file I/O and other controlled blocking jobs.",
+                numbers("Blocking threads", 2..=16, b, move |b| value.update(|v| v.blocking_threads = b)),
+            ))
     });
-    section(
-        "Audio engine",
-        view()
-            .gap(px(12.))
-            .child(
-                text(format!(
-                    "{} / {} · {}",
-                    resolved.worker_threads,
-                    resolved.max_blocking_threads,
-                    message("Active threads")
-                ))
-                .text_size(px(12.)),
-            )
-            .child(controls)
-            .child(action("Apply on next launch", move || {
+    view()
+        .gap(px(12.))
+        .child(
+            text(format!(
+                "{} / {} · {}",
+                resolved.worker_threads,
+                resolved.max_blocking_threads,
+                message("Active threads")
+            ))
+            .text_size(px(9.)),
+        )
+        .child(controls)
+        .child(
+            dialog::actions().child(small_action("Save for next launch", true, move || {
                 save(status, &value.get_untracked());
             })),
-    )
+        )
 }
 pub(super) fn recording(
     studio: std::rc::Rc<crate::studio::Session>,
@@ -71,10 +73,9 @@ pub(super) fn recording(
 ) -> impl IntoElement {
     let v = signal(Options::read().unwrap_or_default());
     let tasks = studio.tasks;
-    let swap = action("Browse…", move || {
+    let swap = small_action("Browse…", false, move || {
         tasks.spawn(async move {
-            match pick_paths(OpenDialog::folders().title(message("Recording swap directory"))).await
-            {
+            match pick_paths(OpenDialog::folders().title(message("Swap directory"))).await {
                 Ok(Some(paths)) => {
                     if let Some(path) = paths.into_iter().next() {
                         v.update(|v| v.swap = Some(path));
@@ -88,8 +89,9 @@ pub(super) fn recording(
     let budget = dynamic(move || {
         let current = v.get();
         let n = current.latency_budget_ms.unwrap_or(5);
-        choice(
-            message("Low latency plug-in budget"),
+        settings_choice(
+            false,
+            message("Low-latency plug-in budget"),
             (0..=50)
                 .map(|ms| (format!("{ms}"), format!("{ms} ms")))
                 .collect(),
@@ -113,10 +115,14 @@ pub(super) fn recording(
             },
         )
     });
+    let monitoring = view().gap(px(8.)).child(monitoring).child(super::welcome::copy(
+        "Use headphones or mute direct monitoring on the audio interface. Open speakers can create loud feedback.",
+        9.,
+    ));
     view()
-        .gap(px(15.))
-        .child(section(
-            "Recording swap directory",
+        .child(form_row(
+            "Swap directory",
+            "Half-finished recordings and recoverable source BWF files live here.",
             view()
                 .gap_2()
                 .child(
@@ -127,12 +133,22 @@ pub(super) fn recording(
                             .map(|p| p.display().to_string())
                             .unwrap_or_default()
                     })
-                    .text_size(px(13.)),
+                    .text_size(px(9.))
+                    .font_family("Cascadia Mono")
+                    .p(px(11.))
+                    .bg(|| rgb(heron_native_ui::palette().daw_surface))
+                    .rounded(px(10.)),
                 )
                 .child(swap),
         ))
-        .child(section(
-            "Recording bit depth",
+        .child(form_row(
+            "Low-latency plug-in budget",
+            "Maximum declared plug-in latency allowed on a live monitoring main path before eligible effects are temporarily bypassed.",
+            budget,
+        ))
+        .child(form_row(
+            "Final bit depth",
+            "Swap is always float32. Integer output is dithered once after resampling.",
             dynamic(move || {
                 use heron_project_document::takes::RecordingPrecision::{Float32, Pcm16, Pcm24};
                 let available = [
@@ -141,8 +157,9 @@ pub(super) fn recording(
                     ("pcm16", "16-bit PCM", Pcm16),
                 ];
                 let current = v.with(|o| o.recording_precision());
-                choice(
-                    message("Recording bit depth"),
+                settings_choice(
+                    false,
+                    message("Final recording bit depth"),
                     available.map(|(k, n, _)| (k.into(), n.into())).to_vec(),
                     available
                         .iter()
@@ -161,9 +178,12 @@ pub(super) fn recording(
                 )
             }),
         ))
-        .child(section("Low latency plug-in budget", budget))
-        .child(section("Monitoring", monitoring))
-        .child(action("Apply", move || {
+        .child(form_row(
+            "Software monitoring",
+            "Hear hardware inputs through the track's effects, fader, pan, sends, delay compensation, and output routing.",
+            monitoring,
+        ))
+        .child(dialog::actions().child(small_action("Apply", true, move || {
             if save(status, &v.get_untracked()) && studio.has_document() {
                 let s = studio.clone();
                 tasks.spawn(async move {
@@ -172,5 +192,5 @@ pub(super) fn recording(
                     }
                 });
             }
-        }))
+        })))
 }

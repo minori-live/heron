@@ -1,13 +1,11 @@
 use super::graph_deployment::{log_graph_transaction_failure, update_graph_midi_routes};
-use super::loading::resolve_deferred_binary;
 use super::{
-    ActorCommand, ActorRequest, BinaryPayload, ControlCommand, ControlResult,
-    GraphTransactionRequest, GraphTransactionState, GraphTransactionValue, LiveMixerGraph,
-    PreparedGraphCandidate, UiMailboxWaker, Vst3ActorDeps, engine, forward_to_ui, graph_busy_error,
-    graph_conflict_error, graph_dependency_error, graph_failure, graph_stale_error, graph_success,
-    graph_timeout_error, graph_validation_error, mpsc, oneshot, publish_built_graph,
-    refresh_graph_handles, std_mpsc, validate_graph_meta, validate_graph_request,
-    wait_for_graph_publication,
+    ActorCommand, ActorRequest, ControlCommand, ControlResult, GraphTransactionRequest,
+    GraphTransactionState, GraphTransactionValue, LiveMixerGraph, PreparedGraphCandidate,
+    UiMailboxWaker, Vst3ActorDeps, engine, forward_to_ui, graph_busy_error, graph_conflict_error,
+    graph_dependency_error, graph_failure, graph_stale_error, graph_success, graph_timeout_error,
+    graph_validation_error, mpsc, oneshot, publish_built_graph, refresh_graph_handles, std_mpsc,
+    validate_graph_meta, validate_graph_request, wait_for_graph_publication,
 };
 
 pub(in crate::runtime) async fn audio_plugin_actor(
@@ -116,59 +114,8 @@ pub(in crate::runtime) async fn audio_plugin_actor(
                     .await;
                     continue;
                 }
-                ControlCommand::LoadPlugin {
-                    instance_id,
-                    locator,
-                    plugin_kind,
-                    audio_mode,
-                    active_aux_inputs,
-                    sample_rate,
-                    state,
-                    ara_factory_class_id,
-                } => {
-                    let chunks = state
-                        .chunks
-                        .into_iter()
-                        .map(|chunk| {
-                            resolve_deferred_binary(chunk.bytes).map(|bytes| {
-                                heron_dsp_runtime::protocol::PluginStateChunk {
-                                    key: chunk.key,
-                                    bytes: BinaryPayload::inline(bytes.as_slice().to_vec()),
-                                }
-                            })
-                        })
-                        .collect::<Result<Vec<_>, _>>();
-                    match chunks {
-                        Ok(chunks) => {
-                            forward_to_ui(
-                                &ui_sender,
-                                &ui_proxy,
-                                ActorRequest {
-                                    command: ActorCommand::Control(ControlCommand::LoadPlugin {
-                                        instance_id,
-                                        locator,
-                                        plugin_kind,
-                                        audio_mode,
-                                        active_aux_inputs,
-                                        sample_rate,
-                                        state: heron_dsp_runtime::protocol::PluginStateEnvelope {
-                                            version: state.version,
-                                            chunks,
-                                        },
-                                        ara_factory_class_id,
-                                    }),
-                                    reply: message.reply,
-                                },
-                            )
-                            .await;
-                            continue;
-                        }
-                        Err(message) => {
-                            control_error! { message }
-                        }
-                    }
-                }
-                command @ (ControlCommand::UnloadPlugin { .. }
+                command @ (ControlCommand::LoadPlugin { .. }
+                | ControlCommand::UnloadPlugin { .. }
                 | ControlCommand::PluginParameters { .. }
                 | ControlCommand::SetPluginParameter { .. }
                 | ControlCommand::SavePluginState { .. }

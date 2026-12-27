@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use heron_dsp_runtime::protocol::{
-    LiveLatencyPolicy, LiveMixerGraph, MidiNoteBatch, TempoEvent, TimeSignatureEvent,
+    LiveLatencyPolicy, LiveMixerGraph, TempoEvent, TimeSignatureEvent,
 };
 
 use super::{
@@ -175,37 +175,26 @@ pub fn resolve_graph(
         .midi_clips
         .iter()
         .map(|clip| {
-            let native_notes = match &clip.notes {
-                MidiNoteBatch::Inline { notes } => {
-                    let mut native_notes = Vec::with_capacity(notes.len());
-                    native_notes.extend(notes.iter().map(|note| DecodedMidiNote {
-                        start_tick: note.start_tick,
-                        duration_ticks: note.duration_ticks,
-                        channel: note.channel,
-                        key: note.key,
-                        velocity: note.velocity,
-                        release_velocity: note.release_velocity,
-                    }));
-                    native_notes
-                }
-                MidiNoteBatch::Shared { .. } => {
-                    return Err("mixer graph contains a removed shared-memory MIDI batch".into());
-                }
-            };
-            let heron_dsp_runtime::protocol::MidiEventBatch::Inline { events } = &clip.events
-            else {
-                return Err("MIDI event batch must be materialized before graph build".to_owned());
-            };
+            let native_notes = clip
+                .notes
+                .iter()
+                .map(|note| DecodedMidiNote {
+                    start_tick: note.start_tick,
+                    duration_ticks: note.duration_ticks,
+                    channel: note.channel,
+                    key: note.key,
+                    velocity: note.velocity,
+                    release_velocity: note.release_velocity,
+                })
+                .collect();
+            let events = &clip.events;
             let mut native_events = Vec::with_capacity(events.len());
             for event in events {
                 let channel = event.channel.unwrap_or(0);
                 if channel > 15 {
                     return Err("MIDI event channel must be in 0..15".to_owned());
                 }
-                let data = event
-                    .data
-                    .as_inline()
-                    .ok_or_else(|| "MIDI event payload must be materialized".to_owned())?;
+                let data = &event.data.bytes;
                 let kind = match event.kind.as_str() {
                     "control-change" if data.len() == 2 && data[0] <= 127 && data[1] <= 127 => {
                         DecodedMidiEventKind::ControlChange {
@@ -303,24 +292,11 @@ mod tests {
     use super::*;
     use heron_dsp_runtime::protocol::{
         BinaryPayload, LiveMidiClip, LiveMidiEvent, LiveMidiNote, LiveMixerChannel, LiveMixerClip,
-        LiveMixerSend, LiveMixerSendTap, LivePluginAuxInputBus, LivePluginInstance, MidiEventBatch,
-        MidiNoteBatch, PluginAudioMode, SharedBlobRef,
+        LiveMixerSend, LiveMixerSendTap, LivePluginAuxInputBus, LivePluginInstance,
+        PluginAudioMode,
     };
 
     type InvalidGraphCase = (&'static str, fn(&mut LiveMixerGraph));
-
-    fn shared_blob() -> SharedBlobRef {
-        SharedBlobRef {
-            session_epoch: 1,
-            region_id: 2,
-            region_generation: 3,
-            slot: 4,
-            allocation_generation: 5,
-            offset: 6,
-            length: 7,
-            lease_id: 8,
-        }
-    }
 
     fn graph_with_every_wire_value() -> LiveMixerGraph {
         let events = [
@@ -446,17 +422,15 @@ mod tests {
                 start_tick: 10,
                 source_offset_ticks: 20,
                 length_ticks: 30,
-                notes: MidiNoteBatch::Inline {
-                    notes: vec![LiveMidiNote {
-                        start_tick: 1,
-                        duration_ticks: 2,
-                        channel: 3,
-                        key: 60,
-                        velocity: 100,
-                        release_velocity: 64,
-                    }],
-                },
-                events: MidiEventBatch::Inline { events },
+                notes: vec![LiveMidiNote {
+                    start_tick: 1,
+                    duration_ticks: 2,
+                    channel: 3,
+                    key: 60,
+                    velocity: 100,
+                    release_velocity: 64,
+                }],
+                events,
             }],
             tempo_events: vec![TempoEvent {
                 tick: 0,
@@ -508,8 +482,8 @@ mod tests {
     }
 
     #[test]
-    fn resolve_graph_rejects_unmaterialized_and_invalid_references() {
-        let cases: [InvalidGraphCase; 10] = [
+    fn resolve_graph_rejects_invalid_references() {
+        let cases: [InvalidGraphCase; 7] = [
             ("missing output", |graph: &mut LiveMixerGraph| {
                 graph.channels[0].output_channel_id = Some("missing".to_owned());
             }),
@@ -525,40 +499,16 @@ mod tests {
             ("invalid aux token", |graph: &mut LiveMixerGraph| {
                 graph.plugins[0].aux_input_buses[0].input_port_key = "invalid".to_owned();
             }),
-            ("shared notes", |graph: &mut LiveMixerGraph| {
-                graph.midi_clips[0].notes = MidiNoteBatch::Shared {
-                    reference: shared_blob(),
-                };
-            }),
-            ("shared events", |graph: &mut LiveMixerGraph| {
-                graph.midi_clips[0].events = MidiEventBatch::Shared {
-                    reference: shared_blob(),
-                };
-            }),
             ("invalid channel", |graph: &mut LiveMixerGraph| {
-                let MidiEventBatch::Inline { events } = &mut graph.midi_clips[0].events else {
-                    unreachable!();
-                };
+                let events = &mut graph.midi_clips[0].events;
                 events[0].channel = Some(16);
             }),
             ("missing channel", |graph: &mut LiveMixerGraph| {
-                let MidiEventBatch::Inline { events } = &mut graph.midi_clips[0].events else {
-                    unreachable!();
-                };
+                let events = &mut graph.midi_clips[0].events;
                 events[0].channel = None;
             }),
-            ("shared payload", |graph: &mut LiveMixerGraph| {
-                let MidiEventBatch::Inline { events } = &mut graph.midi_clips[0].events else {
-                    unreachable!();
-                };
-                events[0].data = BinaryPayload::Shared {
-                    reference: shared_blob(),
-                };
-            }),
             ("invalid event", |graph: &mut LiveMixerGraph| {
-                let MidiEventBatch::Inline { events } = &mut graph.midi_clips[0].events else {
-                    unreachable!();
-                };
+                let events = &mut graph.midi_clips[0].events;
                 events[0].data = BinaryPayload::inline(vec![128, 0]);
             }),
         ];

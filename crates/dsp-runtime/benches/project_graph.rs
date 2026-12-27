@@ -1,8 +1,4 @@
-//! MessagePack project-graph payload used when the desktop loads or replaces a mix.
-//!
-//! The payload is a `PrepareGraphRequest`: the same named-MessagePack body the
-//! renderer sends across the N-API boundary. Track counts are 8, 32, and 128,
-//! each with two clips and two insert slots.
+//! Measure named MessagePack encoding and decoding of a prepared graph.
 
 use std::{hint::black_box, time::Duration};
 

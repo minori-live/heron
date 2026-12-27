@@ -43,10 +43,8 @@ jobs:
         run: |
           {
             for system in aarch64-darwin x86_64-darwin; do
-              for package in heron heron-native; do
-                printf 'Evaluated %s for %s: %s\n\n' "$package" "$system" \
-                  "$(nix eval --raw ".#packages.$system.$package.drvPath")"
-              done
+              printf 'Evaluated Heron for %s: %s\n\n' "$system" \
+                "$(nix eval --raw ".#packages.$system.heron.drvPath")"
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -54,7 +52,6 @@ jobs:
         run: |
           nix flake check --print-build-logs
           nix build .#heron --print-build-logs --out-link result-heron
-          nix build .#heron-native --print-build-logs --out-link result-heron-native
 
       - name: Install headless smoke dependencies
         run: |
@@ -63,18 +60,14 @@ jobs:
 
       - name: Process audio with the installed built-in plug-ins
         run: |
-          for package in result-heron result-heron-native; do
-            xvfb-run --auto-servernum bash nix/smoke.sh "./$package" ${{ matrix.plugin-platform }}
-          done
+          xvfb-run --auto-servernum bash nix/smoke.sh ./result-heron ${{ matrix.plugin-platform }}
 
       - name: Record validated source and package
         run: |
           {
             printf 'Source: %s\n\n' "$(git rev-parse HEAD)"
             printf 'System: %s\n\n' '${{ matrix.system }}'
-            for result in result-heron result-heron-native; do
-              printf 'Built and smoke-tested package: %s\n' "$(nix path-info "./$result")"
-            done
+            printf 'Built and smoke-tested package: %s\n' "$(nix path-info ./result-heron)"
           } >> "$GITHUB_STEP_SUMMARY"
 
   darwin:
@@ -103,24 +96,8 @@ jobs:
 
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@v23
-        with:
-          # Determinate Nix enables the Darwin sandbox. The package opts out
-          # because napi-rs and electron-builder execute /bin/ps, codesign,
-          # plutil, and ditto. Nix rejects that opt-out while sandbox = true.
-          extra-conf: |
-            sandbox = false
-
       - name: Magically cache Nix store paths
         uses: DeterminateSystems/magic-nix-cache-action@v15
-
-      - name: Require an unsandboxed Darwin build
-        run: |
-          mode="$(nix config show sandbox)"
-          echo "sandbox=$mode"
-          if [[ "$mode" != "false" ]]; then
-            echo "::error::The macOS Nix package needs sandbox = false (got ${mode})."
-            exit 1
-          fi
 
       - name: Check Nix formatting
         run: nix fmt -- --check flake.nix nix/*.nix
@@ -129,22 +106,17 @@ jobs:
         run: |
           nix flake check --print-build-logs
           nix build .#heron --print-build-logs --out-link result-heron
-          nix build .#heron-native --print-build-logs --out-link result-heron-native
 
       - name: Process audio with the installed built-in plug-ins
         run: |
           rev=$(python3 -c 'import json; print(json.load(open("flake.lock"))["nodes"]["nixpkgs"]["locked"]["rev"])')
-          for package in result-heron result-heron-native; do
-            nix shell "github:NixOS/nixpkgs/${rev}#jq" "github:NixOS/nixpkgs/${rev}#coreutils" --command \
-              bash nix/smoke.sh "./$package" ${{ matrix.plugin-platform }}
-          done
+          nix shell "github:NixOS/nixpkgs/${rev}#jq" "github:NixOS/nixpkgs/${rev}#coreutils" --command \
+            bash nix/smoke.sh ./result-heron ${{ matrix.plugin-platform }}
 
       - name: Record validated source and package
         run: |
           {
             printf 'Source: %s\n\n' "$(git rev-parse HEAD)"
             printf 'System: %s\n\n' '${{ matrix.system }}'
-            for result in result-heron result-heron-native; do
-              printf 'Built and smoke-tested package: %s\n' "$(nix path-info "./$result")"
-            done
+            printf 'Built and smoke-tested package: %s\n' "$(nix path-info ./result-heron)"
           } >> "$GITHUB_STEP_SUMMARY"

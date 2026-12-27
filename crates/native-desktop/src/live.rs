@@ -1,6 +1,7 @@
 //! An NSH Live window owns its document worker, candidate generations and audio leases.
 mod capture;
 mod controls;
+mod editor;
 mod hardware;
 mod health;
 mod hierarchy;
@@ -39,6 +40,8 @@ use worker::{State, Worker};
 pub(crate) struct Session {
     tasks: crate::tasks::WindowTasks,
     audio: Arc<AudioSession>,
+    editor: Rc<crate::editor::Editor>,
+    editing: RefCell<Option<Rc<editor::Lease>>>,
     worker: RefCell<Option<Worker>>,
     path: Signal<Option<PathBuf>>,
     state: Signal<Option<State>>,
@@ -178,6 +181,9 @@ impl Session {
     }
     fn edit(self: &Rc<Self>, edits: Vec<LiveEdit>) {
         self.run(move |s| async move {
+            if s.replaces_editor(&edits) {
+                s.finish_editor().await?;
+            }
             let rev = s.current()?.rig.revision;
             let op = s.operation();
             s.worker()?.with(move |d| d.edit(rev, &op, &edits)).await
@@ -188,6 +194,7 @@ impl Session {
             if s.current()?.running {
                 s.activate(layer).await
             } else {
+                s.finish_editor().await?;
                 s.worker()?
                     .with(move |d| {
                         d.doc()?.activation(&layer)?;
@@ -200,6 +207,9 @@ impl Session {
     }
     fn set(self: &Rc<Self>, field: Field, value: Option<FieldValue>) {
         self.run(move |s| async move {
+            if matches!(&field, Field::PluginParameter { id, .. } if s.editing_slot(id)) {
+                s.finish_editor().await?;
+            }
             let current = s.current()?;
             let worker = s.worker()?;
             if current.running {
@@ -240,10 +250,26 @@ impl Session {
         });
     }
     pub(crate) fn save(self: &Rc<Self>) {
-        self.run(|s| async move { s.worker()?.with(|d| d.save()).await })
+        self.run(|s| async move {
+            s.capture_edit().await?;
+            s.worker()?.with(|d| d.save()).await
+        })
     }
-    pub(crate) fn dirty(&self) -> bool {
-        self.state.get_untracked().is_some_and(|s| s.dirty)
+    pub(crate) async fn dirty(&self) -> Result<bool, String> {
+        if !self.can_leave.get_untracked() {
+            return Err(crate::i18n::message("Stop Perform before closing the show"));
+        }
+        self.busy.set(true);
+        self.guard();
+        let result = async {
+            self.finish_editor().await?;
+            self.cleanup().await
+        }
+        .await;
+        self.busy.set(false);
+        self.guard();
+        result?;
+        Ok(self.state.get_untracked().is_some_and(|s| s.dirty))
     }
     pub(crate) fn current_path(&self) -> Option<PathBuf> {
         self.path.get()
@@ -259,17 +285,21 @@ impl Session {
         if let Some(worker) = worker {
             self.busy.set(true);
             self.guard();
-            let closed = worker
-                .with(move |d| {
-                    match choice {
-                        crate::app::CloseChoice::Save => d.save()?,
-                        crate::app::CloseChoice::Discard => return d.discard(),
-                        crate::app::CloseChoice::Recover => {}
-                    }
-                    drop(d.document.take());
-                    Ok(())
-                })
-                .await;
+            let closed = async {
+                self.finish_editor().await?;
+                worker
+                    .with(move |d| {
+                        match choice {
+                            crate::app::CloseChoice::Save => d.save()?,
+                            crate::app::CloseChoice::Discard => return d.discard(),
+                            crate::app::CloseChoice::Recover => {}
+                        }
+                        drop(d.document.take());
+                        Ok(())
+                    })
+                    .await
+            }
+            .await;
             self.busy.set(false);
             self.guard();
             closed?;
@@ -289,6 +319,7 @@ impl Session {
                 .file_name("Show Copy.hrl")
                 .title(crate::i18n::message("Save copy"));
             if let Some(path) = pick_save_path(dialog).await? {
+                s.capture_edit().await?;
                 s.worker()?.with(move |d| d.save_copy(&path)).await?;
             }
             Ok(())
@@ -296,6 +327,7 @@ impl Session {
     }
     pub(crate) fn history(self: &Rc<Self>, redo: bool) {
         self.run(move |s| async move {
+            s.finish_editor().await?;
             let rev = s.current()?.rig.revision;
             let op = s.operation();
             s.worker()?.with(move |d| d.history(rev, &op, redo)).await
@@ -316,6 +348,7 @@ impl Session {
         self.activate_after(layer, false).await
     }
     async fn activate_after(&self, layer: String, discard: bool) -> Result<(), String> {
+        self.finish_editor().await?;
         let state = self.current()?;
         if state.pending > 0 && !discard {
             return Err("Capture or discard volatile changes before switching patches".into());
@@ -391,6 +424,7 @@ impl Session {
         self.cleanup().await
     }
     async fn stop(&self, discard: bool) -> Result<(), String> {
+        self.finish_editor().await?;
         let current = self.current()?;
         if current.pending > 0 && !discard {
             return Err("Capture changes first, or choose Stop and discard changes".into());
@@ -420,14 +454,17 @@ impl Session {
 
 pub(crate) fn session(
     audio: Arc<AudioSession>,
+    editor: Rc<crate::editor::Editor>,
     status: Signal<String>,
     can_leave: Signal<bool>,
     document_open: Signal<bool>,
     meters: Signal<Vec<heron_audio_host::runtime::embedded::EmbeddedMeter>>,
 ) -> Rc<Session> {
-    Rc::new(Session {
+    let s = Rc::new(Session {
         tasks: crate::tasks::WindowTasks::here(),
         audio,
+        editor,
+        editing: RefCell::default(),
         worker: RefCell::default(),
         path: signal(None),
         state: signal(None),
@@ -446,7 +483,9 @@ pub(crate) fn session(
         midi_down: RefCell::default(),
         meters,
         parameters: signal(None),
-    })
+    });
+    editor::watch_close(&s);
+    s
 }
 
 pub fn panel(s: Rc<Session>, choose: Rc<dyn Fn(bool)>) -> impl IntoElement {
@@ -476,21 +515,22 @@ pub fn panel(s: Rc<Session>, choose: Rc<dyn Fn(bool)>) -> impl IntoElement {
             choice.recovery.get().map(|path| {
                 let a = choice.clone();
                 let b = choice.clone();
-                let c = choice.clone();
+                let pending = choice.recovery;
                 let saved = path.clone();
-                view()
-                    .flex_row()
-                    .gap_2()
-                    .child(crate::i18n::caption("Recover unsaved Live edits?"))
-                    .child(action("Recover edits", move || {
+                crate::app::dialog::recovery(
+                    path.clone(),
+                    choice.busy,
+                    choice.status,
+                    move || pending.set(None),
+                    move || {
                         let p = path.clone();
                         a.run(move |s| async move { s.open(p, Some(OpenMode::Recover)).await })
-                    }))
-                    .child(action("Open saved", move || {
+                    },
+                    move || {
                         let p = saved.clone();
                         b.run(move |s| async move { s.open(p, Some(OpenMode::Saved)).await })
-                    }))
-                    .child(action("Cancel", move || c.recovery.set(None)))
+                    },
+                )
             })
         }))
         .child(dynamic(move || {

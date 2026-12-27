@@ -1,9 +1,6 @@
 use std::fs;
 
-use heron_dsp_runtime::{
-    protocol::{MidiEventBatch, MidiNoteBatch},
-    tempo::{TempoEvent, TimeSignatureEvent},
-};
+use heron_dsp_runtime::tempo::{TempoEvent, TimeSignatureEvent};
 use heron_project_document::{
     DocumentError, OpenMode, StudioDocument,
     midi::{MidiImport, MidiTrackTarget},
@@ -119,9 +116,7 @@ fn smf_identity_instrument_ticks_and_tempo_undo_survive_a_single_file_copy() {
         (clip.start_tick, clip.length_ticks, clip.channel_id.as_str()),
         (0, 960, "keys")
     );
-    let MidiNoteBatch::Inline { notes } = &clip.notes else {
-        panic!("native notes")
-    };
+    let notes = &clip.notes;
     assert_eq!(
         (
             notes[0].duration_ticks,
@@ -131,9 +126,7 @@ fn smf_identity_instrument_ticks_and_tempo_undo_survive_a_single_file_copy() {
         ),
         (960, 2, 60, 64)
     );
-    let MidiEventBatch::Inline { events } = &clip.events else {
-        panic!("native events")
-    };
+    let events = &clip.events;
     assert_eq!(events[0].kind, "control-change");
     let expected = hex::encode(Sha256::digest(&bytes));
     assert_eq!(doc.midi_sources().unwrap()[0].id, expected);
@@ -342,9 +335,7 @@ fn stable_note_edits_and_region_trim_survive_recovery_and_undo() {
         ),
         ("keys", 0, 10)
     );
-    let MidiNoteBatch::Inline { notes } = &original.notes else {
-        panic!("inline notes")
-    };
+    let notes = &original.notes;
     assert_eq!(notes, &[new_note, changed]);
     assert_eq!(
         restored.note_ids[&clip],
@@ -362,6 +353,108 @@ fn stable_note_edits_and_region_trim_survive_recovery_and_undo() {
     drop(doc);
     let reopened = StudioDocument::open(&path, tmp.path(), OpenMode::Ask).unwrap();
     assert_eq!(reopened.musical_arrangement().unwrap(), edited);
+}
+
+#[test]
+fn split_midi_regions_is_atomic_and_preserves_edited_sources_across_undo_redo() {
+    use heron_project_document::midi::{MidiNoteChange, MidiPlacement};
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("split.hrs");
+    let file = tmp.path().join("part.mid");
+    fs::write(
+        &file,
+        smf(
+            0,
+            960,
+            &[&[
+                0, 0xb0, 7, 100, 0, 0x90, 60, 80, 0x87, 0x40, 0x80, 60, 0, 0, 255, 47, 0,
+            ]],
+        ),
+    )
+    .unwrap();
+    let mut doc = StudioDocument::create(&path, tmp.path()).unwrap();
+    doc.add_channel("keys", "Keys", "instrument", 0, "keys")
+        .unwrap();
+    doc.add_channel("lead", "Lead", "instrument", 1, "lead")
+        .unwrap();
+    doc.import_midi(
+        &file,
+        &MidiImport {
+            tracks: vec![target(0, "keys")],
+            start_tick: 0,
+            import_tempo: false,
+        },
+        2,
+        "take",
+    )
+    .unwrap();
+    doc.set_midi_placement(
+        "take/0",
+        &MidiPlacement {
+            channel_id: "keys".into(),
+            start_tick: 120,
+            source_offset_ticks: 90,
+            length_ticks: 720,
+        },
+        3,
+        "trim",
+    )
+    .unwrap();
+    doc.create_midi_clip("lead", 240, 960, 4, "other").unwrap();
+    let before = doc.musical_arrangement().unwrap();
+    let selected = ["take/0".to_owned(), "other".to_owned()];
+    // The first region could be cut, but the second starts exactly at this tick.
+    assert!(matches!(
+        doc.split_midi_regions(&selected, 240, 5, "bad"),
+        Err(DocumentError::InvalidCommand)
+    ));
+    assert_eq!(doc.musical_arrangement().unwrap(), before);
+    assert_eq!(doc.split_midi_regions(&selected, 480, 5, "cut").unwrap(), 6);
+    assert_eq!(doc.split_midi_regions(&selected, 480, 5, "cut").unwrap(), 6);
+    let split = doc.musical_arrangement().unwrap();
+    let placements: Vec<_> = split
+        .midi_clips
+        .iter()
+        .map(|c| {
+            (
+                c.channel_id.as_str(),
+                c.start_tick,
+                c.source_offset_ticks,
+                c.length_ticks,
+            )
+        })
+        .collect();
+    assert_eq!(
+        placements,
+        [
+            ("keys", 120, 90, 360),
+            ("lead", 240, 0, 240),
+            ("keys", 480, 450, 360),
+            ("lead", 480, 240, 720),
+        ]
+    );
+    assert_eq!(split.midi_clips[2].events, before.midi_clips[0].events);
+    assert_eq!(split.midi_clips[2].notes, before.midi_clips[0].notes);
+    doc.undo(6, "undo").unwrap();
+    assert_eq!(doc.musical_arrangement().unwrap(), before);
+    doc.redo(7, "redo").unwrap();
+    assert_eq!(doc.musical_arrangement().unwrap(), split);
+    let right = &split.midi_clips[2].id;
+    doc.edit_midi_note(
+        right,
+        &MidiNoteChange::Delete {
+            id: split.note_ids[right][0].clone(),
+        },
+        8,
+        "edit-right",
+    )
+    .unwrap();
+    doc.save().unwrap();
+    drop(doc);
+    let reopened = StudioDocument::open(&path, tmp.path(), OpenMode::Saved).unwrap();
+    let saved = reopened.musical_arrangement().unwrap();
+    assert!(saved.note_ids[right].is_empty());
+    assert_eq!(saved.midi_clips[0], split.midi_clips[0]);
 }
 
 #[test]
@@ -472,7 +565,7 @@ fn mapped_midi_import_tracks_rollback_replay_and_reuse_embedded_source() {
         source_offset_ticks: half,
         length_ticks: clip.length_ticks - half,
     };
-    doc.copy_midi_region(&clip, &right, true, 4, "split")
+    doc.split_midi_regions(std::slice::from_ref(&clip.id), right.start_tick, 4, "split")
         .unwrap();
     let graph = doc.musical_arrangement().unwrap();
     assert_eq!(graph.clip_names[&clip.id], "Keys");
@@ -504,8 +597,7 @@ fn mapped_midi_import_tracks_rollback_replay_and_reuse_embedded_source() {
             .find(|c| c.id == clip.id),
         Some(&clip)
     );
-    doc.copy_midi_region(&clip, &right, false, 6, "duplicate")
-        .unwrap();
+    doc.copy_midi_region(&clip, &right, 6, "duplicate").unwrap();
     doc.save().unwrap();
     drop(doc);
     let reopened = StudioDocument::open(&path, tmp.path(), OpenMode::Saved).unwrap();

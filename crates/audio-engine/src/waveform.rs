@@ -1,4 +1,4 @@
-//! Multiresolution PCM peaks for the native editor and the desktop addon.
+//! Multiresolution PCM peaks for the native editor.
 use std::io;
 
 use crate::media::MediaFile;

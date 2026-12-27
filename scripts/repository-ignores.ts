@@ -18,25 +18,18 @@ export const generatedAndBuildPaths = [
   ".agents/skills/",
   ".pnpm-store/",
   "apm_modules/",
+  "**/.nsh/",
   "**/.vitepress/cache/",
   "**/node_modules/",
   "**/dist/",
   "**/out/",
-  "**/playwright-report/",
   "**/release/",
-  "**/target/",
   "**/test-results/",
+  "**/playwright-report/",
+  "**/target/",
   "**/third_party/",
   // Vendored Rubber Band sources; leave upstream formatting untouched.
-  "crates/rubberband-sys/vendor/",
-  "crates/.dsp-node.napi-stage-*/",
-  "**/.napi-rs-filesystem-transaction*.swp/",
-  "crates/dsp-node/index.d.ts",
-  "crates/dsp-node/index.js",
-  // Emitted by `mise run codegen:wire-types`; the Rust protocol owns the shape.
-  "apps/desktop/src/main/audio-host/wire/generated/",
-  "packages/contracts/src/generated/",
-  "packages/project-db/drizzle/meta/"
+  "crates/rubberband-sys/vendor/"
 ]
 
 /**

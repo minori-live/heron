@@ -7,7 +7,7 @@ Last reviewed: 2026-09-06
 Adapted from TypeApe's `agents/docs/testing.md`, reviewed 2026-08-24, at
 `a214188b22c3062b8fdb52a24f8297f6c4039b20`. This adopts its ownership and
 narrowest-boundary rules; Rails/RSpec/FactoryBot-specific instructions do not
-apply to Heron's TypeScript, Vue, Rust and PGlite stack.
+apply to Heron’s Rust, NSH and TypeScript stack.
 
 Tests are executable evidence for behavior Heron owns. They are not a second
 conformance suite for dependencies, frameworks, browsers, runtimes, plug-in SDKs,
@@ -63,45 +63,45 @@ at the dependency boundary and assert actual request contents, normalization or
 policy. Do not instantiate an unrelated parser, client or SDK merely to test its
 documented behavior. Dependency upgrades get regressions for Heron's broken usage.
 
-### Vue and shared UI
+### NSH and shared UI
 
-Use public props, user actions, normalized events and Heron states. Do not test
-Vue slot forwarding, framework reactivity, native keyboard/focus behavior or Reka
-accessibility defaults unless Heron adds a distinct rule. Heron-specific numeric
-gestures, cancellation, disabled/busy policy, and focus restoration across owned
-workflows remain valuable.
+Test public component inputs, user actions, normalized events and visible
+outcomes. Cover Heron-specific numeric gestures, cancellation, disabled and
+busy policy, and focus restoration. Keep gesture evidence with the component.
+A broader workflow should prove the distinct effect of the command.
 
-Exact classes, nesting, snapshots, icon markup and SVG data are not contracts by
-default. Only accepted design, accessibility, security or release requirements
-justify exact values. Assert semantic state or layout behavior rather than the
-particular classes implementing it. Storybook owns component interaction evidence;
-Desktop tests own domain mapping and orchestration. A broad test must not repeat
-every gesture already tested in the shared component.
+`mise run check:native-ui` checks TSX against the registered Rust component
+declarations. Exercise the embedded source with `nsh-testing` for failures
+that depend on mounting, event dispatch and navigation. The
+`tsx_welcome_creates_studio_and_live_projects` test uses a child process per
+temporary profile, in-memory NSH preferences and a controlled save picker.
+It creates Studio and Live projects from the start page. In Studio it previews
+a MIDI import, changes the target to Ignore, adds a track, cancels a close
+with unsaved changes, switches bounce to MP3 with
+variable bitrate and opens the piano roll. In Live it cancels a new set and
+checks that a pending sample rate survives a visit to MIDI settings.
+Avoid real user data and hardware dependencies in deterministic tests.
 
-Component unit suites intentionally compile SFCs to VDOM for Vue Test Utils.
-The desktop renderer and Storybook share the selective Vapor compilation policy
-in [`scripts/vue-rendering.ts`](../../scripts/vue-rendering.ts). Browser interaction and desktop
-end-to-end tests must exercise those builds to prove shipped rendering behavior;
-passing VDOM unit tests does not establish Vapor slot, focus or gesture
-compatibility. Keep unit assertions on Heron behavior and use browser evidence
-for the distinct rendering boundary.
+Headless evidence does not establish platform window placement, native editor
+drawing, OS picker integration or physical audio performance. Check the
+relevant platform where those behaviors matter. Tests should identify controls
+by accessible name and assert outcomes, avoiding private widget trees,
+classes, slot mechanics and icon paths.
 
 ### Integration and end-to-end
 
-Use real process, storage or product integration for risks absent at a narrower
-boundary: N-API/MessagePack interoperability, preload authority, transactional
-PGlite persistence, packaged resources, or critical recording/save/recovery flows.
+Use real storage or product integration when a narrower test cannot cover
+the risk. Examples include transaction rollback, TSX component registration,
+packaged resources and critical recording, save and recovery workflows.
 Assert Heron's bytes, durable state, output or visible result. Plain-object
 `JSON.parse(JSON.stringify(fixture))` equality proves JSON, not our encoder.
 
-Real PGlite rollback tests and integration tests using released Heron plug-ins
+Real Turso rollback tests and integration tests using released Heron plug-ins
 remain justified when they prove Heron's transactional usage, native layout
-negotiation, callbacks, lease lifetime, state handling or audio output. CI uses
-the pinned built-in VST3 suite rather than separately building upstream VST3 or
-CLAP examples. Additional formats need their own artifact and host evidence;
-VST3 results do not establish AU, AAX or CLAP support. Cross-language normative
-wire fixtures protect Heron's schema/ABI and are distinct from a library
-round-trip test. These tests do not establish general dependency conformance.
+negotiation, callbacks, lease lifetime, state handling or audio output.
+Use pinned VST3 artifacts. Additional formats need their own artifact and
+host evidence. Cross-language fixtures protect owned interfaces only where
+the components actually share data.
 
 Keep allocation, queue pressure, publication, concurrency and signal-correctness
 tests at the engine/host boundary. Keep platform hardware and soak evidence where
@@ -144,17 +144,17 @@ measured change and resolve that constraint explicitly.
 
 ## Representative review decisions
 
-| Candidate                                                              | Decision | Reason                                                          |
-| ---------------------------------------------------------------------- | -------- | --------------------------------------------------------------- |
-| JSON round-trip of a hand-written literal                              | Remove   | No Heron serializer, normalizer or authority boundary executes. |
-| Reka tooltip implements its timer or Vue forwards a slot               | Remove   | Dependency behavior; test our adapter mapping if needed.        |
-| Native graph publication retains a live processor lease on abort       | Keep     | Heron owns lifetime and real-time safety.                       |
-| Rust-produced bytes decode to the shared normative TypeScript contract | Keep     | Cross-language ABI interoperability is ours.                    |
-| Failed PGlite snapshot decoding rolls back a project command           | Keep     | Atomicity of our transaction is the requirement.                |
-| A fixed list of source files or fixture names                          | Remove   | Incidental inventory, not a behavioral contract.                |
-| Only authorized modules can call raw Electron IPC                      | Keep     | Explicit project security and ownership constraint.             |
-| Exact upstream icon paths or class lists                               | Remove   | Asset/markup implementation is not our requirement.             |
-| Saving blocks dismissal until its commit outcome is known              | Keep     | Heron owns the busy and recovery policy.                        |
+| Candidate                                                            | Decision | Reason                                                          |
+| -------------------------------------------------------------------- | -------- | --------------------------------------------------------------- |
+| JSON round-trip of a hand-written literal                            | Remove   | No Heron serializer, normalizer or authority boundary executes. |
+| NSH implements a default platform shortcut                           | Remove   | Exercise a custom Heron binding or override when needed.        |
+| Native graph publication retains a live processor lease on abort     | Keep     | Heron owns lifetime and real-time safety.                       |
+| Typed TSX action creates a document through the registered Rust host | Keep     | Composition and command dispatch belong to Heron.               |
+| Failed Turso snapshot decoding rolls back a project command          | Keep     | Atomicity of our transaction is the requirement.                |
+| A fixed list of source files or fixture names                        | Remove   | Incidental inventory, not a behavioral contract.                |
+| A stale view cannot mutate a replacement workspace                   | Keep     | Explicit resource ownership and lifetime.                       |
+| Exact upstream icon paths or class lists                             | Remove   | Asset/markup implementation is not our requirement.             |
+| Saving blocks dismissal until its commit outcome is known            | Keep     | Heron owns the busy and recovery policy.                        |
 
 ## Review and maintenance
 

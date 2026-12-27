@@ -52,7 +52,7 @@ await test("Rust target parsing requires a populated host field", () => {
   assert.throws(() => parseRustTarget("host:\nrelease: 1.98.0\n"))
 })
 
-await test("Native builds stage both probes only after successful target-specific builds", async (context) => {
+await test("Native builds stage the desktop and both probes only after successful target-specific builds", async (context) => {
   const workspace = await temporaryWorkspace(context)
   const options = {
     workspace,
@@ -61,6 +61,10 @@ await test("Native builds stage both probes only after successful target-specifi
     env: { CARGO: "selected-cargo", CARGO_TARGET_DIR: "coverage-build" }
   }
   const artifacts = nativeArtifactPaths(options)
+  assert.deepEqual(
+    artifacts.map((item) => item.binary),
+    ["heron-native-desktop", "heron-vst3-probe", "heron-clap-probe"]
+  )
   const requests: string[][] = []
   const run: typeof runCommand = async (command, args, processOptions) => {
     assert.equal(command, "selected-cargo")
@@ -82,6 +86,7 @@ await test("Native builds stage both probes only after successful target-specifi
     requests,
     artifacts.map(({ packageName, binary }) => [
       "build",
+      "--locked",
       "--target",
       options.target,
       "--release",
@@ -102,14 +107,14 @@ await test("Native builds stage both probes only after successful target-specifi
   await assert.rejects(
     nativeBuild(options, async () => {
       if (++calls === 2) throw new TaskProcessFailure("selected-cargo", 9, null)
-      await writeFile(firstArtifact.source, "new uncommitted probe")
+      await writeFile(firstArtifact.source, "new uncommitted desktop")
     }),
     TaskProcessFailure
   )
   assert.equal(await readFile(firstArtifact.staged, "utf8"), firstArtifact.binary)
 })
 
-await test("Universal builds merge both architectures into Electron's stable probe paths", async (context) => {
+await test("Universal builds merge both architectures for the desktop and probes", async (context) => {
   const workspace = await temporaryWorkspace(context)
   const options = { workspace, profile: "debug" as const, env: {} }
   const merges: string[][] = []
@@ -136,7 +141,7 @@ await test("Universal builds merge both architectures into Electron's stable pro
     await writeFile(file, target)
   }
   await nativeUniversalMacos(options, run)
-  assert.equal(merges.length, 2)
+  assert.equal(merges.length, 3)
   for (const artifact of nativeArtifactPaths({ ...options, target: "aarch64-apple-darwin" })) {
     assert.equal(
       await readFile(artifact.staged, "utf8"),

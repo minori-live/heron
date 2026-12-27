@@ -7,13 +7,11 @@ const ZH: &str = "zh-cmn-Hans-CN";
 const PREF: &str = "language";
 
 static CHINESE: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
-    let english: Value =
-        serde_json::from_str(include_str!("../../../apps/desktop/src/locales/en-US.json"))
-            .expect("shared English catalog");
-    let chinese: Value = serde_json::from_str(include_str!(
-        "../../../apps/desktop/src/locales/zh-cmn-Hans-CN.json"
-    ))
-    .expect("shared Chinese catalog");
+    let english: Value = serde_json::from_str(include_str!("../../../assets/locales/en-US.json"))
+        .expect("shared English catalog");
+    let chinese: Value =
+        serde_json::from_str(include_str!("../../../assets/locales/zh-cmn-Hans-CN.json"))
+            .expect("shared Chinese catalog");
     let mut entries = HashMap::new();
     fn visit(out: &mut HashMap<String, String>, english: &Value, chinese: &Value) {
         if let Some(tree) = english.as_object() {
@@ -54,12 +52,7 @@ fn apply(id: &str) {
 
 pub fn restore() {
     let native = Storage::get_item(PREF);
-    apply(
-        native
-            .as_deref()
-            .or_else(|| crate::preferences::get().locale.as_deref())
-            .unwrap_or(EN),
-    );
+    apply(native.as_deref().unwrap_or(EN));
 }
 
 /// Only translated UI copy can enter as a static literal. User-provided
@@ -129,7 +122,7 @@ pub fn preferences(status: Signal<String>) -> impl IntoElement {
     ];
     view()
         .style_with(|s| {
-            if window().width.0 <= 1120. {
+            if window().width.0 < 1120. {
                 s
             } else {
                 s.flex_row()

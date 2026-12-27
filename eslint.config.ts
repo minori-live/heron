@@ -6,7 +6,7 @@ import tseslint from "typescript-eslint"
 
 import oxlintConfig, { generatedAndBuildPaths } from "./oxlint.config.ts"
 
-const vueFiles = ["**/*.vue"]
+const vueFiles = ["docs/.vitepress/**/*.vue"]
 const scopeToVue = <Config extends object>(configs: Config[]) =>
   configs.map((config) => ({ ...config, files: vueFiles }))
 
@@ -23,11 +23,7 @@ export default tseslint.config(
       parserOptions: {
         extraFileExtensions: [".vue"],
         parser: tseslint.parser,
-        project: [
-          "./apps/desktop/tsconfig.eslint.json",
-          "./docs/tsconfig.json",
-          "./packages/ui/tsconfig.json"
-        ],
+        project: ["./docs/tsconfig.json"],
         tsconfigRootDir: import.meta.dirname
       }
     },
@@ -44,14 +40,6 @@ export default tseslint.config(
         }
       ],
       "@typescript-eslint/require-await": "off"
-    }
-  },
-  {
-    files: ["apps/desktop/src/renderer/**/*.vue"],
-    languageOptions: {
-      globals: {
-        __APP_VERSION__: "readonly"
-      }
     }
   },
   ...oxlintPlugin.buildFromOxlintConfig(oxlintConfig, { typeAware: false }),

@@ -14,13 +14,13 @@ pub(crate) enum Tab {
     ProjectSettings,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PropEnum)]
 pub(crate) enum RightPanel {
     Media,
     Notes,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PropEnum)]
 pub(crate) enum Dock {
     Mixer,
     PianoRoll,
@@ -31,6 +31,7 @@ pub(crate) struct WorkspacePanels {
     pub inspector: Signal<bool>,
     pub right: Signal<Option<RightPanel>>,
     pub dock: Signal<Option<Dock>>,
+    extent: Signal<f32>,
     dock_height: Signal<f32>,
     right_width: Signal<f32>,
     pub(crate) markers: Signal<bool>,
@@ -43,13 +44,14 @@ impl WorkspacePanels {
             inspector: signal(false),
             right: signal(None),
             dock: signal(Some(Dock::Mixer)),
+            extent: signal(600.),
             dock_height: signal(284.),
             right_width: signal(320.),
             markers: signal(false),
             export: signal(false),
         }
     }
-    fn restore(self) {
+    pub(crate) fn restore(self) {
         self.inspector
             .set(Storage::get_item("studio-inspector") == Some("open".into()));
         self.right
@@ -105,105 +107,87 @@ impl WorkspacePanels {
     }
 }
 
-pub(crate) fn panel(session: Rc<Session>) -> impl IntoElement {
-    let p = palette();
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PropEnum, Default)]
+pub enum StudioPart {
+    Inspector,
+    Timeline,
+    Mixer,
+    PianoRoll,
+    Media,
+    Notes,
+    #[default]
+    Center,
+    Dock,
+    Sidebar,
+}
+
+pub(crate) fn workspace_part(
+    session: Rc<Session>,
+    part: StudioPart,
+    children: Prop<Children>,
+) -> impl IntoElement {
     let panels = session.panels;
-    panels.restore();
-    let left = session.clone();
-    let mixer_session = session.clone();
-    let piano = session.clone();
-    let media = session.clone();
-    let notes = session.clone();
-    let extent = signal(600.);
-    view()
-        .flex_1()
-        .min_h(px(0.))
-        .flex_row()
-        .overflow_hidden()
-        .on_layout(move |b: &Bounds<Points>| {
-            if extent.get_untracked() != b.size.height.0 {
-                extent.set(b.size.height.0);
-            }
-        })
-        .child(when(
-            move || panels.inspector.get(),
-            move || inspector::panel(left.clone()),
-        ))
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.))
-                .overflow_hidden()
-                .child(timeline::panel(session.clone()))
-                .child(when(
-                    move || panels.dock.get().is_some(),
-                    move || {
-                        let mixer_session = mixer_session.clone();
-                        let piano = piano.clone();
-                        view()
-                            .flex_shrink_0()
-                            .bg(rgb(p.surface))
-                            .child(resize_handle(
-                                panels.dock_height,
-                                false,
-                                "Resize editor",
-                                190.,
-                                480.,
-                                284.,
-                            ))
-                            .child(
-                                view()
-                                    .h(move || {
-                                        px(panels
-                                            .dock_height
-                                            .get()
-                                            .min((extent.get() - 100.).max(90.)))
-                                    })
-                                    .overflow_hidden()
-                                    .child(when(
-                                        move || panels.dock.get() == Some(Dock::Mixer),
-                                        move || mixer::console(mixer_session.clone()),
-                                    ))
-                                    .child(when(
-                                        move || panels.dock.get() == Some(Dock::PianoRoll),
-                                        move || piano_roll::view(piano.clone()),
-                                    )),
-                            )
-                    },
-                )),
-        )
-        .child(when(
-            move || panels.right.get().is_some(),
-            move || {
-                let media = media.clone();
-                let notes = notes.clone();
+    match part {
+        StudioPart::Inspector => inspector::panel(session).into_element(),
+        StudioPart::Timeline => timeline::panel(session).into_element(),
+        StudioPart::Mixer => mixer::console(session).into_element(),
+        StudioPart::PianoRoll => piano_roll::view(session).into_element(),
+        StudioPart::Media => library::panel(session).into_element(),
+        StudioPart::Notes => notes::panel(session).into_element(),
+        StudioPart::Center => view()
+            .flex_1()
+            .min_w(px(0.))
+            .overflow_hidden()
+            .on_layout(move |b: &Bounds<Points>| {
+                if panels.extent.get_untracked() != b.size.height.0 {
+                    panels.extent.set(b.size.height.0);
+                }
+            })
+            .child(children)
+            .into_element(),
+        StudioPart::Dock => view()
+            .flex_shrink_0()
+            .bg(rgb(palette().surface))
+            .child(resize_handle(
+                panels.dock_height,
+                false,
+                "Resize editor",
+                190.,
+                480.,
+                284.,
+            ))
+            .child(
                 view()
-                    .flex_row()
-                    .flex_shrink_0()
-                    .child(resize_handle(
-                        panels.right_width,
-                        true,
-                        "Resize panel",
-                        260.,
-                        480.,
-                        320.,
-                    ))
-                    .child(
-                        view()
-                            .w(move || px(panels.right_width.get().min(window().width.0 * 0.42)))
-                            .overflow_hidden()
-                            .bg(rgb(p.surface))
-                            .child(when(
-                                move || panels.right.get() == Some(RightPanel::Media),
-                                move || library::panel(media.clone()),
-                            ))
-                            .child(when(
-                                move || panels.right.get() == Some(RightPanel::Notes),
-                                move || notes::panel(notes.clone()),
-                            )),
-                    )
-            },
-        ))
+                    .h(move || {
+                        px(panels
+                            .dock_height
+                            .get()
+                            .min((panels.extent.get() - 100.).max(90.)))
+                    })
+                    .overflow_hidden()
+                    .child(children),
+            )
+            .into_element(),
+        StudioPart::Sidebar => view()
+            .flex_row()
+            .flex_shrink_0()
+            .child(resize_handle(
+                panels.right_width,
+                true,
+                "Resize panel",
+                260.,
+                480.,
+                320.,
+            ))
+            .child(
+                view()
+                    .w(move || px(panels.right_width.get().min(window().width.0 * 0.42)))
+                    .overflow_hidden()
+                    .bg(rgb(palette().surface))
+                    .child(children),
+            )
+            .into_element(),
+    }
 }
 fn resize_handle(
     value: Signal<f32>,

@@ -1,7 +1,10 @@
 use super::{Beat, Grid, Session, Snapshot, TempoMap, cursor, lines, rail};
 use crate::i18n::{caption, message};
-use crate::studio::musical::markers::{self, Lane, Marker};
-use heron_native_ui::palette;
+use crate::studio::musical::{
+    display::key_picker,
+    markers::{self, Lane, Marker},
+};
+use heron_native_ui::{feedback, palette};
 use nsh_core::{element::input, prelude::*};
 use std::rc::Rc;
 
@@ -270,47 +273,30 @@ fn pick(
     options: Vec<(String, String)>,
     update: impl Fn(&str) + 'static,
 ) -> impl IntoElement {
-    use nsh_base::{SelectItem, select};
     let p = palette();
-    let value = options
-        .iter()
-        .find(|(k, _)| *k == current)
-        .map(|(_, v)| v.clone())
-        .unwrap_or_default();
-    let items = options
-        .into_iter()
-        .map(|(k, v)| SelectItem::new(k, v))
-        .collect::<Vec<_>>();
-    select()
-        .items(items)
-        .value(Some(SharedString::from(current)))
-        .accessibility_label(message(label))
-        .trigger(
-            view()
+    heron_native_ui::choice_with_trigger(
+        message(label),
+        options,
+        move || current.clone(),
+        move |value| {
+            feedback::select_trigger(view())
                 .h(px(24.))
                 .w_full()
                 .px(px(7.))
                 .flex_row()
                 .items_center()
                 .rounded(px(5.))
-                .border_1()
-                .border_color(rgb(p.border))
-                .bg(rgb(p.surface))
                 .child(
-                    text(value)
+                    text(move || value.get())
                         .flex_1()
+                        .truncate()
                         .font_family("Cascadia Mono")
                         .text_size(px(8.)),
                 )
-                .child(text("⌄").text_color(rgb(p.subtle)).text_size(px(9.))),
-        )
-        .item_class("px-2 py-1 focus:bg-neutral-500/20")
-        .popup_class("rounded border bg-neutral-100 dark:bg-neutral-800")
-        .on_change(move |v: &Option<SharedString>| {
-            if let Some(v) = v {
-                update(v.as_ref())
-            }
-        })
+                .child(text("⌄").text_color(rgb(p.subtle)).text_size(px(9.)))
+        },
+        update,
+    )
 }
 fn header(
     s: Rc<Session>,
@@ -321,7 +307,6 @@ fn header(
     current: Marker,
 ) -> impl IntoElement {
     use heron_dsp_runtime::tempo::TimeSignatureEvent;
-    use heron_project_document::midi::KeySignature;
     let p = palette();
     let field = |label: &'static str, initial: String, submit: Box<dyn Fn(&str)>| {
         let val = signal(initial);
@@ -472,24 +457,10 @@ fn header(
                 );
         }
         Marker::Key(k) => {
-            let keys = [false, true]
-                .into_iter()
-                .flat_map(|minor| (-7..=7).map(move |fifths| KeySignature { fifths, minor, ..k }))
-                .collect::<Vec<_>>();
-            let options = keys
-                .iter()
-                .enumerate()
-                .map(|(i, &k)| (i.to_string(), Marker::Key(k).label()))
-                .collect();
-            controls = controls.child(view().flex_1().child(pick(
-                "Key signature",
-                keys.iter().position(|v| *v == k).unwrap_or(7).to_string(),
-                options,
-                move |v| {
-                    if let Some(&k) = v.parse::<usize>().ok().and_then(|i| keys.get(i)) {
-                        update(&s, lane, Some(k.tick), Some(Marker::Key(k)))
-                    }
-                },
+            controls = controls.child(view().flex_1().child(key_picker(
+                move || k,
+                false,
+                move |key| update(&s, lane, Some(k.tick), Some(Marker::Key(key))),
             )));
         }
     }

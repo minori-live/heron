@@ -1,5 +1,5 @@
 use crate::{app::action, i18n::message, tasks::WindowTasks};
-use heron_native_updater::{self as feed, Failure, FromHost, Offer, Ready, Transfer, Version};
+use heron_native_updater::{self as feed, Failure, Offer, Ready, Transfer, Version};
 use nsh_core::prelude::*;
 use std::{
     cell::{Cell, RefCell},
@@ -33,7 +33,7 @@ impl Handoff {
             .take();
         if let Some(ready) = ready {
             let result = match shutdown {
-                Ok(()) => feed::handoff(&ready, FromHost::Native),
+                Ok(()) => feed::handoff(&ready),
                 Err(error) => {
                     eprintln!("Audio shutdown failed: {error}");
                     Err(Failure::Shutdown)
@@ -112,7 +112,7 @@ impl Updates {
         self.next_check
             .set(Instant::now() + Duration::from_secs(4 * 60 * 60));
         self.tasks.spawn(async move {
-            let checked = blocking(move || feed::check(&version, FromHost::Native))
+            let checked = blocking(move || feed::check(&version))
                 .await
                 .unwrap_or(Err(Failure::Network));
             s.phase.set(match checked {

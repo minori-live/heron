@@ -1,111 +1,20 @@
 use super::*;
 use heron_project_document::PROJECT_SAMPLE_RATES;
-use navigation::eyebrow;
-use nsh_base::{SelectItem, number_input, select};
+use nsh_base::number_input;
 use nsh_core::element::input;
 
-fn note(label: &'static str, size: f32) -> impl IntoElement {
+fn note(label: &'static str) -> impl IntoElement {
     text(move || message(label))
-        .text_size(px(size))
-        .text_color(|| rgb(palette().muted))
-}
-
-fn section(
-    title: &'static str,
-    kicker: &'static str,
-    description: &'static str,
-    controls: impl IntoElement,
-) -> impl IntoElement {
-    view()
-        .w_full()
-        .py(px(25.))
-        .border_b_1()
-        .border_color(|| rgb(palette().border))
-        .style_with(|s| {
-            if window().width.0 > 1120. {
-                s.flex_row().gap(px(48.))
-            } else {
-                s.gap(px(17.))
-            }
-        })
-        .child(
-            view()
-                .gap(px(7.))
-                .style_with(|s| {
-                    if window().width.0 > 1120. {
-                        s.w(px(230.)).flex_shrink_0()
-                    } else {
-                        s
-                    }
-                })
-                .child(eyebrow(kicker, true))
-                .child(
-                    text(move || message(title))
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::BOLD),
-                )
-                .child(note(description, 9.)),
-        )
-        .child(view().flex_1().min_w(px(0.)).child(controls))
+        .text_size(px(7.))
+        .line_height(px(10.5))
+        .text_color(|| rgb(palette().faint))
 }
 
 fn field(label: &'static str, control: impl IntoElement) -> impl IntoElement {
     view()
         .gap(px(7.))
-        .child(eyebrow(label, false))
+        .child(settings::eyebrow(label, false).line_height(px(8.)))
         .child(control)
-}
-
-fn pick(
-    label: &'static str,
-    options: Vec<(String, String)>,
-    selected: String,
-    change: impl Fn(&str) + 'static,
-) -> impl IntoElement {
-    let current = options
-        .iter()
-        .find(|(key, _)| key == &selected)
-        .map(|(_, v)| v.clone())
-        .unwrap_or_default();
-    select()
-        .value(Some(SharedString::from(selected)))
-        .items(
-            options
-                .into_iter()
-                .map(|(k, v)| SelectItem::new(k, v))
-                .collect::<Vec<_>>(),
-        )
-        .accessibility_label(message(label))
-        .trigger(
-            view()
-                .w_full()
-                .h(px(40.))
-                .px(px(12.))
-                .flex_row()
-                .items_center()
-                .rounded(px(10.))
-                .bg(|| rgb(palette().daw_raised))
-                .border_1()
-                .border_color(|| rgb(palette().strong))
-                .child(
-                    text(current)
-                        .flex_1()
-                        .text_size(px(10.))
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(
-                    text("⌄")
-                        .text_size(px(13.))
-                        .text_color(|| rgb(palette().muted)),
-                ),
-        )
-        .popup_class("rounded-lg border bg-neutral-100 dark:bg-neutral-800")
-        .item_class("px-3 py-2 focus:bg-neutral-500/20")
-        .on_change(move |value: &Option<SharedString>| {
-            if let Some(v) = value {
-                change(v.as_ref())
-            }
-        })
 }
 
 pub(super) fn general(draft: Draft) -> impl IntoElement {
@@ -120,9 +29,16 @@ pub(super) fn general(draft: Draft) -> impl IntoElement {
             .px(px(12.))
             .rounded(px(10.))
             .border_1()
-            .border_color(|| rgb(palette().strong))
-            .bg(|| rgb(palette().daw_raised))
-            .text_size(px(10.)),
+            .border_color(|| rgb(palette().border))
+            .bg(|| rgb(palette().data_control))
+            .caret_color(|| rgb(palette().action))
+            .style_with(motion::fast)
+            .hover(|s| {
+                s.bg(|| rgb(palette().daw_surface))
+                    .border_color(|| rgb(palette().strong))
+            })
+            .focus_visible(feedback::focus_ring)
+            .text_size(px(9.)),
     );
     let rate = field(
         "Sample rate",
@@ -130,8 +46,9 @@ pub(super) fn general(draft: Draft) -> impl IntoElement {
             let options = PROJECT_SAMPLE_RATES
                 .map(|r| (r.to_string(), format!("{},{:03} Hz", r / 1000, r % 1000)))
                 .into();
-            pick(
-                "Sample rate",
+            settings::settings_choice(
+                true,
+                message("Sample rate"),
                 options,
                 draft.rate.get().to_string(),
                 move |s| {
@@ -150,24 +67,31 @@ pub(super) fn general(draft: Draft) -> impl IntoElement {
             .max(Some(32.))
             .step(1.)
             .accessibility_label(message("Meter numerator"))
-            .controls_right(true)
             .flex_row()
             .items_center()
-            .input_class("h-full flex-1 px-3 text-[10px]")
+            .controls_right(true)
+            .input_class("h-full flex-1 px-3 text-[9px]")
             .controls_class("hidden")
             .w_full()
             .h(px(40.))
             .rounded(px(10.))
             .border_1()
-            .border_color(|| rgb(palette().strong))
-            .bg(|| rgb(palette().daw_raised))
+            .border_color(|| rgb(palette().border))
+            .bg(|| rgb(palette().data_control))
+            .style_with(motion::fast)
+            .hover(|s| {
+                s.bg(|| rgb(palette().daw_surface))
+                    .border_color(|| rgb(palette().strong))
+            })
+            .focus_within(feedback::focus_ring)
             .on_change(move |v: &Option<f64>| draft.numerator.set(*v)),
     );
     let d = field(
         "Meter denominator",
         dynamic(move || {
-            pick(
-                "Meter denominator",
+            settings::settings_choice(
+                true,
+                message("Meter denominator"),
                 [1, 2, 4, 8, 16, 32]
                     .map(|val| (val.to_string(), val.to_string()))
                     .into(),
@@ -183,20 +107,40 @@ pub(super) fn general(draft: Draft) -> impl IntoElement {
     let audio = view()
         .gap(px(7.))
         .child(rate)
-        .child(note("Existing assets remain unchanged.", 8.))
+        .child(note("Existing assets remain unchanged."))
         .child(
             view()
                 .mt(px(11.))
                 .gap(px(18.))
                 .style_with(|s| {
-                    if window().width.0 > 1120. {
+                    if window().width.0 >= 1120. {
                         s.flex_row()
                     } else {
                         s
                     }
                 })
-                .child(view().flex_1().min_w(px(0.)).child(n))
-                .child(view().flex_1().min_w(px(0.)).child(d)),
+                .child(
+                    view()
+                        .style_with(|s| {
+                            if window().width.0 >= 1120. {
+                                s.flex_1()
+                            } else {
+                                s
+                            }
+                        })
+                        .child(n),
+                )
+                .child(
+                    view()
+                        .style_with(|s| {
+                            if window().width.0 >= 1120. {
+                                s.flex_1()
+                            } else {
+                                s
+                            }
+                        })
+                        .child(d),
+                ),
         );
     let waveform = dynamic(move || {
         let options = vec![
@@ -208,8 +152,9 @@ pub(super) fn general(draft: Draft) -> impl IntoElement {
         } else {
             "separate"
         };
-        pick(
-            "Waveform channels",
+        settings::settings_choice(
+            true,
+            message("Waveform channels"),
             options,
             selected.into(),
             move |value| draft.aggregate.set(value == "aggregate"),
@@ -220,61 +165,21 @@ pub(super) fn general(draft: Draft) -> impl IntoElement {
         .child(field("Waveform channels", waveform))
         .child(note(
             "Separate mode creates one lane per channel and remains compatible with future surround formats.",
-            8.,
         ));
-    let intro = view()
-        .max_w(px(900.))
-        .gap(px(8.))
-        .child(
-            text(|| {
-                format!(
-                    "{}    /    {}",
-                    message("Project").to_uppercase(),
-                    message("General").to_uppercase()
-                )
-            })
-            .text_color(|| rgb(palette().accent))
-            .text_size(px(8.))
-            .font_weight(FontWeight::BOLD),
-        )
-        .child(
-            text(|| message("General"))
-                .text_size(px(28.))
-                .font_weight(FontWeight::BOLD),
-        )
-        .child(note(
-            "Parameters stored inside this project and shared wherever it is opened.",
-            10.,
-        ));
-    let sections = view()
-        .max_w(px(900.))
-        .mt(px(25.))
-        .border_t_1()
-        .border_color(|| rgb(palette().border))
-        .child(section(
+    view()
+        .child(settings::section(Some("Identity"),
             "Project identity",
-            "Identity",
             "The name shown throughout the workspace and recent project list.",
             identity,
         ))
-        .child(section(
+        .child(settings::section(Some("Session format"),
             "Meter and audio basis",
-            "Session format",
             "Tempo is edited on the tempo track; these values define new media and the initial musical meter.",
             audio,
         ))
-        .child(section(
+        .child(settings::section(Some("Waveforms"),
             "Channel display",
-            "Waveforms",
             "Choose how multichannel audio is represented inside timeline clips.",
             display,
-        ));
-    view()
-        .style_with(|s| {
-            s.px(px((window().width.0 * 0.045).clamp(30., 68.)))
-                .pt(px(49.))
-                .pb(px(60.))
-        })
-        .child(intro)
-        .child(sections)
+        ))
 }

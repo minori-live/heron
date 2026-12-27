@@ -2,8 +2,9 @@ use super::{Destination, Shell};
 use crate::i18n::message;
 use heron_native_ui::{
     brand::logo,
+    feedback,
     icons::{Icon, glyph},
-    palette,
+    motion, palette,
 };
 use nsh_base::button;
 use nsh_core::{
@@ -32,72 +33,6 @@ pub(super) fn copy(label: &'static str, size: f32) -> nsh_core::element::Text {
         .text_color(|| rgb(palette().muted))
 }
 
-fn eyebrow(name: &'static str) -> impl IntoElement {
-    text(move || message(name).to_uppercase())
-        .text_size(px(12.))
-        .font_weight(FontWeight::BOLD)
-        .text_color(|| rgb(palette().accent))
-}
-fn launch(
-    label: &'static str,
-    icon: Icon,
-    primary: bool,
-    pressed: impl Fn() + 'static,
-) -> impl IntoElement {
-    button()
-        .w_full()
-        .h(px(56.))
-        .justify_center()
-        .px(px(18.))
-        .rounded(px(27.))
-        .border_1()
-        .border_color(move || {
-            rgb(if primary {
-                palette().text
-            } else {
-                palette().border
-            })
-        })
-        .bg(move || {
-            rgb(if primary {
-                palette().text
-            } else {
-                palette().sunken
-            })
-        })
-        .on_press(pressed)
-        .child(
-            view()
-                .w_full()
-                .flex_row()
-                .items_center()
-                .gap(px(10.))
-                .child(
-                    text(move || message(label))
-                        .text_size(px(14.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(move || {
-                            rgb(if primary {
-                                palette().canvas
-                            } else {
-                                palette().text
-                            })
-                        }),
-                )
-                .child(dynamic(move || {
-                    glyph(
-                        icon,
-                        16.,
-                        if primary {
-                            palette().canvas
-                        } else {
-                            palette().text
-                        },
-                    )
-                })),
-        )
-}
-
 pub(super) fn setup(
     mode: Signal<String>,
     done: Signal<bool>,
@@ -117,32 +52,39 @@ pub(super) fn setup(
                 .gap(px(16.))
                 .items_center()
                 .pb(px(20.))
-                .border_b_1()
+                .border_b(px(2.))
                 .border_color(|| rgb(palette().border))
                 .child(
                     view()
                         .flex_row()
-                        .gap(px(5.))
+                        .gap(px(7.))
                         .items_center()
-                        .child(logo(18.))
+                        .child(logo(16.))
                         .child(
                             text("Heron")
-                                .font_weight(FontWeight::BOLD)
-                                .text_size(px(13.)),
+                                .font_weight(FontWeight(750))
+                                .text_size(px(11.)),
                         ),
                 )
                 .child(
                     view()
-                        .gap(px(9.))
+                        .flex_1()
+                        .min_w(px(0.))
+                        .gap(px(8.))
                         .child(
                             text(|| message("Welcome to Heron"))
                                 .text_size(px(22.))
-                                .font_weight(FontWeight::BOLD),
+                                .line_height(px(33.))
+                                .letter_spacing(px(-0.66))
+                                .font_weight(FontWeight(750)),
                         )
-                        .child(copy(
-                            "Make yourself at home before starting your first session.",
-                            9.,
-                        )),
+                        .child(
+                            copy(
+                                "Make yourself at home before starting your first session.",
+                                9.,
+                            )
+                            .line_height(px(13.5)),
+                        ),
                 ),
         )
         .child(super::appearance::section(
@@ -163,15 +105,19 @@ pub(super) fn setup(
         .child(
             view()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .justify_between()
                 .pt(px(20.))
-                .gap(px(12.))
+                .gap(px(16.))
                 .child(
                     copy(
                         "You can change these choices anytime in System settings.",
                         9.,
                     )
+                    .mt(px(8.))
+                    .line_height(px(13.5))
+                    .min_w(px(200.))
                     .flex_1(),
                 )
                 .child(dynamic(move || {
@@ -181,11 +127,11 @@ pub(super) fn setup(
                     } else {
                         "Continue"
                     });
-                    button()
-                        .h(px(26.))
+                    feedback::primary(button())
+                        .h(px(24.))
                         .px(px(20.))
                         .rounded(px(16.))
-                        .bg(|| rgb(palette().text))
+                        .bg(|| rgb(palette().emphasis))
                         .items_center()
                         .justify_center()
                         .disabled(move || busy.get() || consent.get().is_err())
@@ -204,9 +150,9 @@ pub(super) fn setup(
                         )
                         .child(
                             text(caption)
-                                .text_size(px(13.))
+                                .text_size(px(14.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(|| rgb(palette().canvas)),
+                                .text_color(|| rgb(palette().emphasis_text)),
                         )
                 })),
         );
@@ -221,168 +167,194 @@ pub(super) fn setup(
     )
 }
 
-pub(super) fn rule() -> impl IntoElement {
-    view()
-        .h(px(1.))
-        .w_full()
-        .bg(|| rgb(palette().border))
-        .flex_shrink_0()
-}
-
-fn atmosphere(illustrated: bool) -> impl IntoElement {
+pub(super) fn atmosphere(illustrated: bool) -> impl IntoElement {
     dynamic(move || {
         let b = window();
         let w = b.width.0.max(1.);
-        let h = (b.height.0 - 36.).max(1.);
+        let h = (b.height.0 - 38.).max(1.);
         let p = palette();
-        let wave = include_str!("welcome-wave.svg")
-            .replace("SIGNAL", &format!("#{:06x}", p.action))
-            .replace(
-                "<svg ",
-                &format!(
-                    r#"<svg x="{}" y="{}" preserveAspectRatio="none" "#,
-                    -w * 0.03,
-                    h * 0.69
-                ),
-            )
-            .replace(
-                "width=\"760\" height=\"220\"",
-                &format!(
-                    r#"width="{}" height="{}""#,
-                    (w * 0.61).min(840.),
-                    (h * 0.29).max(180.)
-                ),
-            );
-        let illustration = if illustrated {
+        let rings = if illustrated {
+            let radius = (w * 0.18).min(260.);
             format!(
-                r##"<g fill="none" stroke="#{edge:06x}" opacity=".14" transform="translate({cx},{cy})"><circle r="55"/><circle r="147"/><circle r="230"/></g>{wave}"##,
+                r##"<g fill="none" stroke="#{edge:06x}" opacity=".14" transform="translate({cx},{cy})"><circle r="{inner}"/><circle r="{middle}"/><circle r="{radius}"/></g>"##,
                 edge = p.strong,
                 cx = w * 0.34,
-                cy = h * 0.08
+                cy = h * 0.08,
+                inner = radius * 0.24,
+                middle = radius * 0.64,
             )
         } else {
             String::new()
         };
         let markup = format!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><defs><radialGradient id="a" cx=".16" cy=".22" r=".62"><stop stop-color="#{a:06x}" stop-opacity=".13"/><stop offset="1" stop-color="#{a:06x}" stop-opacity="0"/></radialGradient><radialGradient id="b" cx=".6" cy="1" r=".7"><stop stop-color="#{m:06x}" stop-opacity=".11"/><stop offset="1" stop-color="#{m:06x}" stop-opacity="0"/></radialGradient></defs><rect width="100%" height="100%" fill="url(#a)"/><rect width="100%" height="100%" fill="url(#b)"/>{illustration}</svg>"##,
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">
+              <defs>
+                <radialGradient id="audio" cx="0" cy="0" r=".7" gradientTransform="translate(.16 .22) scale(.48 .7)">
+                  <stop stop-color="#{a:06x}" stop-opacity=".13"/><stop offset="1" stop-color="#{a:06x}" stop-opacity="0"/>
+                </radialGradient>
+                <radialGradient id="record" cx="0" cy="0" r=".7" gradientTransform="translate(.9 .78) scale(.4 .6)">
+                  <stop stop-color="#{r:06x}" stop-opacity=".09"/><stop offset="1" stop-color="#{r:06x}" stop-opacity="0"/>
+                </radialGradient>
+                <radialGradient id="midi" cx="0" cy="0" r=".7" gradientTransform="translate(.46 1) scale(.56 .7)">
+                  <stop stop-color="#{m:06x}" stop-opacity=".12"/><stop offset="1" stop-color="#{m:06x}" stop-opacity="0"/>
+                </radialGradient>
+              </defs>
+              <rect width="100%" height="100%" fill="url(#midi)"/>
+              <rect width="100%" height="100%" fill="url(#record)"/>
+              <rect width="100%" height="100%" fill="url(#audio)"/>
+              {rings}
+            </svg>"##,
             a = p.action,
+            r = p.record,
             m = p.midi
         );
-        svg(ImageSrc::svg_markup(&markup))
+        view()
             .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .w(px(w))
-            .h(px(h))
+            .inset_0()
+            .overflow_hidden()
+            .pointer_events(PointerEvents::None)
+            .child(
+                svg(ImageSrc::svg_markup(&markup))
+                    .absolute()
+                    .w(px(w))
+                    .h(px(h)),
+            )
+            .child(illustrated.then(|| wave(w, h)))
     })
 }
 
-pub(super) fn projects(shell: Rc<Shell>) -> impl IntoElement {
-    let recent = shell.recent;
-    let studio = shell.clone();
-    let live = shell.clone();
-    let browse = shell.clone();
-    let panel = view()
-        .style_with(|s| {
-            if window().width.0 <= 900. {
-                s.w_full()
-            } else {
-                s.w(px(((window().width.0
-                    - 2. * (window().width.0 * 0.055).clamp(34., 76.)
-                    - (window().width.0 * 0.06).clamp(32., 96.))
-                    * 0.4)
-                    .max(330.)))
-            }
-        })
-        .p(move || px((window().width.0 * 0.03).clamp(22., 38.)))
-        .gap(px(0.))
-        .rounded(px(18.))
-        .shadow_lg()
-        .border_1()
-        .border_color(|| rgb(palette().border))
-        .bg(|| rgb(palette().surface))
+// Keep both SVG layers cached. NSH's animator moves the playhead and pulses
+// the soft trace independently, without a per-frame callback or SVG parse.
+fn wave(w: f32, h: f32) -> impl IntoElement {
+    let (left, top, width, height) = if w <= 900. {
+        (-w * 0.03, 300., w, 220.)
+    } else {
+        let height = (h * 0.29).max(180.);
+        (-w * 0.03, h * 0.98 - height, (w * 0.61).min(840.), height)
+    };
+    let p = palette();
+    let markup = include_str!("welcome-wave.svg")
+        .replace("WIDTH", &width.to_string())
+        .replace("HEIGHT", &height.to_string())
+        .replace("SIGNAL", &format!("#{:06x}", p.action))
+        .replace("EDGE", &format!("#{:06x}", p.strong));
+    let layer = |front, back| {
+        svg(ImageSrc::svg_markup(
+            &markup.replace("FRONT", front).replace("BACK", back),
+        ))
+        .absolute()
+        .w(px(width))
+        .h(px(height))
+    };
+    let running = computed(|| {
+        !reduce_motion()
+            && nsh_core::element::desktop::window_state()
+                .is_none_or(|state| state.visible && !state.minimized)
+    });
+    let position = animated_value(380.);
+    let beat = animated_value(0.);
+    let sweep = Animation::timing(
+        &position,
+        720.,
+        Timing::new(8000., Easing::Linear).frame_rate(60.),
+    )
+    .looped(None);
+    let pulse = Animation::timing(
+        &beat,
+        1.,
+        Timing::new(2000., Easing::Linear).frame_rate(30.),
+    )
+    .looped(None);
+    let x = position.interpolate(&[0., 760.], &[0., width]);
+    let beats = [
+        0., 0.04, 0.16, 0.25, 0.29, 0.41, 0.5, 0.54, 0.66, 0.75, 0.79, 0.91, 1.,
+    ];
+    let lift = beat.interpolate(
+        &beats,
+        &[0., -5., 1., 0., 3.5, -1., 0., -4., 1., 0., 3., -1., 0.],
+    );
+    let glow = beat.interpolate(
+        &beats,
+        &[
+            0.36, 0.56, 0.38, 0.36, 0.49, 0.38, 0.36, 0.51, 0.38, 0.36, 0.48, 0.38, 0.36,
+        ],
+    );
+    effect(move || {
+        if running.get() {
+            position.set(20.);
+            sweep.start();
+            pulse.start();
+        } else {
+            position.set(380.);
+            beat.set(0.);
+        }
+        let sweep = sweep.clone();
+        let pulse = pulse.clone();
+        cleanup(move || {
+            sweep.stop();
+            pulse.stop()
+        });
+    });
+    view()
+        .absolute()
+        .left(px(left))
+        .top(px(top))
+        .w(px(width))
+        .h(px(height))
+        .opacity(0.42)
+        .child(layer("0", "1").bind_translate_y(&lift).bind_opacity(&glow))
+        .child(layer("1", "0"))
         .child(
             view()
-                .flex_row()
-                .items_center()
-                .gap(px(10.))
+                .absolute()
+                .top(px(height * 0.05))
+                .bind_translate_x(&x)
+                .w(px(1.))
+                .h(px(height * 0.9))
+                .bg(rgb(p.action_hover))
                 .child(
                     view()
-                        .w(px(24.))
-                        .h(px(24.))
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(12.))
-                        .border_1()
-                        .border_color(|| rgb(palette().accent))
-                        .child(dynamic(|| glyph(Icon::Plus, 13., palette().accent))),
-                )
-                .child(eyebrow("Start here")),
-        )
-        .child(
-            text(|| message("New project"))
-                .mt(px(26.))
-                .mb(px(9.))
-                .text_size(px(38.))
-                .font_weight(FontWeight::BOLD),
-        )
-        .child(copy(
-            "Open an empty timeline and make the first sound.",
-            13.,
-        ))
-        .child(
-            view()
-                .mt(px(28.))
-                .child(launch("New Studio", Icon::ArrowRight, true, move || {
-                    studio.pick_kind(true, false)
-                })),
-        )
-        .child(view().mt(px(10.)).mb(px(30.)).child(launch(
-            "New Live",
-            Icon::ArrowRight,
-            false,
-            move || live.pick_kind(true, true),
-        )))
-        .child(rule())
-        .child(
-            view()
-                .mt(px(28.))
-                .mb(px(16.))
-                .h(px(32.))
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .child(eyebrow("Continue creating"))
-                .child(
-                    button().on_press(move || browse.pick(false)).child(
-                        text(|| message("Open a project"))
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(|| rgb(palette().accent)),
-                    ),
+                        .absolute()
+                        .top(px(-5.))
+                        .left(px(-4.5))
+                        .size(px(10.))
+                        .rounded(px(5.))
+                        .bg(rgb(p.action_hover)),
                 ),
         )
-        .child(dynamic(move || {
-            let paths = recent.get();
-            let shell = shell.clone();
-            if paths.is_empty() {
-                return view()
-                    .w_full()
-                    .rounded(px(12.))
-                    .bg(|| rgb(palette().sunken))
-                    .p(px(18.))
-                    .child(copy(
+}
+
+pub(super) fn recent(shell: Rc<Shell>) -> impl IntoElement {
+    let recent = shell.recent;
+    dynamic(move || {
+        let paths = recent.get();
+        let shell = shell.clone();
+        if paths.is_empty() {
+            return view()
+                .w_full()
+                .rounded(px(16.))
+                .border_1()
+                .border_dashed()
+                .border_color(|| rgb(palette().border))
+                .bg(|| rgb(palette().raised))
+                .p(px(18.))
+                .child(
+                    copy(
                         "Your recent projects will appear here when you start creating.",
                         14.,
-                    ))
-                    .into_element();
-            }
-            view()
-                .gap_1()
-                .child(
+                    )
+                    .line_height(px(22.))
+                    .text_color(|| rgb(palette().subtle)),
+                )
+                .into_element();
+        }
+        scroll()
+            .w_full()
+            .max_h(|| px((window().height.0 * 0.31).min(260.)))
+            .child(
+                view().gap(px(6.)).p(px(2.)).child(
                     paths
                         .into_iter()
-                        .take(5)
                         .map(|path| {
                             let open = shell.clone();
                             let name = path
@@ -391,54 +363,71 @@ pub(super) fn projects(shell: Rc<Shell>) -> impl IntoElement {
                                 .to_string_lossy()
                                 .into_owned();
                             let location = path.display().to_string();
+                            let p = palette();
+                            let mut arrow = view().style_with(motion::fast).child(glyph(
+                                Icon::ArrowRight,
+                                17.,
+                                p.faint,
+                            ));
+                            if !reduce_motion() {
+                                arrow = arrow
+                                    .group_hover(|s| s.translate_x(px(3.)))
+                                    .group_focus_visible(|s| s.translate_x(px(3.)));
+                            }
                             button()
+                                .group()
+                                .cursor_pointer()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(12.))
                                 .w_full()
-                                .p(px(5.))
+                                .px(px(10.))
+                                .py(px(11.))
+                                .rounded(px(10.))
+                                .border_1()
+                                .border_color(rgba(0))
+                                .style_with(motion::fast)
+                                .hover(move |s| s.bg(rgb(p.raised)).border_color(rgb(p.border)))
+                                .active(move |s| s.bg(rgb(p.hover)))
+                                .focus_visible(feedback::focus_ring)
+                                .accessibility_label(name.clone())
+                                .tooltip(feedback::tip(text(location.clone())))
                                 .on_press(move || open.request(Destination::Open(path.clone())))
                                 .child(
                                     view()
-                                        .w_full()
-                                        .gap_1()
+                                        .size(px(34.))
+                                        .flex_shrink_0()
+                                        .items_center()
+                                        .justify_center()
+                                        .border_1()
+                                        .border_color(rgb(p.border))
+                                        .rounded(px(10.))
+                                        .bg(rgb(p.raised))
+                                        .child(glyph(Icon::Folder, 17., p.subtle)),
+                                )
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .min_w(px(0.))
+                                        .gap(px(3.))
                                         .child(
                                             text(name)
+                                                .truncate()
                                                 .text_size(px(14.))
                                                 .font_weight(FontWeight::SEMIBOLD),
                                         )
                                         .child(
                                             text(location)
                                                 .truncate()
-                                                .text_size(px(11.))
-                                                .text_color(|| rgb(palette().subtle)),
+                                                .text_size(px(12.))
+                                                .text_color(rgb(p.faint)),
                                         ),
                                 )
+                                .child(arrow)
                         })
                         .collect::<Vec<_>>(),
-                )
-                .into_element()
-        }));
-    let hero=view().flex_1().min_w(px(0.)).gap(px(16.))
-        .child(view().flex_row().items_center().gap(px(8.)).child(logo(24.)).child(text("Heron").text_size(px(16.)).font_weight(FontWeight::BOLD).text_color(||rgb(palette().muted))))
-        .child(view().h(move||px((window().height.0*0.10).min(110.))))
-        .child(text(||message("From sketch to stage.").to_uppercase()).text_size(px(12.)).font_weight(FontWeight::BOLD).text_color(||rgb(palette().midi)))
-        .child(view().child(text(||message("Make sound")).text_size(move ||px((window().width.0*0.076).clamp(42.,98.))).line_height(move||px((window().width.0*0.076).clamp(42.,98.))).font_weight(FontWeight::BOLD))
-            .child(text(||message("your own.")).italic().text_size(move ||px((window().width.0*0.076).clamp(42.,98.))).line_height(move||px((window().width.0*0.076).clamp(42.,98.))).font_weight(FontWeight::BOLD).text_color(||rgb(palette().action_hover))))
-        .child(copy("A free, open-source workspace for recording, arranging, and mixing music on Windows, macOS, and Linux.",17.).line_height(px(27.)).max_w(px(560.)))
-        .child(view().h(move||px((window().height.0*0.21).clamp(130.,230.))));
-
-    scroll().flex_1().child(
-        view()
-            .min_h(move || px(window().height.0 - 36.))
-            .style_with(|s| {
-                let pad = (window().width.0 * 0.055).clamp(24., 76.);
-                let s = s.p(px(pad)).gap(px(pad));
-                if window().width.0 <= 900. {
-                    s
-                } else {
-                    s.flex_row().items_center()
-                }
-            })
-            .child(atmosphere(true))
-            .child(hero)
-            .child(panel),
-    )
+                ),
+            )
+            .into_element()
+    })
 }

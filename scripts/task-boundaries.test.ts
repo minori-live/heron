@@ -10,63 +10,6 @@ import { summarizeSccache } from "./ci-sccache-report.ts"
 
 const workspaceRoot = resolve(import.meta.dirname, "..")
 
-await test("macOS packaging has a single task definition and builds each artifact once", async (context) => {
-  const scratch = mkdtempSync(join(tmpdir(), "heron-task-graph-"))
-  context.after(() => rmSync(scratch, { recursive: true, force: true }))
-  const env = {
-    ...process.env,
-    MISE_STATE_DIR: join(scratch, "state"),
-    MISE_CACHE_DIR: join(scratch, "cache"),
-    MISE_TRUSTED_CONFIG_PATHS: workspaceRoot,
-    CLICOLOR_FORCE: "1",
-    NO_COLOR: undefined,
-    COLUMNS: "300"
-  }
-  for (const [task, config] of [
-    ["ci:package:macos-universal", "electron-builder.universal.yml"],
-    ["ci:package:macos-universal-release", "electron-builder.release.yml"]
-  ] as const) {
-    const info = spawnSync("mise", ["tasks", "info", task, "--json"], {
-      cwd: workspaceRoot,
-      env,
-      encoding: "utf8"
-    })
-    assert.equal(info.status, 0, info.stderr)
-    const parsed = JSON.parse(info.stdout) as { config_sources: string[] }
-    assert.equal(parsed.config_sources.length, 1, `${task} merges multiple task definitions`)
-
-    const preview = spawnSync("mise", ["run", "--dry-run", "--force", task], {
-      cwd: workspaceRoot,
-      env,
-      encoding: "utf8"
-    })
-    assert.equal(preview.status, 0, preview.stderr)
-    // CI may color the dry run, including a reset attached to the final flag.
-    const commands = stripVTControlCharacters(`${preview.stdout}\n${preview.stderr}`)
-    assert.equal(commands.match(/napi build --platform --release --target /gu)?.length, 2)
-    assert.equal(commands.match(/napi universalize/gu)?.length, 1)
-    assert.equal(
-      commands.match(/node scripts\/native-build\.ts universal-macos --profile release/gu)?.length,
-      1
-    )
-    assert.equal(commands.match(/pnpm build:desktop/gu)?.length, 1)
-    const distCommands = [...commands.matchAll(/pnpm --filter @heron\/desktop dist\b([^\r\n]*)/gu)]
-    assert.equal(distCommands.length, 1)
-    const distArgs = distCommands[0]?.[1]
-    assert.ok(distArgs, "Expected packaging arguments on the dist invocation")
-    const args = distArgs.trim().split(/\s+/u)
-    const configIndex = args.indexOf("--config")
-    assert.notEqual(configIndex, -1)
-    assert.equal(args[configIndex + 1], config)
-    assert.ok(args.includes("--universal"))
-  }
-  const packageScript = await readFile(
-    join(workspaceRoot, "apps/desktop/scripts/package-desktop.ts"),
-    "utf8"
-  )
-  assert.equal(packageScript.match(/require\.resolve\("electron-builder\/cli\.js"\)/gu)?.length, 1)
-})
-
 await test("sccache diagnostics report failed writes without exposing authenticated URLs", () => {
   const { summary, errors } = summarizeSccache(
     {
@@ -127,18 +70,7 @@ await test("local sccache fallback is reported without shared GHA mode labels", 
   assert.doesNotMatch(summary, /READ_ONLY|READ_WRITE/u)
 })
 
-const packageManifests = [
-  "package.json",
-  "apps/design-system/package.json",
-  "apps/desktop/package.json",
-  "apps/desktop/scripts/vst3-editor-smoke-app/package.json",
-  "crates/dsp-node/package.json",
-  "docs/package.json",
-  "packages/contracts/package.json",
-  "packages/project-db/package.json",
-  "packages/project-model/package.json",
-  "packages/ui/package.json"
-]
+const packageManifests = ["package.json", "docs/package.json"]
 
 await test("pnpm scripts remain JavaScript ecosystem leaf tasks", async () => {
   const violations: string[] = []
@@ -158,17 +90,16 @@ await test("pnpm scripts remain JavaScript ecosystem leaf tasks", async () => {
 
 await test("GitHub workflows use mise for repository task execution", async () => {
   const workflows = [
-    ".github/workflows/build.yml",
+    ".github/workflows/native-desktop.yml",
+    ".github/workflows/publish.yml",
     ".github/workflows/ci.yml",
     ".github/workflows/test.yml"
   ]
   const forbidden = [
-    "pnpm build:native",
+    "pnpm test:js",
     "pnpm docs:build",
     "pnpm ${{ matrix.check-script }}",
-    "cargo build",
-    "cargo truce build",
-    "exec electron-builder"
+    "cargo build"
   ]
   const violations: string[] = []
 
@@ -195,7 +126,7 @@ await test("large environment caches save only from main and tag refs", async ()
   const saveSteps = steps.filter((step) => step.startsWith("Save "))
   assert.deepEqual(
     saveSteps.map((step) => step.split("\n", 1)[0]),
-    ["Save Cargo downloads", "Save pnpm store", "Save Electron downloads"]
+    ["Save Cargo downloads", "Save pnpm store"]
   )
   for (const step of saveSteps) {
     assert.match(step, /github\.ref == 'refs\/heads\/main'/u)
@@ -225,62 +156,38 @@ function previewTask(context: TestContext, task: string): string {
   return stripVTControlCharacters(`${preview.stdout}\n${preview.stderr}`)
 }
 
+await test("default desktop tasks stage the NSH host with the locked plugin suite", (context) => {
+  for (const task of ["dev", "build", "pack", "package"]) {
+    const commands = previewTask(context, task)
+    assert.match(commands, /pnpm plugins:prepare/u, task)
+    if (task === "dev") assert.match(commands, /cargo run -p heron-native-desktop/u)
+    else assert.equal(commands.match(/native-build\.ts build --profile release/gu)?.length, 1)
+    if (task === "pack") assert.match(commands, /cmake --install .*release\/native\/unpacked/u)
+    if (task === "package") assert.match(commands, /cpack --config target\/native-package\//u)
+  }
+})
+
 await test("format and script checks do not build native artifacts; Rust checks do not install JS", (context) => {
   for (const task of [
     "format-check",
     "js:check:configs",
     "check-fast",
     "rust:test",
-    "check:bench"
+    "rust:bench:check"
   ]) {
     const commands = previewTask(context, task)
-    assert.doesNotMatch(commands, /napi build|dsp-node build|native-build\.ts/u, task)
-    if (["check-fast", "rust:test", "check:bench"].includes(task)) {
+    assert.doesNotMatch(commands, /native-build\.ts/u, task)
+    if (["check-fast", "rust:test", "rust:bench:check"].includes(task)) {
       assert.doesNotMatch(commands, /pnpm install/u, task)
     }
   }
 })
 
-await test("full checks share one addon build and order Cargo work", (context) => {
+await test("full checks validate the embedded TSX and run workspace tests once", (context) => {
   const commands = previewTask(context, "check")
-  assert.equal(commands.match(/pnpm --filter @heron\/dsp-node build:debug/gu)?.length, 1)
-  const position = (command: string) => {
-    const index = commands.indexOf(command)
-    assert.notEqual(index, -1, `Missing ${command}`)
-    return index
-  }
-  assert.ok(position("pnpm format:check") < position("[codegen:wire-types]"))
-  assert.ok(position("[codegen:wire-types:check]") < position("cargo-host.ts clippy"))
-  assert.ok(position("cargo-host.ts clippy") < position("cargo-host.ts test"))
-  assert.ok(position("cargo-host.ts test") < position("cargo-host.ts bench"))
-})
-
-await test("Linux coverage, static checks, and Electron e2e keep separate build graphs", async (context) => {
-  const workflow = await readFile(resolve(workspaceRoot, ".github/workflows/test.yml"), "utf8")
-  assert.match(workflow, /^ {2}static:/mu)
-  assert.match(workflow, /^ {2}e2e:/mu)
-  const coverage = previewTask(context, "ci:check:coverage")
-  assert.match(coverage, /rust-coverage\.ts ci/u)
-  assert.doesNotMatch(coverage, /dsp-node build|cargo-host\.ts|pnpm lint|pnpm design:/u)
-  const checks = previewTask(context, "ci:check:static")
-  assert.equal(checks.match(/pnpm --filter @heron\/dsp-node build:debug/gu)?.length, 1)
-  assert.match(checks, /cargo-host\.ts clippy/u)
-  assert.match(checks, /cargo-host\.ts bench[^\n]*--no-run/u)
-  assert.match(checks, /pnpm design:test/u)
-  assert.match(checks, /pnpm design:build/u)
-})
-
-await test("universal macOS packaging includes only the universal DSP binding", async () => {
-  const universalConfig = await readFile(
-    resolve(workspaceRoot, "apps/desktop/electron-builder.universal.yml"),
-    "utf8"
-  )
-  const releaseConfig = await readFile(
-    resolve(workspaceRoot, "apps/desktop/electron-builder.release.yml"),
-    "utf8"
-  )
-  assert.match(universalConfig, /extends: \.\/electron-builder\.yml/u)
-  assert.match(universalConfig, /\*\.darwin-arm64\.node/u)
-  assert.match(universalConfig, /\*\.darwin-x64\.node/u)
-  assert.match(releaseConfig, /extends: \.\/electron-builder\.universal\.yml/u)
+  assert.match(commands, /emit_ui_types/u)
+  assert.match(commands, /nsh check crates\/native-desktop\/ui/u)
+  assert.equal(commands.match(/cargo-host\.ts test --locked --workspace/gu)?.length, 1)
+  assert.match(commands, /pnpm test:js/u)
+  assert.match(commands, /pnpm docs:build/u)
 })

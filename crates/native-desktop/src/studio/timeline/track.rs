@@ -2,10 +2,10 @@ use super::{Edit, Session, Snapshot};
 use crate::i18n::message;
 use heron_audio_host::runtime::embedded::EmbeddedAudioHost;
 use heron_dsp_runtime::protocol::{ParameterCommand, ParameterGesture, ParameterTargetKind};
-use heron_native_ui::palette;
+use heron_native_ui::{motion, palette, strip};
 use heron_project_document::Channel;
-use nsh_base::{SliderValue, button, slider};
-use nsh_core::{element::input as name_input, prelude::*};
+use nsh_base::{SliderValue, slider};
+use nsh_core::prelude::*;
 use std::rc::Rc;
 
 pub(super) fn header(
@@ -20,7 +20,12 @@ pub(super) fn header(
     let resize_id = ch.id.clone();
     let reset_id = ch.id.clone();
     let p = palette();
-    let selected = session.selected.get() == ch.id;
+    // Keep selection changes local to the paint bindings. Rebuilding the entire
+    // timeline here would dispose an opening menu on an unselected track.
+    let selection = session.selected;
+    let key = ch.id.clone();
+    let selected = move || selection.with(|id| id == &key);
+    let highlight = selected.clone();
     let tint =
         state
             .mixer_settings
@@ -33,28 +38,31 @@ pub(super) fn header(
                 0x4f8cff
             });
     let id = ch.id.clone();
-    let select = session.selected;
+    let select = session.clone();
     let rename = signal(false);
+    let header_focused = signal(false);
     let name = ch.name.clone();
     let naming = session.clone();
     let name_id = id.clone();
-    let mut row = view().flex_row().gap(px(2.)).items_center();
+    let freeze_visible = viewport.show_freeze.get() && id != "metronome";
+    let mut row = view()
+        .flex_row()
+        .gap(px(2.))
+        .items_center()
+        .w(px(if freeze_visible { 93. } else { 74. }))
+        .flex_shrink_0();
     let input = state.inputs.get(&id).cloned().unwrap_or_default();
     let midi = state.midi_input(&id);
     let audio = ch.kind == "audio";
     let mut flags = vec![
         ("M", "Mute", ch.muted, p.mute),
         ("S", "Solo", ch.soloed, p.warning),
-        (
-            "R",
-            "Record enable",
-            if audio { input.armed } else { midi.armed },
-            p.record,
-        ),
     ];
     if audio {
+        flags.push(("R", "Record enable", input.armed, p.record));
         flags.push(("I", "Input monitoring", input.monitoring, p.input));
     } else if ch.kind == "instrument" && ch.id != "metronome" {
+        flags.push(("R", "Record enable", midi.armed, p.record));
         flags.push(("I", "Input monitoring", midi.monitoring, p.input));
     }
     for (symbol, label, on, color) in flags {
@@ -63,51 +71,45 @@ pub(super) fn header(
         let input = input.clone();
         let midi = midi.clone();
         row = row.child(
-            button()
-                .w(px(17.))
-                .items_center()
-                .justify_center()
-                .h(px(17.))
-                .border_1()
-                .border_color(rgb(p.border))
-                .rounded(px(3.))
-                .bg(rgb(if on { color } else { p.sunken }))
-                .text_color(rgb(if on { p.canvas } else { p.muted }))
-                .accessibility_label(format!("{} · {}", message(label), ch.name))
-                .on_press(move || {
-                    let command = match symbol {
-                        "R" if audio => {
-                            let mut v = input.clone();
-                            v.armed = !on;
-                            Edit::Input(key.clone(), v)
-                        }
-                        "R" => {
-                            let mut v = midi.clone();
-                            v.armed = !on;
-                            Edit::MidiInput(key.clone(), v)
-                        }
-                        "I" if audio => {
-                            let mut v = input.clone();
-                            v.monitoring = !on;
-                            Edit::Input(key.clone(), v)
-                        }
-                        "I" => {
-                            let mut v = midi.clone();
-                            v.monitoring = !on;
-                            Edit::MidiInput(key.clone(), v)
-                        }
-                        "M" => Edit::Muted {
-                            id: key.clone(),
-                            enabled: !on,
-                        },
-                        _ => Edit::Soloed {
-                            id: key.clone(),
-                            enabled: !on,
-                        },
-                    };
-                    s.edit(command);
-                })
-                .child(text(symbol).text_size(px(8.)).font_weight(FontWeight::BOLD)),
+            strip::track_state_button(
+                format!("{} · {}", message(label), ch.name),
+                symbol,
+                on,
+                color,
+            )
+            .on_press(move || {
+                let command = match symbol {
+                    "R" if audio => {
+                        let mut v = input.clone();
+                        v.armed = !on;
+                        Edit::Input(key.clone(), v)
+                    }
+                    "R" => {
+                        let mut v = midi.clone();
+                        v.armed = !on;
+                        Edit::MidiInput(key.clone(), v)
+                    }
+                    "I" if audio => {
+                        let mut v = input.clone();
+                        v.monitoring = !on;
+                        Edit::Input(key.clone(), v)
+                    }
+                    "I" => {
+                        let mut v = midi.clone();
+                        v.monitoring = !on;
+                        Edit::MidiInput(key.clone(), v)
+                    }
+                    "M" => Edit::Muted {
+                        id: key.clone(),
+                        enabled: !on,
+                    },
+                    _ => Edit::Soloed {
+                        id: key.clone(),
+                        enabled: !on,
+                    },
+                };
+                s.edit(command);
+            }),
         );
     }
     let frozen = state.freezes.iter().find(|f| f.source.channel == id);
@@ -116,18 +118,15 @@ pub(super) fn header(
     let is_frozen = frozen.is_some();
     let freeze = session.clone();
     let freeze_id = id.clone();
-    row = row.child(
-        button()
-            .w(px(17.))
-            .h(px(17.))
-            .items_center()
-            .justify_center()
-            .rounded(px(3.))
-            .border_1()
-            .border_color(rgb(p.border))
-            .bg(rgb(if is_frozen { p.action } else { p.sunken }))
+    if freeze_visible {
+        row = row.child(
+            strip::track_state_button(
+                format!("{} · {}", message("Freeze track"), ch.name),
+                "❄",
+                is_frozen,
+                p.action,
+            )
             .disabled(!is_frozen && !freezable)
-            .accessibility_label(format!("{} · {}", message("Freeze track"), ch.name))
             .on_press(move || {
                 freeze.selected.set(freeze_id.clone());
                 if is_frozen {
@@ -136,12 +135,12 @@ pub(super) fn header(
                     freeze.freeze_job.start(
                         freeze.clone(),
                         freeze_id.clone(),
-                        heron_dsp_runtime::protocol::TrackFreezeMode::PreFader,
+                        viewport.freeze_mode(&freeze_id),
                     )
                 }
-            })
-            .child(text("❄").text_size(px(10.)).text_color(rgb(p.subtle))),
-    );
+            }),
+        );
+    }
     let id_for_press = id.clone();
     let id_for_name = id.clone();
     let fader = level(session.clone(), ch, false);
@@ -151,18 +150,25 @@ pub(super) fn header(
     let kid = id.clone();
     let instrument = ch.kind == "instrument";
     let count = state.timeline_tracks().len();
-    let pan = level(session, ch, true);
-    view()
+    let pan = level(session.clone(), ch, true);
+    let header = view()
         .relative()
+        .label(format!("{} · {}", message("Track"), ch.name))
         .overflow_hidden()
         .w(px(super::rail()))
         .h(px(h))
         .flex_shrink_0()
-        .bg(rgb(if selected {
-            p.track_selected
-        } else {
-            p.track_header
-        }))
+        .cursor(Cursor::Grab)
+        .style_with(motion::fast)
+        .active(|s| s.cursor(Cursor::Grabbing))
+        .app_class("focus-visible:outline-2")
+        .bg(move || {
+            rgb(if selected() {
+                p.track_selected
+            } else {
+                p.track_header
+            })
+        })
         .justify_center()
         .border_r_1()
         .border_r_color(rgb(p.border))
@@ -170,8 +176,13 @@ pub(super) fn header(
         .border_b_color(rgb(p.border))
         .px(px(8.))
         .gap(px(1.))
-        .on_press(move || select.set(id_for_press.clone()))
+        .on_press(move || {
+            select.focus_arrangement();
+            select.selected.set(id_for_press.clone());
+        })
         .focusable(true)
+        .on_focus(move || header_focused.set(true))
+        .on_blur(move || header_focused.set(false))
         .on_pan_end(move |e: &PanEvent| {
             if !e.cancelled {
                 let index = super::row_after_drag(&targets, number - 1, e.translation.y.0)
@@ -182,6 +193,10 @@ pub(super) fn header(
             }
         })
         .on_key_down(move |e: &KeyEvent| {
+            // Enter on a name editor or a track button also bubbles here.
+            if !header_focused.get_untracked() {
+                return;
+            }
             let key = e.key.as_ref();
             if e.modifiers.alt && matches!(key, "ArrowUp" | "ArrowDown") {
                 let dst = (number - 1)
@@ -215,7 +230,13 @@ pub(super) fn header(
                 .top(px(0.))
                 .bottom(px(0.))
                 .w(px(3.))
-                .bg(rgb(if selected { p.action } else { p.track_header })),
+                .bg(move || {
+                    rgb(if highlight() {
+                        p.action
+                    } else {
+                        p.track_header
+                    })
+                }),
         )
         .child(
             view()
@@ -237,8 +258,8 @@ pub(super) fn header(
                     text(format!("{number:02}"))
                         .w(px(20.))
                         .font_family("Cascadia Mono")
-                        .text_size(px(8.))
-                        .text_color(rgb(p.faint)),
+                        .text_size(px(10.))
+                        .text_color(rgb(p.subtle)),
                 )
                 .child(dynamic(move || {
                     let name = name.clone();
@@ -246,37 +267,32 @@ pub(super) fn header(
                     let id = name_id.clone();
                     let select_id = id_for_name.clone();
                     if rename.get() {
-                        let value = signal(name);
-                        name_input()
-                            .flex_1()
-                            .h(px(22.))
-                            .value(value)
-                            .label(message("Track name"))
-                            .on_change(move |v: &str| value.set(v.into()))
-                            .on_submit(move |v: &str| {
-                                if !v.trim().is_empty() {
-                                    naming.edit(Edit::RenameChannel(id.clone(), v.trim().into()));
-                                }
-                                rename.set(false)
-                            })
-                            .on_key_down(move |e: &KeyEvent| {
-                                if e.key.as_ref() == "Escape" {
-                                    rename.set(false)
-                                }
-                            })
-                            .into_element()
+                        strip::inline_editor(name, rename, move |v| {
+                            naming.edit(Edit::RenameChannel(id.clone(), v.into()));
+                        })
+                        .flex_1()
+                        .h(px(22.))
+                        .label(message("Track name"))
+                        .into_element()
                     } else {
                         view()
                             .flex_1()
+                            .min_w(px(0.))
+                            .cursor(Cursor::Text)
+                            .style_with(motion::fast)
+                            .hover(|s| s.bg(rgba(0xffffff0d)))
+                            .rounded(px(3.))
                             .on_press(move |e: &PressEvent| {
-                                select.set(select_id.clone());
+                                naming.focus_arrangement();
+                                selection.set(select_id.clone());
                                 if e.clicks >= 2 {
                                     rename.set(true);
                                 }
                             })
                             .child(
                                 text(name)
-                                    .text_size(px(10.))
+                                    .truncate()
+                                    .text_size(px(11.))
                                     .font_weight(FontWeight::SEMIBOLD),
                             )
                             .into_element()
@@ -302,6 +318,25 @@ pub(super) fn header(
                 .right(px(0.))
                 .h(px(5.))
                 .label(message("Track height"))
+                .cursor(Cursor::RowResize)
+                .focusable(true)
+                .style_with(motion::fast)
+                .hover(move |s| s.bg(rgba((p.action << 8) | 92)))
+                .focus_visible(move |s| s.bg(rgb(p.focus)))
+                .active(move |s| s.bg(rgb(p.action)))
+                .on_key_down({
+                    let key = resize_id.clone();
+                    move |e: &KeyEvent| {
+                        let scale = h / viewport.height.get_untracked();
+                        match e.key.as_ref() {
+                            "ArrowUp" => viewport.scale_track(&key, scale - 0.25),
+                            "ArrowDown" => viewport.scale_track(&key, scale + 0.25),
+                            "Home" => viewport.scale_track(&key, 0.5),
+                            "End" => viewport.scale_track(&key, 4.),
+                            _ => (),
+                        }
+                    }
+                })
                 .on_pan_end(move |e: &PanEvent| {
                     if !e.cancelled {
                         viewport.scale_track(
@@ -315,7 +350,8 @@ pub(super) fn header(
                         viewport.scale_track(&reset_id, 1.);
                     }
                 }),
-        )
+        );
+    super::context::track(header, &session, ch, rename, frozen.map(|f| f.source.mode))
 }
 
 fn level(session: Rc<Session>, ch: &Channel, pan: bool) -> AnyElement {
@@ -375,6 +411,13 @@ fn level(session: Rc<Session>, ch: &Channel, pan: bool) -> AnyElement {
         .flex_1()
         .min_w(px(0.))
         .h(px(17.))
+        .cursor(Cursor::ColResize)
+        .style_with(motion::fast)
+        .hover(|s| s.bg(rgba(0xffffff0c)))
+        .focus_within(move |s| s.bg(rgba((p.focus << 8) | 36)))
+        .tooltip(heron_native_ui::feedback::tip(text(move || {
+            format!("{:+.1} dB", current.get())
+        })))
         .min(min)
         .max(max)
         .step(0.1)

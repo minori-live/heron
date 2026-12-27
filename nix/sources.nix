@@ -1,7 +1,5 @@
 {
-  # Upstream inputs only; Heron itself is always built from this checkout.
-  # pnpm tarball hashes live in pnpm-lock.yaml. Built-in plug-in archive
-  # hashes live in heron-plugins.lock.json.
+  # SDK pins only. Built-in plug-in archive hashes live in heron-plugins.lock.json.
   vst3sdk = {
     rev = "9fad9770f2ae8542ab1a548a68c1ad1ac690abe0";
     hash = "sha256-ZGhhFic8l8xDwajTJgZPXl6M+S3QhrDX5zrCSu/Vfvg=";

@@ -1,12 +1,12 @@
 use super::{
-    ActorCommand, ActorRequest, Arc, BinaryPayload, ControlCommand, ControlResult,
-    GraphParameterHandles, GraphTransactionRequest, GraphTransactionState, GraphTransactionValue,
-    HashMap, LiveMixerGraph, MIDI_INPUT, Mutex, PreparedGraphCandidate, RpcRequestMeta,
-    UiMailboxWaker, engine, forward_to_ui, graph_busy_error, graph_conflict_error,
-    graph_correlation, graph_dependency_error, graph_failure, graph_stale_error, graph_success,
-    graph_timeout_error, graph_validation_error, mpsc, oneshot, publish_built_graph,
-    refresh_graph_handles, std_mpsc, validate_graph_meta, validate_graph_request, vst3,
-    wait_for_graph_build_publication, wait_for_graph_publication,
+    ActorCommand, ActorRequest, Arc, ControlCommand, ControlResult, GraphParameterHandles,
+    GraphTransactionRequest, GraphTransactionState, GraphTransactionValue, HashMap, LiveMixerGraph,
+    MIDI_INPUT, Mutex, PreparedGraphCandidate, RpcRequestMeta, UiMailboxWaker, engine,
+    forward_to_ui, graph_busy_error, graph_conflict_error, graph_correlation,
+    graph_dependency_error, graph_failure, graph_stale_error, graph_success, graph_timeout_error,
+    graph_validation_error, mpsc, oneshot, publish_built_graph, refresh_graph_handles, std_mpsc,
+    validate_graph_meta, validate_graph_request, vst3, wait_for_graph_build_publication,
+    wait_for_graph_publication,
 };
 
 pub(super) struct Vst3ActorDeps {
@@ -32,8 +32,6 @@ mod freeze_jobs;
 mod command_dispatch;
 #[path = "plugin_actor/graph_deployment.rs"]
 mod graph_deployment;
-#[path = "plugin_actor/loading.rs"]
-mod loading;
 mod plugin_analysis_dispatch;
 #[path = "plugin_actor/request_policy.rs"]
 mod request_policy;

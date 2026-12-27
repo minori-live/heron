@@ -135,7 +135,7 @@ impl Vst3Runtime {
                 audio_mode,
                 active_aux_inputs,
                 sample_rate,
-                state,
+                mut state,
                 ara_factory_class_id,
             } => {
                 if locator.format != heron_dsp_runtime::protocol::PluginFormat::Vst3 {
@@ -145,42 +145,13 @@ impl Vst3Runtime {
                         "plug-in locator is not VST3",
                     );
                 }
-                let chunk = |key: &str| {
+                let mut take_chunk = |key: &str| {
                     state
                         .chunks
-                        .iter()
+                        .iter_mut()
                         .find(|chunk| chunk.key == key)
-                        .map_or_else(|| Ok(Vec::new()), |chunk| inline_bytes(chunk.bytes.clone()))
-                };
-                let component_state = match chunk("component") {
-                    Ok(bytes) => bytes,
-                    Err(_) => {
-                        return invalid_argument(
-                            &instance_id,
-                            PluginFailureStage::Restore,
-                            "component state was not materialized",
-                        );
-                    }
-                };
-                let controller_state = match chunk("controller") {
-                    Ok(bytes) => bytes,
-                    Err(_) => {
-                        return invalid_argument(
-                            &instance_id,
-                            PluginFailureStage::Restore,
-                            "controller state was not materialized",
-                        );
-                    }
-                };
-                let ara_document_state = match chunk("ara-document") {
-                    Ok(bytes) => bytes,
-                    Err(_) => {
-                        return invalid_argument(
-                            &instance_id,
-                            PluginFailureStage::Restore,
-                            "ARA state was not materialized",
-                        );
-                    }
+                        .map(|chunk| std::mem::take(&mut chunk.bytes.bytes))
+                        .unwrap_or_default()
                 };
                 self.load_plugin(LoadPluginRequest {
                     instance_id,
@@ -190,10 +161,10 @@ impl Vst3Runtime {
                     audio_mode,
                     active_aux_inputs,
                     sample_rate,
-                    component_state,
-                    controller_state,
+                    component_state: take_chunk("component"),
+                    controller_state: take_chunk("controller"),
                     ara_factory_class_id,
-                    ara_document_state,
+                    ara_document_state: take_chunk("ara-document"),
                 })
             }
             ControlCommand::UnloadPlugin { instance_id } => self.unload_plugin(&instance_id),
@@ -205,19 +176,10 @@ impl Vst3Runtime {
                 parameter_key,
                 value,
                 gesture,
-            } => match parameter_key
-                .strip_prefix("vst3:")
-                .and_then(|id| id.parse().ok())
-            {
-                Some(parameter_id) => {
-                    self.set_parameter_plain(&instance_id, parameter_id, value, gesture)
-                }
-                None => invalid_argument(
-                    &instance_id,
-                    PluginFailureStage::Parameter,
-                    "VST3 parameter key is invalid",
-                ),
-            },
+            } => {
+                self.set_keyed_parameter(&instance_id, &parameter_key, value, gesture)
+                    .0
+            }
             ControlCommand::SavePluginState { instance_id } => self.save_state(&instance_id),
             ControlCommand::OpenPluginEditor {
                 instance_id,
@@ -280,7 +242,7 @@ impl Vst3Runtime {
 
     #[cfg(target_os = "macos")]
     fn finish_unload(&mut self, _instance_id: &str, instance: Instance) {
-        // Called on Electron main only after the final processor lease retires.
+        // Called on the UI thread only after the final processor lease retires.
         // Retaining an initialized instance until process exit leaves Guitar
         // Rig's Qt objects alive during static QApplication teardown (#209).
         // Release controllers/components and pair bundleEntry with bundleExit
@@ -296,10 +258,9 @@ impl Vst3Runtime {
                 .keys()
                 .any(|loaded_id| is_audio_benchmark_instance(loaded_id));
         if last_benchmark_instance {
-            // Keep one non-graph instance alive until helper shutdown. Some VST3 modules use
-            // process-global entrypoint state, and tearing down the final module while the helper
-            // continues serving IPC can terminate the process before the unload reply is delivered.
-            // Benchmark IDs are stable, so retain one exact configuration and reuse it later.
+            // Some VST3 modules tear down process-global state when their last
+            // instance is destroyed. Keep one instance per benchmark configuration
+            // until host shutdown and reuse it on subsequent runs.
             if self.benchmark_lifetime_guards.iter().all(|guard| {
                 guard.instance.benchmark_configuration != instance.benchmark_configuration
             }) {
@@ -996,6 +957,38 @@ impl Vst3Runtime {
         ControlResult::Accepted
     }
 
+    /// Return the resolved ID alongside the outcome so the editor can pair
+    /// gesture boundaries (including a rejected End) without reparsing keys.
+    pub(crate) fn set_keyed_parameter(
+        &mut self,
+        instance_id: &str,
+        key: &str,
+        value: f64,
+        gesture: ParameterGesture,
+    ) -> (ControlResult, Option<u32>) {
+        let id = key.strip_prefix("vst3:").and_then(|id| id.parse().ok());
+        let result = match id {
+            Some(id) => self.set_parameter_plain(instance_id, id, value, gesture),
+            None => invalid_argument(
+                instance_id,
+                PluginFailureStage::Parameter,
+                "VST3 parameter key is invalid",
+            ),
+        };
+        (result, id)
+    }
+
+    pub(crate) fn editor_parameter_value(&self, instance_id: &str, id: u32) -> Option<f64> {
+        self.instances
+            .get(instance_id)?
+            .plugin
+            .parameters()
+            .ok()?
+            .into_iter()
+            .find(|p| p.id == id)
+            .map(|p| p.normalized)
+    }
+
     fn set_parameter_plain(
         &mut self,
         instance_id: &str,
@@ -1096,15 +1089,6 @@ impl Vst3Runtime {
         ControlResult::PluginEditor {
             active_mode: preference.mode,
             open: false,
-        }
-    }
-}
-
-fn inline_bytes(payload: BinaryPayload) -> Result<Vec<u8>, &'static str> {
-    match payload {
-        BinaryPayload::Inline { bytes } => Ok(bytes),
-        BinaryPayload::Shared { .. } | BinaryPayload::Attachment { .. } => {
-            Err("external VST3 state was not materialized")
         }
     }
 }

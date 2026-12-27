@@ -1,5 +1,6 @@
 use super::*;
-use nsh_base::{SelectItem, button, select};
+use heron_native_ui::feedback;
+use nsh_base::button;
 fn control(
     label: &'static str,
     title: &'static str,
@@ -7,7 +8,7 @@ fn control(
     callback: impl Fn() + 'static,
 ) -> impl IntoElement {
     let p = palette();
-    button()
+    feedback::ghost(button())
         .h(px(23.))
         .px(px(8.))
         .rounded(px(4.))
@@ -28,44 +29,35 @@ pub(super) fn toolbar(s: Rc<Session>) -> impl IntoElement {
     let r = s.roll;
     let choices = s.clone();
     let dock = s.panels.dock;
-    let picker = select()
-        .items(
-            SNAPS
-                .iter()
-                .map(|(name, _)| SelectItem::new(*name, *name))
-                .collect::<Vec<_>>(),
-        )
-        .value(move || Some(SharedString::from(SNAPS[r.snap.get()].0)))
-        .accessibility_label(message("Snap resolution"))
-        .trigger(
-            row()
+    let picker = heron_native_ui::choice_with_trigger(
+        message("Snap resolution"),
+        SNAPS
+            .iter()
+            .map(|(name, _)| (name.to_string(), message(name)))
+            .collect(),
+        move || SNAPS[r.snap.get()].0.to_string(),
+        move |value| {
+            feedback::select_trigger(row())
                 .w(px(112.))
                 .h(px(23.))
                 .px(px(8.))
                 .flex_row()
                 .items_center()
                 .rounded(px(4.))
-                .bg(rgb(p.surface))
-                .border_1()
-                .border_color(rgb(p.border))
                 .child(
-                    text(move || SNAPS[r.snap.get()].0)
+                    text(move || value.get())
                         .flex_1()
                         .text_size(px(9.))
                         .text_color(rgb(p.text)),
                 )
-                .child(text("⌄").text_size(px(10.)).text_color(rgb(p.muted))),
-        )
-        .item_class("px-2 py-1 focus:bg-neutral-500/20")
-        .popup_class("rounded border bg-neutral-100 dark:bg-neutral-800")
-        .on_change(move |v: &Option<SharedString>| {
-            if let Some(i) = v
-                .as_ref()
-                .and_then(|v| SNAPS.iter().position(|(name, _)| *name == v.as_ref()))
-            {
+                .child(text("⌄").text_size(px(10.)).text_color(rgb(p.muted)))
+        },
+        move |value| {
+            if let Some(i) = SNAPS.iter().position(|(name, _)| *name == value) {
                 r.snap.set(i)
             }
-        });
+        },
+    );
     row()
         .h(px(40.))
         .flex_shrink_0()
@@ -165,7 +157,7 @@ pub(super) fn toolbar(s: Rc<Session>) -> impl IntoElement {
                                     let id = c.id.clone();
                                     let selected = id.clone();
                                     let is_active = active.get() == selected;
-                                    button()
+                                    feedback::ghost(button())
                                         .h(px(22.))
                                         .pr(px(7.))
                                         .rounded(px(4.))

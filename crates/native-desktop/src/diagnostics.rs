@@ -63,11 +63,7 @@ pub(crate) fn release_authority(bin: &Path) -> bool {
             || k.starts_with("PW_TEST_")
             || matches!(
                 k.as_ref(),
-                "CI" | "JEST_WORKER_ID"
-                    | "NODE_TEST_CONTEXT"
-                    | "HERON_E2E_EXECUTABLE"
-                    | "ELECTRON_RUN_AS_NODE"
-                    | "HERON_RENDERER_URL"
+                "CI" | "JEST_WORKER_ID" | "NODE_TEST_CONTEXT" | "HERON_E2E_EXECUTABLE"
             )
     }) {
         return false;
@@ -173,21 +169,40 @@ impl Diagnostics {
         let reporter = Arc::clone(self);
         let tasks = crate::tasks::WindowTasks::here();
         let checked = move || enabled.get().unwrap_or(false);
-        view().gap(px(4.)).child(nsh_base::button().disabled(move||busy.get()||enabled.get().is_err())
+        let consent = heron_native_ui::feedback::checkbox(checked)
+            .disabled(move || busy.get() || enabled.get().is_err())
             .accessibility_label(crate::i18n::message("Allow sending crash reports to Sentry"))
-            .on_press(move||{let next=!checked();let reporter=Arc::clone(&reporter);busy.set(true);tasks.spawn(async move {
-                match blocking(move||(reporter.set(next),reporter.enabled())).await{
-                    Ok((result,actual))=>{enabled.set(actual);if let Err(e)=result{status.set(e);}},Err(e)=>status.set(e.to_string())
-                }
-                busy.set(false);
-            });})
-            .child(view().flex_row().gap(px(8.)).items_center().child(view().w(px(16.)).h(px(16.)).rounded(px(4.)).border_1()
-                .border_color(||rgb(heron_native_ui::palette().strong)).items_center().justify_center()
-                .bg(move||rgb(if checked(){heron_native_ui::palette().action}else{heron_native_ui::palette().sunken}))
-                .child(text(move||if checked(){"✓"}else{""}).text_size(px(10.)).text_color(rgb(0xffffff))))
-                .child(text(||crate::i18n::message("Allow sending crash reports to Sentry")).text_size(px(10.)))))
-            .child(text(||crate::i18n::message("Optional and off by default. Enabling takes effect after restarting Heron; disabling stops new uploads immediately. Reports may contain file paths and crash memory. Performance data is not sent."))
-                .pl(px(24.)).text_size(px(8.)).text_color(||rgb(heron_native_ui::palette().muted)))
-            .child(dynamic(move||enabled.get().err().map(|e|text(e).text_size(px(12.)))))
+            .on_change(move |next: &bool| {
+                let next = *next;
+                let reporter = Arc::clone(&reporter);
+                busy.set(true);
+                tasks.spawn(async move {
+                    match blocking(move || (reporter.set(next), reporter.enabled())).await {
+                        Ok((result, actual)) => {
+                            enabled.set(actual);
+                            if let Err(e) = result {
+                                status.set(e);
+                            }
+                        }
+                        Err(e) => status.set(e.to_string()),
+                    }
+                    busy.set(false);
+                });
+            })
+            .child(
+                view().flex_1().min_w(px(0.)).gap(px(4.))
+                    .child(crate::i18n::caption("Allow sending crash reports to Sentry")
+                        .text_size(px(9.)).line_height(px(14.)).font_weight(FontWeight::SEMIBOLD)
+                        .text_color(||rgb(heron_native_ui::palette().muted)))
+                    .child(crate::i18n::caption("Optional and off by default. Enabling takes effect after restarting Heron; disabling stops new uploads immediately. Reports may contain file paths and crash memory. Performance data is not sent.")
+                        .text_size(px(7.)).line_height(px(10.5)).text_color(||rgb(heron_native_ui::palette().muted)))
+            );
+        view()
+            .pt(px(3.))
+            .gap(px(4.))
+            .child(consent)
+            .child(dynamic(move || {
+                enabled.get().err().map(|e| text(e).text_size(px(12.)))
+            }))
     }
 }

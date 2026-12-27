@@ -54,8 +54,8 @@ impl LiveFile {
         if &header[..8] == b"HRSTUDIO" {
             return Err(DocumentError::WrongKind);
         }
-        if &header != b"SQLite format 3\0" && crate::is_legacy_archive(&mut file)? {
-            return Err(DocumentError::LegacyArchive);
+        if &header != b"SQLite format 3\0" {
+            return Err(DocumentError::InvalidDocument);
         }
         let base = digest(&mut file)?;
         file.rewind()?;

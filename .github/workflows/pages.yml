@@ -51,10 +51,10 @@ jobs:
         run: |
           if git ls-remote --exit-code origin refs/heads/update-manifests >/dev/null; then
             git fetch origin refs/heads/update-manifests:refs/remotes/origin/update-manifests
-            if git cat-file -e origin/update-manifests:current 2>/dev/null; then
+            if git cat-file -e origin/update-manifests:current/native 2>/dev/null; then
               mkdir -p "$RUNNER_TEMP/heron-updates" docs/.vitepress/dist/updates
-              git archive origin/update-manifests current | tar -x -C "$RUNNER_TEMP/heron-updates"
-              cp -R "$RUNNER_TEMP/heron-updates/current/." docs/.vitepress/dist/updates/
+              git archive origin/update-manifests current/native | tar -x -C "$RUNNER_TEMP/heron-updates"
+              cp -R "$RUNNER_TEMP/heron-updates/current/native" docs/.vitepress/dist/updates/
             fi
           else
             result=$?

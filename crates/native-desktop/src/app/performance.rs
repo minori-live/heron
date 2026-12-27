@@ -162,7 +162,11 @@ impl Monitor {
                                 .h(px(30.))
                                 .justify_end()
                                 .bg(|| rgb(palette().sunken))
-                                .tooltip(text(format!("CPU {} · {:.0}%", i + 1, v)).into_element())
+                                .tooltip(heron_native_ui::feedback::tip(text(format!(
+                                    "CPU {} · {:.0}%",
+                                    i + 1,
+                                    v
+                                ))))
                                 .child(
                                     view()
                                         .h(px(0.3 * v.clamp(0., 100.)))

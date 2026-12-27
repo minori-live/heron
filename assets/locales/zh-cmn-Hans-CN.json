@@ -1,0 +1,2509 @@
+{
+  "updates": {
+    "title": "应用更新",
+    "description": "检查并安装 Heron 的新版本。",
+    "version": "Heron {version}",
+    "policy": "发行版会自动检查更新，并在播放、录音和导出空闲时下载。安装前需要你确认。",
+    "check": "检查更新",
+    "download": "空闲时下载",
+    "install": "重启并更新",
+    "installNative": "安装 Heron Native",
+    "migrationPolicy": "此发行版的下一次更新将迁移到 Heron Native。确认后，Heron 会先关闭工程和音频引擎，再启动原生安装程序。",
+    "phases": {
+      "disabled": "此构建不支持自动更新，请安装带版本标签的发行版。",
+      "idle": "目前没有待安装的更新。",
+      "checking": "正在检查更新…",
+      "available": "Heron {version} 可用，等待音频工作结束后下载。",
+      "downloading": "正在下载更新：{progress}%",
+      "ready": "Heron {version} 已准备好安装。",
+      "installing": "正在关闭服务，准备安装…",
+      "error": "更新未能完成，可以重试。",
+      "quarantined": "无法确认服务已安全关闭，已停止安装。请退出并重新打开 Heron 后重试。"
+    },
+    "errors": {
+      "check-failed": "无法检查更新，请检查网络连接后重试。",
+      "download-failed": "下载或校验失败，请重新检查更新以重试。",
+      "shutdown-failed": "无法安全关闭应用服务，安装程序尚未启动。",
+      "install-failed": "无法启动安装程序，请退出并重新打开 Heron 后重试。"
+    },
+    "rejected": {
+      "disabled": "此构建已禁用更新。",
+      "busy": "请在播放、录音或导出结束后更新。",
+      "project-open": "请保存并关闭当前工程后安装。",
+      "not-ready": "更新状态已变化，请重试。",
+      "request-limit": "请重新启动 Heron 后再次检查更新。"
+    }
+  },
+  "common": {
+    "soon": "即将推出",
+    "done": "完成",
+    "unknown": "未知",
+    "loading": "正在加载…",
+    "default": "默认",
+    "auto": "自动",
+    "manual": "手动",
+    "browse": "浏览…",
+    "open": "打开",
+    "format": "格式",
+    "device": "设备",
+    "samples": "采样",
+    "duration": "时长",
+    "response": "响应",
+    "notAvailable": "—",
+    "frames": "{count} 帧",
+    "milliseconds": "{value} ms",
+    "resolved": "已解析",
+    "saving": "正在保存…",
+    "saveChanges": "保存更改",
+    "changesSaved": "更改已保存",
+    "backToStudio": "返回编排界面",
+    "backToLive": "返回 Live",
+    "backToWelcome": "返回欢迎页",
+    "closeDialog": "关闭对话框",
+    "choose": "请选择…",
+    "noCommands": "没有可用命令。"
+  },
+  "chrome": {
+    "unsavedChanges": "未保存的更改",
+    "noProjectOpen": "未打开工程",
+    "windowControls": "窗口控制",
+    "minimize": "最小化",
+    "maximizeOrRestore": "最大化或还原",
+    "close": "关闭",
+    "applicationMenu": "应用程序菜单",
+    "settings": "设置",
+    "buildLabel": "Heron / 构建 {version}",
+    "categoriesAria": "{title} 分类",
+    "pagesAria": "{category}页面"
+  },
+  "app": {
+    "name": "Heron",
+    "about": "关于 Heron Studio"
+  },
+  "about": {
+    "version": "版本",
+    "platform": "平台",
+    "platforms": {
+      "darwin": "macOS",
+      "win32": "Windows",
+      "linux": "Linux"
+    },
+    "license": "许可证",
+    "vstCompatibility": "VST® 3 兼容性",
+    "asioCompatibility": "ASIO® 兼容性",
+    "thirdPartyNotices": "第三方许可声明",
+    "links": "Heron Studio 资源",
+    "projectWebsite": "GitHub 项目",
+    "userManual": "用户手册",
+    "close": "关闭"
+  },
+  "menu": {
+    "file": "文件",
+    "edit": "编辑",
+    "view": "视图",
+    "help": "帮助",
+    "preferences": "偏好设置…",
+    "newProject": "新建工程",
+    "openProject": "打开工程…",
+    "saveProject": "保存工程",
+    "closeProject": "关闭工程",
+    "projectSettings": "工程设置…",
+    "undo": "撤销",
+    "redo": "重做",
+    "cut": "剪切",
+    "copy": "复制",
+    "paste": "粘贴",
+    "selectAll": "全选",
+    "splitAtPlayhead": "在播放头处分割",
+    "toggleFullScreen": "切换全屏",
+    "audioBenchmark": "音频性能基准测试…",
+    "effectChainGraph": "效果链图…",
+    "studioBasics": "Studio 基础教程…",
+    "pluginAnalysis": "插件分析…"
+  },
+  "dialog": {
+    "createLive": {
+      "title": "创建 Live 文档",
+      "filter": "Heron Live 文档"
+    },
+    "openLive": {
+      "title": "打开 Live 文档",
+      "filter": "Heron Live 文档"
+    },
+    "actions": {
+      "ok": "确定",
+      "cancel": "取消",
+      "confirm": "确认"
+    },
+    "importMidi": {
+      "title": "导入标准 MIDI 文件",
+      "filter": "标准 MIDI 文件"
+    },
+    "importAudio": {
+      "title": "导入音频文件",
+      "filter": "音频文件"
+    },
+    "chooseSwap": {
+      "title": "选择录音交换目录"
+    },
+    "bounceOutput": {
+      "title": "保存离线导出"
+    },
+    "createProject": {
+      "title": "创建 Heron 工程",
+      "filter": "Heron 工程"
+    },
+    "openProject": {
+      "title": "打开 Heron 工程",
+      "filter": "Heron 工程"
+    },
+    "projectRecovery": {
+      "eyebrow": "工程恢复",
+      "title": "恢复未保存的工程？",
+      "description": "较新的工作副本包含尚未保存到 .heron 归档的更改。",
+      "detail": "可恢复工作副本、打开上次保存的归档，或取消且不改动任一份副本。",
+      "recover": "恢复工作副本",
+      "openSaved": "打开上次保存"
+    },
+    "saveBeforeClose": {
+      "eyebrow": "未保存的工程",
+      "title": "关闭前保存工程？",
+      "description": "是否将更改保存到 {name}？",
+      "detail": "不保存直接关闭将保留上次保存的归档不变。",
+      "save": "保存",
+      "discard": "不保存"
+    }
+  },
+  "deviceRecovery": {
+    "eyebrow": "音频设备已丢失",
+    "title": "选择音频恢复方式",
+    "description": "Heron 已停止使用不可用设备。请选择同一后端中的设备以继续。",
+    "backend": "后端：{backend}",
+    "input": "输入设备",
+    "output": "输出设备",
+    "savingTitle": "正在安全保存录音",
+    "savingDescription": "在录音素材完成收口或进入可恢复状态前，设备提交暂不可用。",
+    "restoredTitle": "音频已经恢复",
+    "restoredDescription": "原设备已重新运行。请确认保留，或选择替代设备。",
+    "recoverableTitle": "录音素材可以恢复",
+    "recoverableDescription": "本次 take 未能提交，但恢复素材已经保留。",
+    "selectionFailed": "无法打开所选设备。当前选择已保留，可以重试。",
+    "keep": "保留已恢复设备",
+    "useSelected": "使用所选设备"
+  },
+  "errors": {
+    "unableToCreateProject": "无法创建工程。",
+    "unableToOpenProject": "无法打开工程。",
+    "unableToSaveProject": "无法保存工程。",
+    "unableToCloseProject": "无法关闭工程。",
+    "unableToLoadApplicationSettings": "无法加载应用程序设置。",
+    "unableToSaveDisplaySettings": "无法保存显示设置。",
+    "unableToSaveTutorialProgress": "无法保存教程进度。",
+    "unableToSaveMixerDisplaySettings": "无法保存混音台显示设置。",
+    "unableToSaveMidiSettings": "无法保存 MIDI 设置。",
+    "unableToSaveMidiControl": "无法保存 MIDI 控制映射。",
+    "unableToSaveShortcutSettings": "无法保存快捷键设置。",
+    "unableToSaveAudioRuntime": "无法保存内嵌音频运行时设置。",
+    "unableToChangeSoftwareMonitoring": "无法更改软件监听。",
+    "nativeAudioEngineStopped": "原生音频引擎意外停止。",
+    "unableToReadAudioEngineState": "无法读取音频引擎状态。",
+    "unableToStartAudioEngine": "无法启动原生音频引擎。",
+    "unableToStopAudioEngine": "无法停止原生音频引擎。",
+    "audioDeviceRecoveryUnavailable": "音频设备恢复决策已失效。",
+    "audioDeviceRecoveryFailed": "无法应用所选音频设备。",
+    "invalidRpcRequest": "请求无效。",
+    "documentFormatMismatch": "文件类型与所选文档类型不匹配。",
+    "unsupportedDocumentVersion": "此文档由更新版本的 Heron 创建。",
+    "lowLatencyModeUnavailable": "只能在走带停止且已选择有效 Output 时更改低延迟模式。",
+    "protocolMismatch": "此应用组件使用了不兼容的协议版本。",
+    "untrustedSender": "请求来自不受信任的应用上下文。",
+    "internalInvariant": "内部不变量检查失败；受影响的资源已被隔离。",
+    "revisionConflict": "资源已在操作应用前发生变化。",
+    "staleResource": "此资源句柄已失效。",
+    "resourceBusy": "资源正被另一项操作占用。",
+    "recordingUnavailable": "录音当前不可用，请检查工程和音频引擎后重试。",
+    "recordingMediaRecoverable": "录音收尾未完成，已保留捕获媒体以便恢复。",
+    "operationCancelled": "操作已取消。",
+    "operationOutcomeUnknown": "操作结果未知，需要重新协调状态。",
+    "operationFailed": "操作无法完成。",
+    "audioImportPartial": "部分音频文件已导入，但至少有一个文件无法导入。",
+    "audioEngineUnavailable": "音频引擎不可用。",
+    "projectUnavailable": "工程不可用。",
+    "pluginUnavailable": "插件运行时不可用，请重新打开编辑器或协调工程状态。",
+    "pluginOperationFailed": "插件操作失败，请检查插件状态后重试。",
+    "midiUnavailable": "MIDI 运行时不可用，请协调音频会话状态后重试。",
+    "projectQuarantined": "失败的工程候选会话已被隔离。",
+    "graphDependencyFailed": "图依赖准备失败，请协调工程状态后重试。"
+  },
+  "warnings": {
+    "audioDeploymentDegraded": "工程数据已保存，但需要重新构建音频部署。",
+    "audioParameterDegraded": "参数已保存，但实时音频更新需要重新协调。",
+    "projectCleanupQuarantined": "工程清理已被隔离，稍后将重试。",
+    "audio": {
+      "projectGraphDeploymentFailed": "音频引擎已启动，但无法部署工程图。",
+      "nativeError": {
+        "title": "原生音频错误"
+      },
+      "engineStopped": {
+        "title": "音频引擎意外停止",
+        "message": "请打开系统设置，选择可用的设备配置。"
+      },
+      "bufferFallback": {
+        "title": "正在使用 I/O 缓冲区回退",
+        "message": "请求的 {requested} 帧缓冲区不可用；引擎正在使用 {actual} 帧。",
+        "requestedUnknown": "未知",
+        "actualDeviceSelected": "设备选择的大小"
+      },
+      "deviceSampleRateMismatch": {
+        "title": "设备采样率转换已启用",
+        "message": "输入为 {inputRate}，输出为 {outputRate}。自适应重采样正在保持设备同步。"
+      },
+      "independentDeviceClocks": {
+        "title": "独立设备时钟",
+        "message": "输入与输出使用独立的硬件时钟，因此自适应漂移校正已启用。"
+      },
+      "sessionSampleRateConversion": {
+        "title": "会话采样率转换已启用",
+        "message": "工程时钟为 {sessionRate}，而输出设备为 {outputRate}。输出将在设备边界进行转换。"
+      },
+      "asymmetricBuffers": {
+        "title": "非对称 I/O 缓冲区",
+        "message": "输入使用 {inputBuffer} 帧，输出使用 {outputBuffer} 帧，因此硬件延迟不同。"
+      },
+      "dropout": {
+        "title": "{count} 次实时丢失",
+        "message": "音频回调未能按时消耗或产生数据。请尝试增大缓冲区，或关闭占用 CPU 较高的工作。"
+      },
+      "dropouts": {
+        "title": "{count} 次实时丢失",
+        "message": "音频回调未能按时消耗或产生数据。请尝试增大缓冲区，或关闭占用 CPU 较高的工作。"
+      },
+      "ringOverrunRisk": {
+        "title": "环形缓冲区即将写满",
+        "message": "输入速度快于输出，可能开始丢弃已捕获的采样。"
+      }
+    }
+  },
+  "operation": {
+    "eyebrow": "后台操作",
+    "creatingProject": "正在创建工程",
+    "openingProject": "正在打开工程",
+    "savingProject": "正在保存工程",
+    "closingProject": "正在关闭工程",
+    "finalizingRecording": "正在完成录音",
+    "recoveringRecording": "正在恢复录音",
+    "bouncingOutput": "正在导出输出",
+    "freezingTrack": "正在冻结 {name}",
+    "tailTruncated": "尾音已在 30 秒后截断",
+    "recordingDropoutsInput": "捕获期间丢弃了 {count} 个输入帧。",
+    "recordingDropoutsCaptured": "丢弃了 {count} 个已捕获帧。",
+    "state": {
+      "completed": "已完成",
+      "failed": "失败",
+      "cancelled": "已取消",
+      "inProgress": "进行中"
+    },
+    "phase": {
+      "closingRecording": "正在关闭录音",
+      "repairingHeader": "正在修复 BWF 头",
+      "hashing": "正在哈希音频",
+      "resampling": "正在重采样音频",
+      "quantizing": "正在量化音频",
+      "writingLargeObject": "正在写入工程资源",
+      "committingDatabase": "正在提交数据库",
+      "savingArchive": "正在保存工程归档",
+      "preparingProject": "正在准备工程",
+      "loadingProjectArchive": "正在读取工程归档",
+      "loadingProjectDatabase": "正在加载工程数据库",
+      "restoringProjectState": "正在恢复工程状态",
+      "loadingMixer": "正在加载混音台",
+      "loadingProjectAssets": "正在加载工程资源",
+      "preparingProjectGraph": "正在准备工程图",
+      "preparingWaveforms": "正在准备波形",
+      "synchronizingPluginState": "正在保存插件状态",
+      "stoppingPlayback": "正在停止播放",
+      "preparingBounce": "正在准备离线导出",
+      "renderingOffline": "正在离线渲染",
+      "analyzingBounce": "正在分析峰值",
+      "encodingBounce": "正在编码音频",
+      "restoringAudio": "正在恢复实时音频",
+      "closingProjectDatabase": "正在关闭工程数据库",
+      "releasingProjectGraph": "正在释放工程图",
+      "cleaningUp": "正在清理交换文件"
+    }
+  },
+  "startup": {
+    "starting": "正在启动 Heron",
+    "preparing": "正在准备音频工作区",
+    "ready": "就绪",
+    "failed": "启动失败",
+    "failedDetail": "Heron 未能完成启动",
+    "loadingCatalog": "正在加载插件目录",
+    "loadingCatalogDetail": "正在读取设置与内置 VST3 模块",
+    "scanningPlugins": "正在扫描 VST3 插件",
+    "noBundles": "未找到外部 VST3 插件包",
+    "foundBundles": "找到 {count} 个 VST3 插件包",
+    "quarantined": "无法加载 {name}",
+    "pluginsAvailable": "可用 VST3 插件：{count}",
+    "scanError": "VST3 扫描完成但出现错误：{message}",
+    "scanUnknownError": "VST3 扫描完成但出现未知错误",
+    "discoveringPlugins": "正在发现 VST3 插件",
+    "discoveringPluginsDetail": "正在搜索系统与用户插件文件夹",
+    "startingAudio": "正在启动音频服务",
+    "startingAudioDetail": "正在连接隔离的音频引擎",
+    "openingWorkspace": "正在打开工作区",
+    "openingWorkspaceDetail": "正在构建混音台与工程界面",
+    "pluginsReady": "{count} 个 VST3 插件已就绪"
+  },
+  "welcome": {
+    "eyebrow": "从草稿，到舞台。",
+    "headline": "让声音",
+    "headlineAccent": "成为你自己。",
+    "body": "一款自由、开源的音乐工作空间，可在 Windows、macOS 和 Linux 上完成录音、编排与混音。",
+    "actionsLabel": "开始或继续一个工程",
+    "newProjectLabel": "从这里开始",
+    "newProjectTitle": "新建工程",
+    "newProjectBody": "打开一条空白时间线，落下第一个声音。",
+    "createStudio": "新建 Studio",
+    "createLive": "新建 Live",
+    "creating": "正在创建…",
+    "recentProjects": "继续创作",
+    "recentKindPath": "{kind} · {path}",
+    "openAnother": "打开工程",
+    "noRecent": "开始创作后，最近打开的工程会出现在这里。",
+    "untitledProject": "未命名工程",
+    "untitledLive": "未命名 Live"
+  },
+  "live": {
+    "document": "Live 文档",
+    "editMode": "编辑",
+    "mixer": "调音台",
+    "devices": "音频与 MIDI 设备",
+    "performanceWorkspace": "演出工作区",
+    "resizeMixer": "调整调音台宽度",
+    "unsaved": "未保存的修改",
+    "chooseDevice": "选择设备",
+    "missing": "缺失",
+    "buffer": "缓冲区大小",
+    "saveRig": "保存设备配置",
+    "midiDevices": "MIDI 设备",
+    "noMidiDevices": "未发现 MIDI 设备",
+    "deviceMidiDescription": "选择此 Live 文档可使用的物理 MIDI 输入。",
+    "inputDeviceDescription": "选择保存在此 Live 文档中的物理输入设备。",
+    "outputDeviceDescription": "选择保存在此 Live 文档中的物理输出设备。",
+    "outputLimit": "全部 16 组硬件输出通道均已使用。",
+    "layers": {
+      "navigation": "工程、Set 和 Patch",
+      "project": "工程",
+      "createSet": "添加 Set",
+      "createPatch": "添加 Patch",
+      "rename": "重命名",
+      "copy": "复制",
+      "delete": "删除",
+      "copyName": "{name} 副本",
+      "name": "名称",
+      "destination": "目标 Set",
+      "editing": "正在编辑：{name}",
+      "projectStructure": "通道、路由和插件链归工程所有。请选择工程后修改结构。",
+      "goToProject": "前往工程",
+      "deleteImpact": "删除“{name}”、其中的 {patches} 个 Patch 及 {overrides} 项覆盖？",
+      "deleteRecover": "工程值仍然可用。可以撤销此次删除。",
+      "crossSetCopy": "复制的 Patch 将继承目标 Set，仅复制 Patch 中显式定义的覆盖值。",
+      "fieldSources": "字段定义于",
+      "manageOverrides": "字段覆盖…",
+      "overrideDescription": "编辑会修改下方显示的定义层。创建覆盖后，后续编辑仅作用于 {name}；修改 Set 会影响继承它的 Patch。",
+      "rootFields": "工程值由继承它们的所有 Set 和 Patch 共享。选择 Set 或 Patch 后可创建覆盖。",
+      "field": "字段",
+      "value": "值",
+      "definedBy": "定义层",
+      "scopeAction": "覆盖",
+      "on": "开",
+      "off": "关",
+      "overrideHere": "在此层覆盖",
+      "revert": "恢复继承",
+      "revertField": "恢复继承{field}",
+      "overrideField": "在此层覆盖{field}",
+      "sendField": "发送至 {target} · {field}",
+      "fields": {
+        "gainDb": "增益",
+        "pan": "声像",
+        "muted": "静音",
+        "soloed": "独奏",
+        "levelDb": "电平",
+        "enabled": "启用"
+      },
+      "dependentOverrides": "请先在 {names} 中恢复相关字段的继承，再删除或替换此项。工程未更改。",
+      "set": "Set",
+      "patch": "Patch",
+      "editPolicy": "编辑会影响字段的定义层，以及继承该字段的所有 Set 或 Patch。",
+      "reconciliationNeeded": "上一次修改的结果尚待确认。请先检查结果，再继续编辑。",
+      "reconcile": "检查修改结果",
+      "quarantined": "此工程需要恢复。关闭后，原始文件保持不变，工作副本也会保留。重新打开工程后，可选择已保存版本或可恢复版本。",
+      "closeForRecovery": "关闭并恢复",
+      "storedPluginState": "已保存的插件状态",
+      "defaultPluginState": "插件默认状态",
+      "pluginStatePolicy": "“在此覆盖”会复制完整的已保存插件状态，包括其中的参数值。“恢复继承”会恢复上层状态。单独保存的参数覆盖会在完整状态恢复之后应用。"
+    },
+    "performance": {
+      "mode": "演奏",
+      "enter": "开始演奏",
+      "leave": "返回编辑",
+      "capture": "捕获演奏更改",
+      "captureShort": "捕获…",
+      "active": "已激活",
+      "activate": "激活",
+      "activateNamed": "激活 {name}",
+      "navigationDescription": "选择条目进行浏览。激活项目或 Patch 才会切换声音。混音器始终调整当前演奏状态。",
+      "structureLocked": "请返回编辑模式以更改通道、路由、监听或插件链。",
+      "uncapturedTitle": "保留演奏更改？",
+      "uncapturedDescription": "部分调整尚未捕获。切换声音或返回编辑前，请选择要保留的值，或丢弃这些调整。",
+      "captureThenRetry": "捕获所需的值后，请再次切换 Patch、返回编辑或关闭文档。剩余调整仍需明确选择如何处理。",
+      "discard": "丢弃调整",
+      "captureDescription": "标量参数会保存到各自定义层；每个完整插件状态可以单独选择保存位置。此冻结预览会作为一次可撤销的更改提交，后续调整仍只存在于演奏中。",
+      "captureOwner": "保存到 {name}",
+      "valueChange": "{before} → {after}",
+      "pluginState": "完整插件状态",
+      "savedState": "已保存状态",
+      "capturedState": "已冻结的演奏状态",
+      "notStored": "未存储",
+      "noChanges": "此预览中没有可捕获的更改。",
+      "captureSelected": "捕获选中的 {count} 项",
+      "recoveryMode": "需要恢复",
+      "deviceLocked": "当前 Live 演奏正在使用文档中保存的设备配置。请返回 Live 并退出演奏模式，再更改音频设备或测量回环延迟。",
+      "unreadableTitle": "无法读取演奏更改",
+      "unreadableDescription": "当前插件状态无法读取。可以继续演奏，也可以丢弃所有尚未捕获的调整后继续操作。已保存的文档参数会保留。",
+      "captureGroupOwner": "当前定义于 {name}",
+      "stateIncludesParameters": "完整状态包含插件内部的参数值。单独保存的参数覆盖会在之后应用；若也要保留这些参数的更改，请同时选中。",
+      "stateDestination": "完整状态保存到",
+      "stateDestinationFor": "{name} 的保存位置",
+      "stateOwnerOption": "当前定义层：{name}",
+      "statePatchOption": "仅当前 Patch：{name}",
+      "stateProjectScope": "更新项目，以及继承此插件状态的所有 Set 和 Patch。",
+      "stateSetScope": "更新 {name}，以及从该 Set 继承此状态的所有 Patch。",
+      "statePatchScope": "在 {name} 中创建或替换此状态，其他 Patch 保留各自的状态。"
+    }
+  },
+  "settings": {
+    "midi": {
+      "category": "MIDI",
+      "page": "常规",
+      "title": "常规",
+      "description": "选择钢琴卷帘与编辑器中 MIDI 音高的标注方式。",
+      "centerC": {
+        "title": "中央 C",
+        "description": "选择中间 C（MIDI 音符 60）使用的厂商八度标准。",
+        "ariaLabel": "中央 C 标准",
+        "yamaha": {
+          "label": "Yamaha（C3）",
+          "description": "中间 C 标注为 C3，与 Yamaha 键盘及许多日系产品一致。"
+        },
+        "roland": {
+          "label": "Roland（C4）",
+          "description": "中间 C 标注为 C4，与 Roland 设备及科学音高记法一致。"
+        }
+      }
+    },
+    "display": {
+      "category": "显示",
+      "page": "常规",
+      "title": "常规",
+      "description": "为长时间编辑与混音选择舒适的工作区。",
+      "themeTitle": "颜色主题",
+      "themeDescription": "更改会立即应用到所有工程，并保存在本机。",
+      "themeAria": "颜色主题",
+      "theme": {
+        "light": {
+          "label": "浅色",
+          "description": "适合明亮环境的柔和中性灰工作区。"
+        },
+        "dark": {
+          "label": "深色",
+          "description": "适合长时间会话的低眩光石墨表面。"
+        },
+        "system": {
+          "label": "跟随系统",
+          "description": "随操作系统自动切换。"
+        }
+      },
+      "languageTitle": "语言",
+      "languageDescription": "菜单、对话框、混音台、编排界面与设置文案会立即在整个应用中更新。",
+      "languageAria": "语言",
+      "tutorialsTitle": "教程",
+      "tutorialsDescription": "控制尚未完成的产品教程是否自动启动。",
+      "tutorialsAutoStart": "自动显示 Studio 基础教程",
+      "tutorialsAutoStartDescription": "你仍可随时从“帮助”菜单手动重放。",
+      "locales": {
+        "en-US": {
+          "label": "English",
+          "description": "英语（美国）"
+        },
+        "zh-cmn-Hans-CN": {
+          "label": "简体中文",
+          "description": "中文，普通话（中国大陆简体）"
+        }
+      }
+    },
+    "system": {
+      "title": "系统设置",
+      "scopeLabel": "Heron / 系统",
+      "categories": {
+        "system": {
+          "label": "系统",
+          "description": "运行时"
+        },
+        "audio": {
+          "label": "音频",
+          "description": "信号路径"
+        },
+        "midi": {
+          "label": "MIDI",
+          "description": "记谱与控制器"
+        },
+        "plugins": {
+          "label": "插件",
+          "description": "发现"
+        },
+        "display": {
+          "label": "显示",
+          "description": "工作区"
+        },
+        "keyboard": {
+          "label": "键盘",
+          "description": "快捷键"
+        }
+      },
+      "pages": {
+        "engine": {
+          "label": "引擎",
+          "description": "工作线程与阻塞线程"
+        },
+        "devices": {
+          "label": "设备",
+          "description": "宿主、硬件 I/O 与延迟"
+        },
+        "recording": {
+          "label": "录音",
+          "description": "交换目录、格式与恢复"
+        },
+        "midiGeneral": {
+          "label": "常规",
+          "description": "中央 C 与音名标注"
+        },
+        "audioPlugins": {
+          "label": "音频插件",
+          "description": "发现与兼容性"
+        },
+        "displayGeneral": {
+          "label": "常规",
+          "description": "浅色、深色与跟随系统"
+        },
+        "displayMixer": {
+          "label": "混音台",
+          "description": "峰值保持与回落"
+        },
+        "shortcuts": {
+          "label": "快捷键",
+          "description": "键盘与 MIDI 控制"
+        }
+      },
+      "actions": {
+        "startingEngine": "正在启动引擎…",
+        "applyAudio": "应用音频"
+      },
+      "plugins": {
+        "category": "插件",
+        "page": "音频插件",
+        "title": "音频插件",
+        "description": "查看 Heron 已发现的插件，并在安装或移除插件后重建目录。",
+        "catalog": {
+          "title": "目录状态",
+          "description": "Heron 会在启动时扫描，并复用未变化插件的指纹以加快启动。",
+          "effects": "兼容效果器",
+          "instruments": "兼容乐器",
+          "unavailable": "不可用",
+          "lastScan": "上次扫描",
+          "neverScanned": "尚未扫描"
+        },
+        "discovery": {
+          "title": "插件发现",
+          "description": "强制重新扫描全部 VST3 与 CLAP 位置，包括已隔离的插件。",
+          "rescan": "重新扫描音频插件",
+          "scanning": "正在扫描音频插件…",
+          "progress": "{completed}/{total} 个插件包"
+        }
+      }
+    },
+    "shortcuts": {
+      "category": "键盘",
+      "page": "快捷键",
+      "title": "键盘与 MIDI 快捷键",
+      "description": "将键盘组合键、MIDI 音符和控制变更消息分配给应用命令。",
+      "instructions": "选择键盘绑定后按下新组合键，或使用 MIDI 学习并操作硬件控制器。",
+      "groupDescription": "键盘与 MIDI 绑定保存在此设备上。",
+      "resetAll": "全部重置",
+      "pressKeys": "请按键…",
+      "midiLearn": "MIDI 学习",
+      "moveMidiControl": "等待 MIDI…",
+      "unassigned": "未分配",
+      "clearMidi": "清除 MIDI 绑定",
+      "channel": "通道 {channel}",
+      "note": "音符 {number}",
+      "controlChange": "CC {number}",
+      "groups": {
+        "project": "工程",
+        "edit": "编辑",
+        "transport": "走带",
+        "application": "应用"
+      },
+      "commands": {
+        "project": {
+          "new": "新建工程",
+          "open": "打开工程",
+          "save": "保存工程",
+          "close": "关闭工程",
+          "settings": "工程设置"
+        },
+        "edit": {
+          "undo": "撤销",
+          "redo": "重做",
+          "cut": "剪切",
+          "copy": "复制",
+          "paste": "粘贴",
+          "select-all": "全选",
+          "split-at-playhead": "在播放头处拆分"
+        },
+        "application": {
+          "preferences": "系统设置",
+          "quit": "退出",
+          "about": "关于"
+        },
+        "window": {
+          "close": "关闭窗口"
+        },
+        "view": {
+          "toggle-full-screen": "切换全屏",
+          "toggle-mixer-dock": "切换混音台"
+        },
+        "transport": {
+          "toggle-playback": "播放 / 暂停",
+          "toggle-loop": "切换循环",
+          "go-to-start": "返回开头"
+        },
+        "recording": {
+          "toggle": "开始 / 停止录音"
+        },
+        "help": {
+          "studio-basics": "Studio 基础教程",
+          "audio-benchmark": "音频性能基准测试",
+          "effect-chain-graph": "效果链图",
+          "plugin-analysis": "插件分析"
+        }
+      }
+    },
+    "backends": {
+      "wasapi": {
+        "label": "WASAPI",
+        "platform": "Windows",
+        "description": "Windows 共享与独占音频"
+      },
+      "asio": {
+        "label": "ASIO®",
+        "platform": "Windows",
+        "description": "低延迟专业音频驱动"
+      },
+      "coreaudio": {
+        "label": "CoreAudio",
+        "platform": "macOS",
+        "description": "macOS 原生音频设备层"
+      },
+      "alsa": {
+        "label": "ALSA",
+        "platform": "Linux",
+        "description": "Linux 原生音频设备层"
+      },
+      "mock": {
+        "label": "模拟",
+        "platform": "无硬件",
+        "description": "在没有真实音频设备的情况下运行引擎"
+      }
+    },
+    "audio": {
+      "devices": {
+        "category": "音频",
+        "page": "设备",
+        "title": "设备",
+        "description": "选择宿主 API、音频设备与实时 I/O 缓冲区。"
+      },
+      "backend": {
+        "title": "后端",
+        "description": "选择原生音频引擎使用的宿主 API。",
+        "ariaLabel": "音频后端",
+        "scanning": "正在扫描 cpal 宿主…",
+        "unavailable": "没有可用的 CPAL 音频后端。",
+        "hostUnavailable": "当前原生构建中不可用此 CPAL 宿主。",
+        "noHostReported": "CPAL 未报告可用的音频宿主。",
+        "asioCompatibility": "ASIO® 兼容性"
+      },
+      "deviceSections": {
+        "output": {
+          "title": "输出设备",
+          "description": "选择用于监听与回放的 CPAL 设备。",
+          "placeholder": "选择输出",
+          "emptyPlaceholder": "无 CPAL 输出设备",
+          "ariaLabel": "输出设备"
+        },
+        "input": {
+          "title": "输入设备",
+          "description": "选择用于录音的 CPAL 设备。",
+          "placeholder": "选择输入",
+          "emptyPlaceholder": "无 CPAL 输入设备",
+          "ariaLabel": "输入设备"
+        },
+        "refresh": {
+          "scanning": "正在扫描…",
+          "refresh": "刷新设备"
+        }
+      },
+      "buffer": {
+        "title": "I/O 缓冲区大小",
+        "description": "较小的缓冲区可降低延迟，但需要更多 CPU 余量。",
+        "samplesLabel": "采样",
+        "ariaLabel": "I/O 缓冲区大小",
+        "optionLabel": "{size} 采样"
+      },
+      "latency": {
+        "title": "延迟",
+        "description": "由运行中的 Rust 引擎根据 CPAL 时间戳与实时环形缓冲区填充量报告。",
+        "ariaLabel": "运行时延迟",
+        "output": {
+          "label": "输出延迟",
+          "detail": "输出回调 → DAC · {frames}"
+        },
+        "roundTrip": {
+          "label": "往返延迟",
+          "detail": "ADC → 输入 → 环形缓冲 → 图 → 输出 → DAC"
+        },
+        "input": {
+          "label": "输入延迟",
+          "detail": "ADC → 输入回调 · {frames}"
+        },
+        "ringBuffer": {
+          "label": "环形缓冲区延迟"
+        },
+        "loopbackSection": {
+          "title": "物理环回",
+          "description": "通过输出到输入的直接线缆测量实际硬件往返延迟。"
+        }
+      },
+      "engine": {
+        "category": "系统",
+        "page": "引擎",
+        "title": "运行时调度",
+        "description": "限制内嵌运行时的并发度，不改变实时音频回调。更改会在下次启动应用时生效。",
+        "resolvedAria": "已解析的内嵌音频运行时线程",
+        "resolvedWorkers": "{count} 个工作线程",
+        "resolvedBlocking": "{count} 阻塞",
+        "workerThreads": {
+          "title": "异步工作线程",
+          "description": "运行协议、引擎、后台 I/O 与遥测任务。VST3 保持线程亲和。",
+          "modeAria": "工作线程模式",
+          "countAria": "工作线程数",
+          "range": "1–8"
+        },
+        "blockingThreads": {
+          "title": "阻塞线程上限",
+          "description": "限制插件加载、文件 I/O 与其他受控阻塞任务。",
+          "modeAria": "阻塞线程模式",
+          "countAria": "阻塞线程数",
+          "range": "2–16"
+        },
+        "apply": {
+          "restarting": "正在保存…",
+          "label": "保存并在下次启动时应用"
+        }
+      },
+      "recording": {
+        "category": "音频",
+        "page": "录音",
+        "title": "录音",
+        "description": "捕获内容保存在本机交换目录中，直到工程归档成功保存。",
+        "swapDirectory": {
+          "title": "交换目录",
+          "description": "未完成录音与可恢复的源 BWF 文件存放在此处。"
+        },
+        "bitDepth": {
+          "title": "最终位深",
+          "description": "交换目录始终为 float32。整数输出在重采样后一次性抖动。",
+          "ariaLabel": "最终录音位深",
+          "float32": "32 位浮点",
+          "pcm24": "24 位 PCM",
+          "pcm16": "16 位 PCM"
+        },
+        "softwareMonitoring": {
+          "title": "软件监听",
+          "description": "通过轨道的特效、推子、声像、发送、延迟补偿与输出路由监听硬件输入。",
+          "enable": "启用软件监听",
+          "warning": "请使用耳机或在音频接口上静音直接监听。开放扬声器可能产生大声反馈。",
+          "publishing": "正在发布更新的音频图…",
+          "enabled": "可用于带硬件输入的音频轨道。",
+          "disabled": "已关闭。现有各轨道监听选择会保留。"
+        },
+        "lowLatencyBudget": {
+          "title": "低延迟插件预算",
+          "description": "实时监听主路径允许的最大插件声明延迟；超出时会临时旁路符合条件的效果器。",
+          "ariaLabel": "低延迟插件预算（毫秒）"
+        },
+        "recovery": {
+          "title": "恢复",
+          "description": "文件不会因工程未保存就关闭而被删除。",
+          "pending": "条录音等待于交换目录"
+        }
+      },
+      "mixerDisplay": {
+        "category": "显示",
+        "page": "混音台",
+        "title": "混音台表",
+        "description": "控制通道峰值保持可见及瞬态后的回落方式。",
+        "peakHold": {
+          "title": "峰值保持时间",
+          "description": "让最高电平保持可见足够长，以便识别短瞬态。",
+          "ariaLabel": "混音台表峰值保持时间",
+          "800ms": "800 ms",
+          "2s": "2 秒",
+          "4s": "4 秒",
+          "infinite": "无限"
+        },
+        "returnRate": {
+          "title": "回落时间",
+          "description": "设置信号峰值后显示电平下降的速度。",
+          "ariaLabel": "混音台表回落时间",
+          "verySlow": "非常慢 (4 dB/s)",
+          "ebuSlow": "EBU 慢速 (6.3 dB/s)",
+          "iecTypeII": "IEC Type II/EBU (8.6 dB/s)",
+          "iecTypeI": "IEC Type I (11.8 dB/s)",
+          "fast": "快速 (20 dB/s)",
+          "faster": "更快 (30 dB/s)",
+          "veryFast": "非常快 (50 dB/s)"
+        }
+      },
+      "loopback": {
+        "intro": "此测量涵盖真实转换器、驱动与线缆路径。停止走带并将一个输出直接连接到一个输入。",
+        "outputChannel": "输出通道",
+        "inputChannel": "输入通道",
+        "outputChannelAria": "环回输出通道",
+        "inputChannelAria": "环回输入通道",
+        "measuring": "测量中",
+        "measuringAction": "正在测量…",
+        "measure": "测量往返",
+        "inputChannelOption": "输入 {number}",
+        "outputChannelOption": "输出 {number}",
+        "status": {
+          "startFailed": "无法开始测量",
+          "preparing": "正在检查输入",
+          "measuring": "正在监听探测信号",
+          "complete": "物理环回已测量",
+          "failed": "测量失败",
+          "ready": "准备测量"
+        },
+        "messages": {
+          "inputTooLoud": "所选输入不够安静。请断开其他源、降低增益后重试。",
+          "signalNotDetected": "三秒内未检测到匹配的探测信号。请检查线缆与所选通道。",
+          "complete": "通过输出 {outputChannel} 与输入 {inputChannel} 测得 {measured} ms。{comparison}",
+          "comparison": " 回调估计值为 {estimate} ms。",
+          "preparing": "Heron 检查噪声底时，请保持所选输入安静。",
+          "measuring": "已发送短探测信号。请保持环回线缆连接。",
+          "engineNotRunning": "运行物理环回测量前请先启动音频引擎。",
+          "ready": "将所选硬件输出直接连接到所选硬件输入。请先降低监听音量——测试会发出短探测信号。",
+          "readFailed": "无法读取测量结果。",
+          "startFailed": "无法开始环回测量。"
+        }
+      }
+    },
+    "project": {
+      "title": "工程设置",
+      "scopeLabel": "Heron / 工程",
+      "categories": {
+        "project": {
+          "label": "工程",
+          "description": "会话定义"
+        },
+        "timing": {
+          "label": "时序",
+          "description": "速度与时钟"
+        },
+        "media": {
+          "label": "媒体",
+          "description": "导入与渲染"
+        },
+        "musical": {
+          "label": "音乐",
+          "description": "调律与记谱"
+        }
+      },
+      "pages": {
+        "general": {
+          "label": "常规",
+          "description": "标识与会话格式"
+        },
+        "tempoMap": {
+          "label": "速度图",
+          "description": "速度事件与过渡"
+        },
+        "clock": {
+          "label": "时钟",
+          "description": "同步与时间码"
+        },
+        "importDefaults": {
+          "label": "导入默认值",
+          "description": "新资源处理"
+        },
+        "renderDefaults": {
+          "label": "渲染默认值",
+          "description": "导出格式与目标"
+        },
+        "tuning": {
+          "label": "调律",
+          "description": "音高参考与音律"
+        },
+        "notation": {
+          "label": "记谱",
+          "description": "拼写与显示默认值"
+        }
+      },
+      "general": {
+        "category": "工程",
+        "page": "常规",
+        "title": "常规",
+        "description": "存储在此工程内、并在任何打开位置共享的参数。",
+        "identity": {
+          "eyebrow": "标识",
+          "title": "工程标识",
+          "description": "在工作区与最近工程列表中显示的名称。",
+          "nameLabel": "工程名称"
+        },
+        "sessionFormat": {
+          "eyebrow": "会话格式",
+          "title": "拍号与音频基准",
+          "description": "速度在速度轨上编辑；这些值定义新媒体与初始音乐拍号。",
+          "sampleRate": "采样率",
+          "sampleRateHint": "现有资源保持不变。",
+          "meterNumerator": "拍号分子",
+          "meterDenominator": "拍号分母"
+        },
+        "waveforms": {
+          "eyebrow": "波形",
+          "title": "通道显示",
+          "description": "选择时间线片段中如何表示多通道音频。",
+          "channelsLabel": "波形通道",
+          "separate": "分离通道",
+          "aggregate": "合并峰值包络",
+          "separateHint": "分离模式为每个通道创建一条轨道，并兼容未来的环绕声格式。"
+        }
+      }
+    },
+    "diagnostics": {
+      "title": "崩溃报告",
+      "description": "选择是否通过发送诊断数据帮助改进 Heron。",
+      "label": "允许向 Sentry 发送崩溃报告",
+      "choiceDescription": "此选项可选，默认关闭。开启后重启 Heron 生效；关闭后立即停止新上传。报告可能包含文件路径和崩溃内存，不发送性能数据。"
+    }
+  },
+  "effectGraph": {
+    "title": "效果链图",
+    "description": "当前已发布的原生音频拓扑，包括适配器与延迟补偿。",
+    "toolbar": {
+      "nativeCompile": "原生编译",
+      "revision": "修订 {revision} · 构建 {build} · {sampleRate} Hz",
+      "waiting": "等待已发布的图",
+      "resetView": "重置视图"
+    },
+    "state": {
+      "loading": {
+        "title": "正在读取已发布的音频图…",
+        "description": "辅助进程在音频块边界交换图后，此处会显示该图。"
+      },
+      "empty": {
+        "title": "尚无已发布的图",
+        "description": "打开工程并启动音频引擎，以发布其编译后的效果链。"
+      },
+      "error": {
+        "title": "音频辅助进程不可用",
+        "retry": "重试"
+      }
+    },
+    "chart": {
+      "ariaLabel": "已编译音频效果图",
+      "legend": {
+        "activeEffect": "活动效果",
+        "audioRoute": "音频路由",
+        "pdcLatency": "PDC / 延迟",
+        "bypassedUnavailable": "旁路 / 不可用"
+      },
+      "tooltip": {
+        "state": "状态：{state}",
+        "latency": "延迟：{samples} 采样",
+        "signal": "信号：{width}",
+        "latencySensitive": "低延迟监听路径",
+        "lowLatencyBypassed": "由低延迟模式临时旁路"
+      },
+      "kinds": {
+        "hardware-input": "硬件输入",
+        "application-input": "应用输入",
+        "bus-input": "总线输入",
+        "timeline-input": "时间线输入",
+        "instrument-input": "乐器输入",
+        "channel": "通道",
+        "effect": "效果器",
+        "send": "发送",
+        "master": "主输出",
+        "hardware-output": "硬件输出",
+        "width-adapter": "声道转换",
+        "pdc-delay": "延迟补偿"
+      },
+      "labels": {
+        "mainPdc": "主输入延迟补偿",
+        "channelPdc": "通道延迟补偿",
+        "sendPdc": "发送延迟补偿",
+        "bypassPdc": "旁通延迟补偿",
+        "pluginLatency": "插件延迟",
+        "toMono": "立体声 → 单声道",
+        "toStereo": "单声道 → 立体声",
+        "instrument": "乐器",
+        "insert": "插入效果器",
+        "sendPre": "发送（推子前）",
+        "sendPost": "发送（推子后）",
+        "sendPostPan": "发送（声像后）",
+        "sidechainPdc": "侧链延迟补偿 · {port}"
+      },
+      "pluginStates": {
+        "active": "启用",
+        "bypassed": "旁通",
+        "unavailable": "不可用"
+      }
+    }
+  },
+  "benchmark": {
+    "title": "音频性能基准测试",
+    "description": "测量 DSP 截止时间稳定性与本地原生桥接。",
+    "intro": {
+      "summary": "在本地对捆绑 VST3 效果与内嵌原生桥接进行简短的 DSP 截止时间测试。不会使用您的音频设备，也不会更改工程。",
+      "beforeStart": "开始之前",
+      "guidance": "暂停播放并关闭占用 CPU 的应用，以获得有代表性的结果。",
+      "runBenchmark": "运行基准测试"
+    },
+    "running": {
+      "kicker": "测量中",
+      "title": "正在测量引擎路径…",
+      "description": "VST3 处理 · 块截止时间 · 原生请求 · 直接遥测"
+    },
+    "error": {
+      "kicker": "基准测试中断",
+      "title": "性能测试未能完成"
+    },
+    "actions": {
+      "close": "关闭",
+      "runAgain": "再次运行",
+      "tryAgain": "重试"
+    },
+    "rating": {
+      "limited": {
+        "label": "余量有限",
+        "summary": "请使用更大的缓冲区并保持会话精简，以确保稳定播放。"
+      },
+      "basic": {
+        "label": "基础",
+        "summary": "适合轨道与路由数量适中的专注型工程。"
+      },
+      "good": {
+        "label": "良好",
+        "summary": "对大多数制作会话具有舒适的实时处理能力。"
+      },
+      "excellent": {
+        "label": "优秀",
+        "summary": "对密集会话与低延迟工作具有充足的实时余量。"
+      }
+    },
+    "summary": {
+      "kicker": "最差 P99 截止时间",
+      "headroom": "% 余量"
+    },
+    "scenarios": {
+      "kicker": "实时 DSP",
+      "title": "块截止时间稳定性",
+      "subtitle": "以 p99 时序为主 · 实时系数为诊断参考",
+      "p99Unit": "ms p99",
+      "tracks": "{count} 条轨道",
+      "buses": "{count} 条总线",
+      "sends": "{count} 条发送",
+      "plugins": "{count} 个 VST3 效果",
+      "samples": "{count} 采样",
+      "budget": "{ms} ms 预算",
+      "late": "{misses} / {blocks} 超时",
+      "realtimeFactor": "{factor}× 实时",
+      "items": {
+        "low-latency-tracking": {
+          "label": "低延迟录音",
+          "description": "{tracks} 条轨道，{samples} 采样缓冲区"
+        },
+        "production-mix": {
+          "label": "制作混音",
+          "description": "{tracks} 条轨道，包含总线和发送"
+        },
+        "dense-session": {
+          "label": "密集工程",
+          "description": "{tracks} 条轨道，采用分层路由图"
+        }
+      }
+    },
+    "nativeBridge": {
+      "kicker": "原生边界",
+      "title": "内嵌运行时桥接",
+      "suiteDuration": "{ms} ms 套件",
+      "table": {
+        "path": "路径",
+        "payload": "负载",
+        "p50": "P50",
+        "p99": "P99",
+        "rate": "速率"
+      },
+      "rate": {
+        "readsPerSecond": "{rate}k 读/秒",
+        "throughput": "{rate} MiB/秒"
+      },
+      "note": {
+        "workers": "{workers} 工作线程 / {blocking} 阻塞线程",
+        "messagePackBody": "{size} MessagePack 正文",
+        "debugOnly": "仅供诊断；正式原生边界评级需使用 release 构建。"
+      },
+      "items": {
+        "inline-control": {
+          "label": "嵌入式控制负载",
+          "description": "通过进程内原生边界传递 {bytes} 字节的 MessagePack 请求／响应"
+        },
+        "concurrent-router": {
+          "label": "并发响应路由",
+          "description": "按请求 ID 匹配 {count} 个并发进程内请求"
+        },
+        "direct-telemetry": {
+          "label": "直接读取遥测",
+          "description": "同步读取引擎快照"
+        }
+      },
+      "buildProfile": {
+        "debug": "调试构建",
+        "release": "发行构建"
+      }
+    },
+    "footer": {
+      "logicalCores": "{count} 逻辑核心 · {platform} · {architecture}",
+      "measured": "于 {measuredAt} 测量，耗时 {duration} 秒"
+    },
+    "unknownProcessor": "未知处理器"
+  },
+  "performance": {
+    "trigger": {
+      "ariaLabel": "打开性能监视器。状态：{severity}",
+      "cpu": "CPU",
+      "mem": "内存"
+    },
+    "header": {
+      "kicker": "实时余量",
+      "title": "性能监视器",
+      "refreshAria": "刷新性能数据"
+    },
+    "severity": {
+      "normal": "正常",
+      "warning": "警告",
+      "critical": "严重"
+    },
+    "latency": {
+      "criticalTitle": "音频延迟严重",
+      "warningTitle": "音频延迟偏高",
+      "message": "当前或滚动往返延迟为 {latency}。"
+    },
+    "issues": {
+      "title": "需要关注",
+      "count": "{count} 项"
+    },
+    "summary": {
+      "title": "会话要点",
+      "cpu": "CPU 负载",
+      "memory": "内存占用",
+      "roundTrip": "往返延迟",
+      "xruns": "音频中断",
+      "unavailable": "—"
+    },
+    "warnings": {
+      "readError": "无法读取系统性能。",
+      "unavailable": "系统监控不可用",
+      "cpuCritical": "CPU 余量已耗尽",
+      "cpuWarning": "CPU 余量正在减少",
+      "cpuMessage": "最繁忙的核心使用率为 {percent}%。实时音频可能需要更大的缓冲区。",
+      "memoryCritical": "内存压力严重",
+      "memoryWarning": "内存使用率偏高",
+      "memoryMessage": "当前已使用 {percent}% 的物理内存。",
+      "workspace": "工作区",
+      "swap": "交换区",
+      "storageUnavailable": "{label}存储不可用",
+      "storageLow": "{label}存储空间不足",
+      "storageUnavailableMessage": "无法测量所配置路径的空间。请检查该位置是否已挂载且可访问。",
+      "storageLowMessage": "可用空间已低于所配置的录音安全阈值。",
+      "heartbeatCritical": "音频运行时心跳已停滞",
+      "heartbeatWarning": "音频运行时心跳延迟",
+      "heartbeatMessage": "距嵌入式运行时上次心跳已有 {age} 毫秒。",
+      "queueCritical": "音频运行时队列已满",
+      "queueWarning": "音频运行时队列压力偏高",
+      "queueMessage": "原生请求或事件队列的占用率为 {percent}%。",
+      "parameterCritical": "参数命令环形缓冲区已满",
+      "parameterWarning": "参数命令环形缓冲区压力偏高",
+      "parameterMessage": "实时命令环形缓冲区的占用率为 {percent}%。"
+    }
+  },
+  "tutorials": {
+    "progress": "第 {'{{current}}'} 步，共 {'{{total}}'} 步",
+    "actions": {
+      "next": "下一步",
+      "previous": "上一步",
+      "done": "完成"
+    },
+    "studioBasics": {
+      "steps": {
+        "welcome": {
+          "title": "欢迎来到 Studio",
+          "description": "快速了解编排工程时最常用的控制与工作区域。"
+        },
+        "arrangement": {
+          "title": "编排区",
+          "description": "在时间线上编排轨道与片段、移动播放头，并塑造工程的时间结构。"
+        },
+        "transport": {
+          "title": "走带控制",
+          "description": "在这里返回开头、播放、循环选区或开始录音。"
+        },
+        "musicalDisplay": {
+          "title": "音乐参数显示",
+          "description": "查看当前位置，并编辑速度、拍号与调号。"
+        },
+        "inspector": {
+          "title": "检查器",
+          "description": "打开检查器以编辑当前所选轨道的参数。"
+        },
+        "lowerEditors": {
+          "title": "底部编辑器",
+          "description": "在保留编排区的同时，于底部面板打开混音台或钢琴卷帘。"
+        },
+        "rightPanels": {
+          "title": "工程工具",
+          "description": "在这里打开备注或媒体浏览器。你可以随时从“帮助 → Studio 基础教程”重放本教程。"
+        }
+      }
+    }
+  },
+  "studio": {
+    "common": {
+      "comingSoon": "即将推出"
+    },
+    "topbar": {
+      "inspector": "检查器",
+      "downloadManager": "下载管理器",
+      "smartControls": "智能控制",
+      "mixer": "混音台",
+      "pianoRoll": "钢琴卷帘",
+      "lowLatencyMode": "低延迟模式",
+      "varispeed": "变速",
+      "tuner": "校音器",
+      "solo": "独奏",
+      "countIn": "预备拍",
+      "metronome": "节拍器",
+      "listEditors": "列表编辑器",
+      "notes": "备注",
+      "loopBrowser": "循环浏览器",
+      "mediaBrowser": "媒体浏览器"
+    },
+    "lowLatency": {
+      "noOutput": "无 Output",
+      "tooltip": "低延迟模式 · {output} · {budget} ms 预算 · 临时旁路 {count} 个插件",
+      "noMonitoringPath": "低延迟模式已启用 · {output} · {budget} ms 预算 · 当前无监听路径"
+    },
+    "mediaBrowser": {
+      "ariaLabel": "工程媒体浏览器",
+      "eyebrow": "工程资产",
+      "title": "媒体浏览器",
+      "close": "关闭媒体浏览器",
+      "resizeAria": "调整右栏宽度",
+      "importAudio": "音频",
+      "importMidi": "MIDI",
+      "search": "搜索工程资产",
+      "filterAria": "筛选工程资产",
+      "filter": {
+        "all": "全部",
+        "audio": "音频",
+        "midi": "MIDI"
+      },
+      "assets": "工程资产",
+      "audioDetail": "{channels} 声道 · {rate} kHz · {duration} 秒",
+      "midiDetail": "MIDI · {size} 字节",
+      "emptyTitle": "没有匹配的资产",
+      "emptyDetail": "可将 WAV/BWF、MP3、FLAC 或 MIDI 文件导入当前工程。",
+      "audioTrackOnly": "音频资产只能放到音频轨，或编排区空白处。",
+      "audioNotPlaced": "无法将音频资产放入编排。",
+      "midiTrackOnly": "MIDI 资产只能放到乐器轨，或编排区空白处。",
+      "importedNotPlaced": "资产已导入并保留，但未能创建片段。",
+      "importedAudioTrackOnly": "音频已导入并保留，但只能放到音频轨或编排区空白处。",
+      "unsupportedDrop": "此文件类型无法导入工程。",
+      "startAudition": "试听 {name}",
+      "stopAudition": "停止试听 {name}",
+      "auditionFailed": "无法通过当前 Output 试听此音频资产。"
+    },
+    "transport": {
+      "ariaLabel": "走带控制",
+      "rewind": "倒退",
+      "fastForward": "快进",
+      "goToBeginning": "回到开头",
+      "goToBeginningTooltip": "回到开头 · Home",
+      "play": "播放",
+      "pause": "暂停",
+      "playTooltip": "播放 · 空格",
+      "pauseTooltip": "暂停 · 空格",
+      "record": "录音",
+      "recordTooltip": "录音 · R",
+      "captureRecording": "捕获录音",
+      "cycle": "循环",
+      "cycleTooltip": "循环 · L",
+      "cycleExternalClockTooltip": "跟随外部 MIDI 时钟时无法使用循环",
+      "cycleRecordingTooltip": "循环 · L · 录音结束后的播放中生效"
+    },
+    "musical": {
+      "ariaLabel": "工程音乐显示",
+      "bar": "小节",
+      "beat": "拍",
+      "tempo": "速度",
+      "meter": "拍号",
+      "key": "调号",
+      "midiInput": "MIDI 输入",
+      "midiInputAria": "识别到的 MIDI 输入和弦",
+      "editTempoAria": "编辑当前速度",
+      "tempoButtonAria": "速度 {value} BPM；双击编辑",
+      "tempoEditTitle": "双击编辑当前速度轨事件",
+      "editMeterAria": "编辑当前拍号",
+      "meterButtonAria": "拍号 {value}；双击编辑",
+      "meterEditTitle": "双击编辑当前拍号轨事件",
+      "keyButtonAria": "调号 {value}"
+    },
+    "master": {
+      "ariaLabel": "主输出",
+      "channelName": "主输出"
+    },
+    "statusbar": {
+      "audioActive": "音频运行中",
+      "audioStopped": "音频已停止",
+      "sampleRate": "{rate} kHz",
+      "sampleRateUnknown": "— kHz",
+      "bitDepth": "24 位",
+      "buffer": "缓冲 {size}",
+      "bufferUnknown": "缓冲 —",
+      "rtl": "RTL {latency}",
+      "avg": "AVG {latency}",
+      "xrun": "XRUN {count}"
+    },
+    "zoom": {
+      "ariaLabel": "编排缩放控制",
+      "time": "时间",
+      "track": "轨道",
+      "gain": "增益",
+      "timeZoom": "时间缩放",
+      "timeZoomValue": "每四分音符 {pixels} 像素",
+      "timeZoomReset": "双击重置时间缩放",
+      "trackHeight": "轨道高度",
+      "trackHeightValue": "{height} 像素",
+      "trackHeightReset": "双击重置轨道高度",
+      "waveformGain": "波形增益",
+      "waveformGainValue": "{scale} 倍",
+      "waveformGainReset": "双击重置波形增益"
+    },
+    "arrangement": {
+      "ariaLabel": "编排时间线",
+      "tracks": "轨道",
+      "tempo": "速度",
+      "meter": "拍号",
+      "key": "调号",
+      "globalTrack": "全局轨道",
+      "globalTracks": "全局轨道",
+      "showGlobalTracksAria": "显示全局轨道",
+      "hideGlobalTracksAria": "隐藏全局轨道",
+      "bpm": "BPM",
+      "meterNumeratorAria": "所选拍号分子",
+      "meterDenominatorAria": "所选拍号分母",
+      "keySignatureAria": "所选调号",
+      "majorKeys": "大调",
+      "minorKeys": "小调",
+      "newRecording": "新录音",
+      "midiClipName": "MIDI 片段 {index}",
+      "midiClipMenu": "{name} MIDI 片段命令",
+      "audioClipMenu": "{name} 音频片段命令",
+      "openMidiClip": "在钢琴卷帘中打开",
+      "splitAtPlayhead": "在播放头处分割",
+      "trimStartToPlayhead": "将起点修剪到播放头",
+      "trimEndToPlayhead": "将终点修剪到播放头",
+      "trimClipStart": "修剪 {name} 的起点",
+      "trimClipEnd": "修剪 {name} 的终点",
+      "fadeIn": "调整 {name} 的淡入",
+      "fadeOut": "调整 {name} 的淡出",
+      "resetFades": "重置淡入淡出",
+      "deleteClip": "删除片段",
+      "trackRenameLabel": "{name}；双击重命名；Alt+上/下箭头重新排序",
+      "timelineRulerAria": "时间线标尺",
+      "cycleLaneAria": "循环范围轨道；拖动以创建播放循环",
+      "projectEndAria": "项目结束标记",
+      "projectEndTooltip": "拖动以设置项目结束位置；超出位置的片段会保留",
+      "instrumentLaneAria": "乐器轨；双击空白处或按 Enter 创建 MIDI 片段",
+      "createMidiClipHint": "双击以创建 MIDI 片段",
+      "recordingAria": "正在录音",
+      "resizeMixerDockAria": "调整混音台停靠区大小",
+      "audioLaneAria": "音频轨道区域"
+    },
+    "trackControls": {
+      "ariaLabel": "{name} 混音台快捷控制",
+      "mute": "静音",
+      "muteAria": "静音 {name}",
+      "solo": "独奏",
+      "soloAria": "独奏 {name}",
+      "recordEnable": "启用录音",
+      "armAria": "预备录音 {name}",
+      "monitorAria": "监听 {name}",
+      "inputMonitoring": "输入监听",
+      "inputMonitoringDisabled": "请先选择硬件或应用输入",
+      "freeze": "冻结",
+      "freezeAria": "冻结 {name}",
+      "unfreezeAria": "解冻 {name}",
+      "staleAria": "重新冻结 {name}",
+      "menuLabel": "{name} 轨道头",
+      "freezeMode": "冻结模式",
+      "preFader": "推子前",
+      "sourceOnly": "仅音源",
+      "showFreezeButton": "显示冻结按钮",
+      "modeLocked": "更改冻结模式前请先解冻轨道",
+      "emptyTrack": "冻结前请先添加片段",
+      "systemTrack": "系统轨道不能冻结"
+    },
+    "freeze": {
+      "lockedTitle": "{name} 已冻结",
+      "lockedDescription": "{name} 已冻结。要解冻后才能编辑片段或已烘焙的插件设置吗？",
+      "unfreeze": "解冻"
+    },
+    "trackInspector": {
+      "ariaLabel": "所选轨道检查器",
+      "eyebrow": "检查器",
+      "title": "轨道",
+      "selectedTrack": "所选轨道",
+      "types": {
+        "audio": "音频",
+        "instrument": "乐器"
+      },
+      "identity": {
+        "title": "属性",
+        "name": "名称",
+        "color": "颜色",
+        "type": "类型"
+      },
+      "midi": {
+        "title": "MIDI 输入",
+        "port": "输入端口",
+        "portAria": "MIDI 输入端口",
+        "allInputs": "所有输入",
+        "unknownPort": "未知 MIDI 输入",
+        "missing": "未连接",
+        "missingDescription": "所选 MIDI 输入当前未连接。",
+        "channel": "通道",
+        "channelAria": "MIDI 输入通道",
+        "omni": "全通道",
+        "channelOption": "通道 {channel}",
+        "description": "选择此轨道接收的 MIDI 输入端口与通道。"
+      },
+      "empty": {
+        "title": "选择一条轨道",
+        "description": "在时间线中选择音频轨或乐器轨以查看轨道属性。"
+      }
+    },
+    "notes": {
+      "ariaLabel": "工程与轨道笔记",
+      "eyebrow": "会话笔记",
+      "title": "笔记",
+      "close": "关闭笔记",
+      "tabsAria": "笔记范围",
+      "projectTab": "工程笔记",
+      "trackTab": "轨道笔记",
+      "noTrackTitle": "未选择轨道",
+      "selectTrack": "请选择一条音频轨或乐器轨以查看其笔记。",
+      "emptyProjectTitle": "还没有工程笔记",
+      "emptyProjectDescription": "可在这里记录会话目标、混音决定或交接信息。",
+      "emptyTrackTitle": "还没有轨道笔记",
+      "emptyTrackDescription": "为 {name} 添加录音、音色设计或混音笔记。",
+      "startWriting": "开始记录",
+      "edit": "编辑",
+      "markdownLabel": "Markdown",
+      "editorPlaceholder": "使用 Markdown 编写笔记…",
+      "saveShortcut": "⌘S / Ctrl+S 保存",
+      "cancel": "取消",
+      "save": "保存",
+      "saving": "正在保存…"
+    },
+    "inspector": {
+      "sampleRate": "采样率"
+    },
+    "lanes": {
+      "tempo": "速度",
+      "meter": "拍号",
+      "key": "调号",
+      "positionLabel": "拍",
+      "selected": "已选",
+      "selectedValueAria": "已选 {label} 值",
+      "globalTrackAria": "{label} 全局轨道"
+    },
+    "rename": {
+      "renameAria": "重命名 {name}",
+      "doubleClickTitle": "{name} — 双击重命名"
+    },
+    "clip": {
+      "midiLabel": "{name}，MIDI 片段",
+      "recordingLabel": "录制 {name}",
+      "audioLabel": "音频片段 {name}"
+    },
+    "trackResize": "调整 {name} 轨道高度；当前缩放 {scale} 倍",
+    "globalLane": {
+      "label": "{label} 全局轨道",
+      "eventEditor": "{label} 全局轨道编辑器。双击添加事件。",
+      "pointLabel": "{label} {value}，位置 {position} {unit}",
+      "pointEditor": "{label} 全局轨道编辑器。双击添加控制点。"
+    },
+    "keySignature": {
+      "major": "{tonic} 大调",
+      "minor": "{tonic} 小调"
+    }
+  },
+  "bounce": {
+    "eyebrow": "离线导出",
+    "title": "导出 {output}",
+    "description": "以快于实时的速度渲染此输出。独占导出期间会停止播放。",
+    "sections": {
+      "format": "格式",
+      "channels": "声道",
+      "normalization": "电平",
+      "range": "范围"
+    },
+    "fields": {
+      "format": "文件格式",
+      "sampleRate": "采样率",
+      "bitDepth": "编码",
+      "dither": "抖动",
+      "compression": "压缩等级",
+      "bitrateMode": "码率模式",
+      "bitrate": "码率",
+      "vbrQuality": "VBR 品质",
+      "channels": "声道模式",
+      "normalization": "归一化",
+      "truePeakTarget": "目标（dBTP）",
+      "startBar": "起始小节",
+      "endBar": "结束小节",
+      "includeTail": "包含插件尾音"
+    },
+    "sampleRate": {
+      "project": "工程（{rate} kHz）"
+    },
+    "options": {
+      "off": "关闭"
+    },
+    "channels": {
+      "stereo": "立体声",
+      "mono": "单声道"
+    },
+    "normalization": {
+      "off": "关闭",
+      "overload": "仅过载保护",
+      "truePeak": "真峰值目标"
+    },
+    "monoHelp": "单声道将左右声道各以 −6 dB 安全合并。",
+    "rangeHelp": "小节从 1 开始且首尾均包含；结束点是所选结束小节之后的小节线，最多第 {maximum} 小节。",
+    "tailHelp": "在结束小节后继续渲染混响、延迟及其他效果器的衰减尾音。",
+    "actions": {
+      "cancel": "取消",
+      "close": "关闭导出弹框",
+      "export": "选择位置并导出",
+      "starting": "正在启动导出"
+    },
+    "encodings": {
+      "pcm16": "16 位 PCM",
+      "pcm24": "24 位 PCM",
+      "float32": "32 位浮点"
+    },
+    "defaultFileName": "输出"
+  },
+  "mixer": {
+    "console": {
+      "ariaLabel": "混音台",
+      "title": "混音台",
+      "actions": {
+        "ariaLabel": "混音台操作",
+        "addAudio": "添加音频轨",
+        "addAudioChannel": "添加音频通道",
+        "addAudioLabel": "音频",
+        "addInstrument": "添加乐器轨",
+        "addInstrumentChannel": "添加乐器通道",
+        "addInstrumentLabel": "乐器",
+        "addAux": "添加辅助通道",
+        "addAuxLabel": "辅助",
+        "addOutput": "添加硬件输出",
+        "addOutputLabel": "输出",
+        "undo": "撤销混音台更改",
+        "redo": "重做混音台更改"
+      },
+      "replaceInstrument": {
+        "eyebrow": "乐器插槽",
+        "title": "替换乐器？",
+        "description": "{current} 将被替换为 {next}。",
+        "detail": "先前的组件与控制器状态仍可通过撤销恢复。",
+        "confirm": "替换乐器"
+      },
+      "deleteChannel": {
+        "eyebrow": "混音台路由",
+        "title": "删除通道？",
+        "description": "{name} 通道及其片段将从时间线中移除。媒体资源将保留。",
+        "detail": "此更改会加入工程历史，可以撤销。",
+        "confirm": "删除通道"
+      }
+    },
+    "sections": {
+      "input": "输入",
+      "audioFx": "音频效果",
+      "sends": "发送",
+      "output": "输出",
+      "group": "编组",
+      "automation": "自动化",
+      "pan": "声像",
+      "volume": "音量",
+      "channel": "通道"
+    },
+    "channelKind": {
+      "audio": "音频",
+      "instrument": "乐器",
+      "aux": "辅助",
+      "master": "主输出",
+      "output": "输出"
+    },
+    "channelControls": {
+      "arm": "启用录音 {name}",
+      "recordEnable": "录音启用",
+      "monitor": "监听 {name}",
+      "inputMonitoring": "输入监听",
+      "inputMonitoringDisabled": "请先选择硬件或应用输入",
+      "bounce": "离线导出 {name}",
+      "bounceOutput": "离线导出输出",
+      "mute": "静音 {name}",
+      "solo": "独奏 {name}"
+    },
+    "channelStrip": {
+      "ariaLabel": "{name} {kind} 通道",
+      "noGroup": "无编组",
+      "read": "读取",
+      "channelNameLabel": "{name} 通道名称；双击重命名"
+    },
+    "channelMenu": {
+      "ariaLabel": "{name} 通道菜单",
+      "channelColor": "通道颜色",
+      "colorAria": "{name} 通道颜色",
+      "delete": "删除通道",
+      "deleteAria": "删除 {name}"
+    },
+    "sendSection": {
+      "ariaLabel": "通道发送",
+      "missingOutput": "缺少输出",
+      "missingBus": "缺少总线",
+      "tapPre": "推子前",
+      "tapPost": "推子后",
+      "tapPan": "声像后",
+      "editSend": "编辑发送至 {target}",
+      "header": "发送",
+      "deleteSend": "删除发送至 {target}",
+      "enabled": "启用",
+      "disableSend": "禁用发送",
+      "enableSend": "启用发送",
+      "on": "开",
+      "off": "关",
+      "destination": "目标",
+      "sendTarget": "发送目标",
+      "buses": "总线",
+      "outputs": "输出",
+      "sendPosition": "发送位置",
+      "level": "电平",
+      "levelDb": "{level} dB",
+      "sendLevel": "发送电平",
+      "sendLevelValue": "发送电平（分贝）",
+      "sendLevelFor": "发送至 {target} 的电平",
+      "sendLevelValueFor": "发送至 {target} 的电平值（分贝）",
+      "addSend": "在空槽位添加发送",
+      "noSend": "无发送"
+    },
+    "outputSection": {
+      "hardwareSummary": "硬件 {channels}",
+      "noRoute": "无路由",
+      "outputAria": "{name} 输出",
+      "hardwareRouting": "{name} 硬件输出路由",
+      "hardwareOutput": "硬件输出",
+      "left": "左",
+      "right": "右",
+      "hardwareOutputN": "{name} 硬件输出 {n}",
+      "outputN": "输出 {n}",
+      "global": "全局",
+      "lowLatencyTarget": "将 {name} 设为低延迟监听目标"
+    },
+    "pluginSection": {
+      "ariaLabel": "音频效果",
+      "dropAtSlot": "拖放到效果插槽 {slot}",
+      "pluginState": "{name} 插件 {state}",
+      "openEditor": "打开 {name} 编辑器",
+      "audioMode": "音频模式：{mode}",
+      "bypass": "旁路",
+      "enable": "启用",
+      "bypassPlugin": "{action} {name}",
+      "remove": "移除 {name}",
+      "addEffectTitle": "添加音频效果",
+      "searchEffects": "搜索 VST3 音频效果",
+      "noEffects": "未找到兼容的 VST3 效果。请前往“系统设置 › 插件”重新扫描。",
+      "addEffect": "添加 VST3 音频效果",
+      "noInsert": "无插入"
+    },
+    "instrumentInput": {
+      "ariaLabel": "{name} 乐器输入 {state}",
+      "openEditor": "打开 {name} 乐器编辑器",
+      "audioMode": "音频模式：{mode}",
+      "remove": "移除 {name}",
+      "chooseTitle": "选择乐器",
+      "searchInstruments": "搜索 VST3 乐器",
+      "noInstruments": "未找到兼容的 VST3 乐器。请前往“系统设置 › 插件”重新扫描。",
+      "assign": "分配 VST3 乐器输入"
+    },
+    "inputCapsule": {
+      "inputChannel": "{name} 输入通道",
+      "useMono": "为 {name} 使用单声道输入",
+      "linkStereo": "为 {name} 链接相邻输入为立体声",
+      "stereoLinked": "立体声已链接",
+      "linkStereoTitle": "链接相邻输入为立体声",
+      "hardwareInputs": "硬件输入",
+      "buses": "总线",
+      "applications": "应用程序",
+      "mono": "单声道",
+      "stereo": "立体声",
+      "targetMissing": "目标不存在",
+      "status": {
+        "permissionDenied": "请在“系统设置 → 隐私与安全性 → 系统音频录制”中允许 Heron，然后重启 Heron。",
+        "targetExited": "所选应用已退出。应用重新启动后，请重新选择。",
+        "targetMissing": "所选应用当前不可用。",
+        "ambiguousTarget": "多个应用与保存的目标匹配，请重新选择。",
+        "noStream": "所选应用当前没有输出音频。",
+        "unsupported": "此系统不支持应用音频捕获。",
+        "error": "应用音频捕获发生错误，请重新选择应用以重试。"
+      },
+      "inPrefix": "输入",
+      "busPrefix": "总线"
+    },
+    "inputSection": {
+      "global": "全局",
+      "mixBus": "混音总线"
+    },
+    "pluginPicker": {
+      "vst3": "VST3",
+      "audioPlugins": "音频插件",
+      "searchPlaceholder": "搜索插件",
+      "clearSearch": "清除插件搜索",
+      "addPlugin": "添加 {name}",
+      "builtin": "内置",
+      "noSearchResults": "没有匹配此搜索的插件。",
+      "searchResultCount": "{count} 个匹配的插件",
+      "browseVendor": "浏览 {vendor} 插件",
+      "choosePlugin": "选择 {name}",
+      "modeNotSupported": "此插件不支持 {mode}",
+      "modeSupported": "{label}：{detail}",
+      "unknownVendor": "未知厂商",
+      "unavailable": "插件不可用"
+    },
+    "routeGroups": {
+      "mono": "单声道",
+      "stereo": "立体声",
+      "buses": "总线",
+      "outputs": "输出",
+      "missingOutput": "缺少输出"
+    },
+    "meter": {
+      "maximumAria": "{name} 锁存的推子后最大电平（分贝）",
+      "maximumTitle": "推子后最大峰值：{peak} dB · 点击重置峰值和削波指示",
+      "levelAria": "{name} 推子后电平"
+    },
+    "fader": {
+      "value": "{name} 音量值（分贝）",
+      "edit": "推子：{value} · 双击编辑",
+      "volume": "{name} 音量"
+    },
+    "controls": {
+      "pan": "{name} 声像",
+      "panValue": "{name} 声像值",
+      "quickVolume": "{name} 快速音量",
+      "quickPan": "{name} 快速声像",
+      "quickPanValue": "{name} 快速声像值"
+    },
+    "defaultNames": {
+      "audio": "音频 {index}",
+      "instrument": "乐器 {index}",
+      "aux": "辅助 {index}",
+      "output": "输出 {channels}"
+    }
+  },
+  "plugins": {
+    "failure": {
+      "plugin-rejected": "插件拒绝了音频处理块。",
+      "invalid-output": "插件产生了非有限音频数据。",
+      "host-panic": "插件宿主因内部故障停止了此操作。",
+      "queue-overflow": "插件宿主无法将此操作加入队列。",
+      "stale-generation": "此插件操作属于旧实例。",
+      "host-state": "插件宿主当前状态不允许执行此操作。"
+    },
+    "instrumentSlot": {
+      "retry": "重试乐器"
+    },
+    "pluginSlot": {
+      "move": "移动 {name}",
+      "retry": "重试 {name}"
+    },
+    "audioModeMenu": {
+      "ariaLabel": "选择插件音频模式",
+      "back": "返回插件列表",
+      "chooseMode": "选择音频模式",
+      "notSupported": "此插件不支持 {label}",
+      "supported": "{label}：{detail}",
+      "unavailable": "不可用"
+    },
+    "audioMode": {
+      "mono": {
+        "label": "单声道",
+        "detailInstrument": "1 通道输出",
+        "detailEffect": "1 → 1"
+      },
+      "stereo": {
+        "label": "立体声",
+        "detailInstrument": "2 通道输出",
+        "detailEffect": "2 → 2"
+      },
+      "monoToStereo": {
+        "label": "单声道转立体声",
+        "detail": "1 → 2"
+      },
+      "dualMono": {
+        "label": "双单声道",
+        "detail": "2 × (1 → 1)"
+      }
+    },
+    "sidechain": {
+      "unavailable": "插件或工程已不可用。",
+      "failed": "无法提交侧链路由。",
+      "degraded": "路由已保存，但音频部署处于降级状态。",
+      "shutdown": "应用程序正在退出。"
+    },
+    "compatibility": {
+      "factoryEnumeration": "此模块需要原生 VST3 工厂枚举。",
+      "initialization": "插件初始化失败。",
+      "floatProcessing": "插件不支持 32 位浮点处理。",
+      "instrumentEvents": "乐器需要事件输入及单声道或立体声主输出。",
+      "effectLayout": "效果器需要受支持的单声道或立体声主输入和输出布局。",
+      "instrumentLayout": "乐器不能有主音频输入，且需要一个受支持的主输出。",
+      "effectBuses": "效果器需要各一个受支持的主输入和主输出；支持辅助输入。",
+      "builtinProbe": "内置 VST3 探测失败。",
+      "missingBuiltin": "已安装的套件中缺少内置插件。",
+      "capabilityProbe": "插件能力深度探测失败。",
+      "discovery": "音频插件扫描失败。"
+    }
+  },
+  "pianoRoll": {
+    "dock": {
+      "ariaLabel": "钢琴卷帘编辑器",
+      "noteGrid": "钢琴卷帘音符网格"
+    },
+    "toolbar": {
+      "commands": "钢琴卷帘命令",
+      "tools": "钢琴卷帘工具",
+      "toolSelect": "选择",
+      "toolDraw": "绘制",
+      "toolErase": "擦除",
+      "snap": "吸附",
+      "snapResolution": "音符吸附分辨率",
+      "timeZoom": "钢琴卷帘时间缩放",
+      "zoomTimeOut": "缩小钢琴卷帘时间",
+      "zoomTimeIn": "放大钢琴卷帘时间",
+      "keyZoom": "钢琴卷帘音高缩放",
+      "zoomKeysOut": "缩小钢琴卷帘音高",
+      "zoomKeysIn": "放大钢琴卷帘音高",
+      "editableClips": "可编辑 MIDI 片段",
+      "close": "关闭钢琴卷帘",
+      "closeLabel": "关闭"
+    },
+    "velocityLane": {
+      "header": "力度",
+      "ariaLabel": "力度轨。拖动条块以更改音符力度。",
+      "barLabel": "{clip} 中 {note} 的力度 {velocity}"
+    },
+    "inspector": {
+      "ariaLabel": "所选音符属性",
+      "noteCount": "{count} 个音符",
+      "pitch": "音高",
+      "startTick": "起始 tick",
+      "duration": "时长",
+      "channel": "通道",
+      "velocity": "力度",
+      "release": "释音力度",
+      "quantize": "量化",
+      "quantizeAria": "将所选音符起始量化到吸附网格",
+      "velocityLane": "力度轨",
+      "velocityLaneAria": "切换力度轨",
+      "resolution": "分辨率 1/3840 音符 · 整数 tick"
+    },
+    "snap": {
+      "off": "关 · 1/3840",
+      "1/1": "1/1",
+      "1/2": "1/2",
+      "1/4": "1/4",
+      "1/8": "1/8",
+      "1/16": "1/16",
+      "1/32": "1/32",
+      "1/64": "1/64",
+      "1/2T": "1/2 三连音",
+      "1/4T": "1/4 三连音",
+      "1/8T": "1/8 三连音",
+      "1/16T": "1/16 三连音",
+      "1/32T": "1/32 三连音",
+      "1/64T": "1/64 三连音"
+    },
+    "gridAria": "钢琴卷帘音符网格",
+    "keyboardAria": "钢琴键盘",
+    "noteLabel": "{pitch}，起点 {start}，时长 {duration}，力度 {velocity}，{clip}"
+  },
+  "midiImport": {
+    "eyebrow": "MIDI 导入",
+    "title": "导入 MIDI",
+    "defaultFileName": "导入 MIDI 文件",
+    "unknownTiming": "未知时序",
+    "description": "{fileName} · {timing} · 格式 {format}",
+    "notes": "{count} 个音符",
+    "events": "{count} 个事件",
+    "sequence": "序列 {n}",
+    "targetAria": "{name} 目标",
+    "ignore": "忽略",
+    "newTrack": "新建乐器轨",
+    "instrumentAria": "{name} VST3 乐器",
+    "noInstrument": "未分配乐器",
+    "tempoLegend": "导入 MIDI 的速度",
+    "keepProjectTempo": "保留工程速度轨",
+    "keepProjectTempoDetail": "将 MIDI 放置在播放头处，并跟随当前工程速度轨。",
+    "importMidiTempo": "将 MIDI 速度导入工程",
+    "importMidiTempoDetail": "从 tick 0 开始，并用 MIDI 速度映射替换工程速度轨。",
+    "import": "导入 MIDI",
+    "importing": "正在导入 MIDI",
+    "defaultTrackName": "MIDI 轨道 {index}"
+  },
+  "midiSettings": {
+    "input": {
+      "page": "输入与同步",
+      "title": "MIDI 输入与外部时钟",
+      "description": "将控制器连接到乐器轨道，校正输入时序，并可选择跟随一个外部 MIDI 时钟源。",
+      "monitor": "监控",
+      "clockStatus": "时钟状态",
+      "clockStatusDescription": "实时显示所选时钟源的同步状态。关闭外部同步时使用内部时钟。",
+      "transport": "走带控制",
+      "externalClock": "外部时钟",
+      "externalClockDescription": "播放和录音将等待开始或继续消息。时钟丢失后将按原速度继续运行 500 毫秒，然后暂停。",
+      "followClock": "跟随外部 MIDI 时钟",
+      "followClockDescription": "使用所选输入的时序和走带控制消息。",
+      "clockSource": "时钟源",
+      "clockSourceDescription": "仅此端口可控制速度和走带同步。",
+      "clockSourceAria": "MIDI 时钟源",
+      "noClockSource": "无时钟源",
+      "timing": "时序",
+      "offsets": "输入偏移",
+      "offsetsDescription": "在将 MIDI 事件映射到工程帧和时钟刻度之前，为各端口应用正负时序校正。",
+      "applyError": "无法应用 MIDI 设置",
+      "applying": "正在应用 MIDI 设置",
+      "apply": "应用 MIDI 设置",
+      "unsaved": "有未保存的 MIDI 输入更改",
+      "upToDate": "MIDI 输入设置已保存",
+      "noPorts": "无 MIDI 输入端口",
+      "noPortsDescription": "连接 MIDI 设备以配置录音和控制的时序校正。",
+      "offsetAria": "{name} 时序偏移（毫秒）",
+      "missingPort": "{name} — 缺失"
+    },
+    "sync": {
+      "title": "MIDI 时钟",
+      "tempo": "速度",
+      "jitter": "抖动",
+      "lastClock": "距上次时钟",
+      "dropped": "已丢弃",
+      "events": "个事件",
+      "internal": "内部时钟",
+      "waiting": "等待时钟",
+      "locking": "正在锁定",
+      "locked": "已锁定",
+      "freewheel": "自由运行",
+      "lost": "时钟丢失",
+      "transport": "Heron 走带控制",
+      "external": "外部 MIDI 时钟"
+    },
+    "controls": {
+      "page": "控制",
+      "title": "硬件控制映射",
+      "description": "将硬件控件映射到 Heron 命令、按顺序排列的混音器通道和稳定的插件参数。",
+      "mapping": "映射",
+      "assignments": "控制分配",
+      "assignmentsDescription": "映射按硬件地址分组。一个地址可有意控制多个操作。",
+      "response": "响应",
+      "profiles": "变换配置",
+      "profilesDescription": "调整绝对值控件的响应曲线和相对值编码器的速度，无需运行公式或脚本。",
+      "plugins": "插件",
+      "aliases": "控制别名",
+      "aliasesDescription": "为工程插件指定稳定的小写名称，使映射在插槽移动后仍然有效。",
+      "deviceRequired": "必须填写设备 ID 和显示名称。",
+      "channelRange": "通道必须在 1 到 16 之间。",
+      "numberRange": "消息编号必须在 0 到 127 之间。",
+      "noteTargets": "音符开启消息仅支持命令和静音／独奏切换。",
+      "noteAbsolute": "音符开启消息不能设置静音／独奏的绝对状态。",
+      "relativeTargets": "相对值输入仅支持连续参数目标。",
+      "aliasRequired": "必须填写小写控制别名和稳定的参数键。",
+      "copyName": "{name} 副本"
+    },
+    "mapping": {
+      "listenAgain": "重新监听",
+      "live": "实时",
+      "monitor": "MIDI 输入监控",
+      "raw": "原始值",
+      "delta": "有符号增量",
+      "rate": "事件频率",
+      "appliedDelta": "应用增量",
+      "hardware": "硬件消息",
+      "deviceName": "设备名称",
+      "deviceId": "设备 ID",
+      "deviceIdDescription": "设备重新连接时使用的稳定标识符。",
+      "channel": "通道",
+      "message": "消息",
+      "number": "编号",
+      "inputMode": "输入模式",
+      "decoder": "解码方式",
+      "twosComplement": "二进制补码",
+      "binaryOffset": "二进制偏移",
+      "target": "目标",
+      "targetType": "目标类型",
+      "applicationCommand": "应用命令",
+      "mixerPosition": "混音器位置",
+      "mixerPositionDescription": "使用当前标准控制顺序。",
+      "parameter": "参数",
+      "gain": "增益",
+      "pan": "声像",
+      "mute": "静音",
+      "solo": "独奏",
+      "behavior": "行为",
+      "booleanBehavior": "静音或独奏行为",
+      "alias": "控制别名",
+      "aliasDescription": "分配给插件的小写别名。",
+      "parameterKey": "参数键",
+      "profile": "变换配置",
+      "defaultProfile": "目标默认配置",
+      "cancel": "取消",
+      "save": "保存映射",
+      "controlChange": "控制器变化",
+      "noteOn": "音符开启",
+      "absolute": "绝对值",
+      "relative": "相对值",
+      "command": "命令",
+      "mixer": "混音器",
+      "plugin": "插件",
+      "toggle": "切换",
+      "listening": "正在监听 MIDI…",
+      "manualAddress": "手动地址",
+      "learnHint": "操作旋钮、推子、按钮或琴键",
+      "address": "通道 {channel} · {message} {number}",
+      "note": "音符",
+      "cc": "CC",
+      "mixerTarget": "混音器 {index} · {parameter}",
+      "addressCount": "{count} 个硬件地址",
+      "learn": "学习或添加映射",
+      "fanout": "一条 MIDI 消息将执行下方的所有映射。",
+      "transformed": "· 已变换",
+      "remove": "移除",
+      "empty": "无控制映射",
+      "emptyDescription": "操作硬件控件以学习其地址，然后选择它要控制的目标。",
+      "learnFirst": "学习首个映射",
+      "connected": "已连接",
+      "disconnected": "已断开",
+      "missing": "缺失",
+      "shared": "{count} 个操作共用此控件",
+      "removeTarget": "移除 {target}"
+    },
+    "profiles": {
+      "duplicate": "复制配置",
+      "edit": "编辑",
+      "draft": "草稿",
+      "name": "配置名称",
+      "baseStep": "基础归一化步长",
+      "baseStepDescription": "应用加速前，编码器每增加一步对应的变化量。",
+      "eventRate": "事件数／秒",
+      "multiplier": "倍数",
+      "addPoint": "添加加速点",
+      "save": "保存配置",
+      "absoluteCurve": "绝对值曲线",
+      "relativeAcceleration": "相对值加速",
+      "builtin": "内置",
+      "custom": "自定义",
+      "absoluteTransform": "绝对值变换",
+      "relativeTransform": "相对值变换",
+      "untitled": "未命名配置",
+      "rateAria": "加速点 {index} 事件频率",
+      "multiplierAria": "加速点 {index} 倍数",
+      "linear": "线性",
+      "dawFader": "DAW 推子",
+      "reverseLinear": "反向线性",
+      "relativeNormal": "相对值标准",
+      "relativeFine": "相对值精细"
+    },
+    "alias": {
+      "save": "保存",
+      "browser": "参数浏览器",
+      "empty": "无可用的工程插件",
+      "emptyDescription": "打开工程以分配稳定别名并浏览可自动化的参数。未打开工程时仍可编辑已有的别名映射。",
+      "choose": "选择可自动化的参数…",
+      "open": "打开插件参数以浏览",
+      "aria": "{name} 控制别名"
+    },
+    "curve": {
+      "xLabel": "MIDI 输入 0–127",
+      "yLabel": "归一化输出",
+      "input": "输入",
+      "output": "输出",
+      "shape": "形状",
+      "amount": "强度",
+      "exponential": "指数",
+      "logarithmic": "对数",
+      "sCurve": "S 形曲线",
+      "step": "阶跃",
+      "split": "拆分末段",
+      "remove": "移除末段",
+      "start": "曲线起点",
+      "end": "曲线终点",
+      "boundary": "第 {index} 段与第 {next} 段的边界",
+      "segmentEnd": "第 {index} 段终点",
+      "segmentStart": "第 {index} 段起点",
+      "inputStart": "第 {index} 段输入起点",
+      "inputEnd": "第 {index} 段输入终点",
+      "outputStart": "第 {index} 段输出起点",
+      "outputEnd": "第 {index} 段输出终点",
+      "segmentShape": "第 {index} 段形状",
+      "segmentAmount": "第 {index} 段强度",
+      "label": "可编辑响应曲线",
+      "instructions": "拖动控制点，或聚焦后使用方向键。按住 Shift 进行微调。Home 和 End 将输出设为最小值和最大值。",
+      "hint": "拖动控制点以调整响应曲线。",
+      "valueText": "输入 {input}，输出 {output}"
+    },
+    "navigation": {
+      "inputDescription": "端口、时序和 MIDI 时钟",
+      "controls": "MIDI 控制",
+      "controlsDescription": "硬件映射和变换曲线"
+    }
+  },
+  "rendererErrors": {
+    "projectSettings": "无法保存工程设置。",
+    "waveformUnavailable": "波形不可用",
+    "waveformLoading": "正在加载波形",
+    "effectGraph": "音频运行时未返回处理图。",
+    "queryBackends": "无法查询 CPAL 后端。",
+    "enumerateDevices": "CPAL 设备枚举失败。",
+    "benchmark": "无法完成音频性能测试。",
+    "resetClipping": "无法重置混音器削波指示。",
+    "restoreLifecycle": "无法恢复原生生命周期状态。",
+    "engineUnavailable": "原生引擎不可用",
+    "projectChange": "无法应用工程更改。",
+    "mixerPreview": "混音器预览失败。",
+    "recordingDependencies": "录音所需依赖不可用。",
+    "missingVst3": "保存的 VST3 模块缺失。",
+    "selectChannel": "请先选择音频、乐器、总线或输出通道。",
+    "reorderEffects": "仅效果器插入插槽可以重新排序。",
+    "instrumentTrack": "乐器只能分配给乐器轨道。",
+    "staleParameter": "插件参数键已失效。",
+    "parameterQueueFull": "插件参数队列已满。",
+    "stalePlugin": "插件句柄已失效。",
+    "effectMode": "请为此插入位置选择 {width} 输入的效果器模式。",
+    "validEffectMode": "请为此插入位置选择有效的输入效果器模式。",
+    "waveformDescription": "波形，{channels} 个声道，{frames} 帧",
+    "unsupportedSavedLayout": "此 VST3 已不再支持保存的 {mode} 布局。"
+  },
+  "pluginAnalysis": {
+    "eqFit": {
+      "title": "参数均衡器拟合",
+      "open": "EQ 拟合",
+      "openFailed": "无法更新 EQ 拟合窗口。请重新选择路径或重试打开。",
+      "contextUnavailable": "请在 线性幅度视图中选择单一路径，再打开 EQ 拟合。若报告已过期，请重新分析。",
+      "windowUnavailable": "分析数据源不可用，拟合已停止。请重试连接。",
+      "windowActionFailed": "未能完成窗口操作，请重试。",
+      "retry": "重试",
+      "chain": "EQ 拟合链路",
+      "chooseChain": "选择一条链路",
+      "quota": "EQ 配额",
+      "run": "拟合 EQ",
+      "again": "重新拟合",
+      "running": "正在拟合…",
+      "cancel": "取消拟合",
+      "cancelled": "拟合已取消，可以重新开始。",
+      "result": "EQ 拟合结果",
+      "fitted": "拟合 EQ",
+      "overallGain": "整体增益",
+      "rms": "RMS 误差",
+      "maximum": "最大误差",
+      "baseline": "仅增益 RMS",
+      "elapsed": "拟合耗时",
+      "used": "已使用 {used} / {quota} 个 EQ。整体增益不占用配额。",
+      "parameters": "拟合 EQ 参数",
+      "preset": "Heron EQ 预置",
+      "presetHelp": "复制此 JSON，在新的零延迟 Heron EQ 的 ⋯ 菜单中选择“Paste bands”，再单独将输出设为整体增益；无频段的拟合只需设置整体增益。Heron 随工程保存这些设置。",
+      "filter": "滤波器",
+      "frequency": "频率",
+      "gain": "增益",
+      "flat": "仅整体增益已足够，无需 EQ 滤波器。",
+      "residual": "残差（测量值 − 拟合值）",
+      "convention": "仅拟合报告采样率下的幅度。Q 使用 RBJ alpha = sin(ω) / (2Q)，搁架滤波器也相同（Q 不是搁架斜率 S）。误差对各测量频点等权计算。窄共振峰可能无法分辨；不会重现相位、延迟和非线性。有界搜索得到近似解，不保证全局最优。",
+      "types": {
+        "Bell": "钟形",
+        "LowShelf": "低搁架",
+        "HighShelf": "高搁架"
+      },
+      "unavailable": {
+        "difference": "请选择链路视图以拟合测得的响应。差值曲线不支持拟合。",
+        "stale": "链路或测量设置已更改。请重新分析后再拟合。",
+        "choose-path": "请在上方选择单一信号路径。L + R 显示两条路径，不能作为一条响应拟合。",
+        "choose-chain": "请选择要拟合的链路。",
+        "missing-path": "所选链路中没有此信号路径。",
+        "invalid-quota": "请输入 1 到 24 之间的整数 EQ 配额。",
+        "invalid-measurement": "测量质量数据无效，请重新分析。",
+        "truncated-tail": "测得的尾音被截断。请增加尾音时长并重新分析后再拟合。",
+        "unstable-response": "重复测量的差异超过 10%，无法给出稳定的 EQ 近似。"
+      },
+      "errors": {
+        "invalid-input": "频率采样点或采样率无效，请重新分析。",
+        "no-signal": "此路径未测得可靠信号，无法拟合 EQ。",
+        "unreliable-data": "响应的有效采样点不足、频率范围过窄，或含有测量下限值，无法拟合 EQ。",
+        "worker-failed": "拟合未能完成，请重试。"
+      },
+      "warnings": {
+        "cross-channel": "这是跨声道幅度的近似。单一 EQ 链路无法重现其路由、极性或相位。",
+        "noise-present": "激励前检测到输出噪声。采样点没有各频率的置信度估计，请仔细检查拟合结果。",
+        "repeat-variation": "重复测量的差异超过 1%。拟合可能包含时变行为或测量噪声。",
+        "low-level": "测得的响应很弱，拟合可能描述噪声而非稳定的传递响应。",
+        "limited-range": "测量仅覆盖有限频率范围，范围之外的行为未知。",
+        "rough-response": "测量曲线不规则。噪声、时变行为或此 EQ 模型之外的特征可能影响拟合。",
+        "poor-fit": "剩余误差较大。增加 EQ 数量可能有帮助，但这些滤波器类型也可能无法表达此响应。",
+        "parameter-bound": "某个拟合参数达到搜索边界，误差可能受到允许范围的限制。",
+        "narrow-feature": "测量频率网格可能无法充分分辨拟合中的窄特征，请使用更密集的测量进行验证。"
+      }
+    },
+    "analysis": "分析报告",
+    "level": "扫频输入电平",
+    "sampleRate": "采样率",
+    "blockSize": "处理块大小",
+    "startHz": "起始频率",
+    "endHz": "结束频率",
+    "sweepTime": "扫频时长",
+    "tailTime": "稳定／尾音时长",
+    "automatic": "自动分析",
+    "analyze": "分析",
+    "cancel": "取消",
+    "stale": "结果已过期。",
+    "loading": "正在打开 Plugin Analysis…",
+    "signalPath": "输入 → 输出",
+    "channel": "声道",
+    "compensate": "补偿实测延迟",
+    "frequency": "频率响应",
+    "phase": "相位",
+    "impulse": "脉冲响应",
+    "amplitude": "幅度",
+    "harmonicResponse": "H2–H8 响应",
+    "frequencyScale": "频率轴刻度",
+    "magnitudeScale": "泛音幅度刻度",
+    "scaleLinear": "Linear（线性）",
+    "scaleLog": "Log（对数）",
+    "magnitudeLinear": "线性（基波百分比）",
+    "magnitudeLog": "对数（dBc）",
+    "nonlinearity": "静态非线性",
+    "modelFilter": "线性滤波响应",
+    "modelImpulse": "线性滤波脉冲",
+    "validation": "独立信号验证",
+    "observed": "实测",
+    "predicted": "模型预测",
+    "input": "输入",
+    "output": "输出",
+    "validationError": "拟合误差：{error}%",
+    "reportedLatency": "插件报告延迟",
+    "blockTime": "平均处理耗时",
+    "cpuBudget": "P99 音频预算占用",
+    "deadlineMisses": "超过预算的处理块",
+    "workspaceMemory": "分析内存估算",
+    "loadedMemory": "加载后内存变化",
+    "peakMemory": "峰值内存变化",
+    "retainedMemory": "关闭后内存变化",
+    "tabs": {
+      "linear": "线性分析",
+      "harmonics": "泛音",
+      "model": "Hammerstein",
+      "performance": "性能",
+      "distortion": "失真",
+      "oscilloscope": "示波器",
+      "dynamics": "动态"
+    },
+    "failures": {
+      "invalid-settings": "测量设置无效，或插件报告延迟超过采集窗口。请增加尾音时长。",
+      "missing-processor": "效果器不可用，请移除或重试。",
+      "processor-rejected": "插件拒绝处理信号。",
+      "invalid-output": "插件输出的音频无效，请调整设置或移除插件。",
+      "cancelled": "分析已取消。",
+      "worker-unavailable": "分析暂时不可用，请重试。",
+      "busy": "另一项分析正在运行，请等待其完成后重试。",
+      "missing-job": "此次分析已不可用，请重新分析。",
+      "prepare-failed": "无法准备插件状态或打开编辑器。请重试或移除效果器。",
+      "cleanup-failed": "分析已停止，请重启 Heron 后继续。",
+      "state-changed": "效果器已修改，将重新分析。",
+      "catalog-unavailable": "无法刷新插件列表，请重新扫描。"
+    },
+    "title": "插件分析",
+    "thd": "THD (H2–H8)",
+    "percentiles": "P95 / P99 / 最高",
+    "latencyValue": "{samples} 个采样 · {ms} ms",
+    "units": {
+      "db": "dB",
+      "dbc": "dBc",
+      "dbfs": "dBFS",
+      "mib": "MiB"
+    },
+    "inserts": "音频效果",
+    "rescan": "重新扫描",
+    "samples": "采样",
+    "conditions": "{rate} kHz · {block} {samples}",
+    "measurementSettings": "测量设置",
+    "magnitude": "幅度",
+    "responseView": "响应视图",
+    "bothChannels": "L + R",
+    "store": "保留曲线",
+    "clear": "清除",
+    "stored": "已保留",
+    "spectrum2d": "二维扫频频谱",
+    "orders1d": "一维泛音响应",
+    "harmonicView": "泛音视图",
+    "sweepScale": "扫频",
+    "colorRange": "能量",
+    "colorMinimum": "色阶下限",
+    "colorMaximum": "色阶上限",
+    "spectrumNote": "实测输出：横轴为时间，纵轴为频率，颜色为 dBFS 能量。基波上方的线条显示泛音，折返的线条可能表示 aliasing。Linear 和 Log 使用分别测量的扫频结果。",
+    "modelView": "模型视图",
+    "distortion": "失真",
+    "toneFrequency": "测试频率",
+    "modelOrder": "模型阶数",
+    "thdValue": "THD",
+    "thdPlusNoise": "THD+N",
+    "imd": "互调失真",
+    "orderResponse": "各阶响应",
+    "orderLabel": "第 {order} 阶",
+    "imdTones": "60 / 7000 Hz",
+    "channelMode": "声道模式",
+    "leftRight": "L/R",
+    "midSide": "M/S",
+    "time": "时域",
+    "waveshaping": "波形整形",
+    "waveSine": "正弦",
+    "waveSquare": "方波",
+    "waveSaw": "锯齿",
+    "waveTriangle": "三角",
+    "delaySamples": "显示延迟",
+    "waveform": "波形",
+    "displayMode": "显示",
+    "ramp": "电平扫描",
+    "attackRelease": "启动／释放",
+    "dynamicsView": "动态视图",
+    "inputLevel": "输入电平",
+    "outputLevel": "输出电平",
+    "chain": "实验链",
+    "chain1": "实验链 1",
+    "chain2": "实验链 2",
+    "compareChains": "比较实验链",
+    "repeat": "循环测量",
+    "comparisonDisplay": "比较显示",
+    "compare_parallel": "1 {'|'} 2",
+    "compare_difference": "1 − 2",
+    "compare_primary": "实验链 1",
+    "compare_comparison": "实验链 2",
+    "excitation": "线性分析激励",
+    "excitation_sweep": "扫频",
+    "excitation_delta": "脉冲",
+    "excitation_random": "白噪声",
+    "quality": "FFT 大小",
+    "speed": "处理速度",
+    "speed_realtime": "实时",
+    "speed_x2": "2×",
+    "speed_x4": "4×",
+    "speed_ultra": "最高速度",
+    "fundamental": "基波增益",
+    "rampStart": "扫描起点",
+    "rampEnd": "扫描终点",
+    "rampStep": "扫描步长",
+    "rampDuration": "每档时长",
+    "segmentLevel": "第 {segment} 段电平",
+    "segmentDuration": "第 {segment} 段时长",
+    "blockPerformance": "不同处理块大小的耗时",
+    "levelShort": "电平",
+    "status": {
+      "idle": "暂无结果",
+      "debouncing": "排队中",
+      "running": "正在测量",
+      "complete": "已是最新",
+      "cancelled": "已取消",
+      "failed": "失败",
+      "quarantined": "已停止"
+    },
+    "phases": {
+      "preparing": "准备插件",
+      "linear": "线性响应",
+      "harmonics": "泛音",
+      "model": "Hammerstein 模型",
+      "performance": "性能"
+    },
+    "progress": "分析进度",
+    "emptyTitle": "尚无测量结果",
+    "emptyDescription": "分析实验链后，结果将显示在这里。",
+    "measuringTitle": "正在测量…",
+    "show": "显示",
+    "settingsSections": {
+      "engine": "引擎",
+      "sweep": "线性扫频",
+      "tone": "失真",
+      "model": "Hammerstein"
+    },
+    "closeSettings": "关闭测量设置"
+  },
+  "onboarding": {
+    "title": "欢迎使用 Heron",
+    "description": "开始创作前，先设置适合你的工作环境。",
+    "changeLater": "你可以随时在系统设置中更改这些选项。",
+    "continue": "继续",
+    "saveAndRestart": "保存并重启",
+    "restarting": "设置已保存，正在重启 Heron…",
+    "restartDeferred": "设置已保存。Heron 尚未重启，崩溃报告将在下次启动时生效。完成当前工作后可重试重启，也可暂时继续。",
+    "retryRestart": "重试重启",
+    "restartLater": "暂时继续",
+    "retry": "重试",
+    "saveError": "未能保存你的选择，请重试。",
+    "loadError": "未能加载设置，请重试。"
+  },
+  "recording": {
+    "defaultName": "录音 {name}",
+    "assetName": "录音 {name} {date}.bwf",
+    "instrument": "乐器"
+  }
+}

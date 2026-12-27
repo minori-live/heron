@@ -195,6 +195,10 @@ impl Shell {
             let editing_studio =
                 !live && shell.tab.get() == Tab::Arrange && shell.studio.current_path().is_some();
             for &(id, label, default) in COMMANDS {
+                // NSH adds the desktop's standard Quit item itself.
+                if id == "application.quit" && shell.shortcuts.get(id, default).is_empty() {
+                    continue;
+                }
                 let clip_command = matches!(
                     id,
                     "edit.cut"
@@ -263,6 +267,20 @@ impl Shell {
                 edit.push(MenuItem::submenu(message("Text"), text_actions));
             } else {
                 edit.extend(text_actions);
+            }
+            if editing_studio {
+                let panels = shell.studio.panels;
+                let count_in = shell.studio.count_in;
+                view.push(
+                    MenuItem::new(message("Inspector"))
+                        .checked(panels.inspector.get())
+                        .on_select(move || panels.inspector.update(|open| *open = !*open)),
+                );
+                transport.push(
+                    MenuItem::new(message("Count-in"))
+                        .checked(count_in.get())
+                        .on_select(move || count_in.update(|enabled| *enabled = !*enabled)),
+                );
             }
             if !transport.is_empty() {
                 view.push(MenuItem::submenu(message("Transport"), transport));

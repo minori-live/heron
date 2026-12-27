@@ -60,41 +60,56 @@ pub(super) fn slot(s: Rc<Session>, state: &Snapshot, ch: &Channel) -> AnyElement
     let route = surface::input_button(label.clone(), label, move || {
         let s = s.clone();
         let id = id.clone();
-        let input = input.clone();
-        let mut menu = view().gap_1();
-        for stereo in [false, true] {
-            let s = s.clone();
-            let id = id.clone();
-            let input = input.clone();
-            menu = menu.child(surface::menu_slot(
-                message(if stereo { "Stereo" } else { "Mono" }),
-                move || {
-                    scroll()
-                        .max_h(px(280.))
-                        .child(
-                            view().gap_1().child(
-                                (1..=32 - u16::from(stereo))
-                                    .step_by(if stereo { 2 } else { 1 })
-                                    .map(|first| {
-                                        let edit = s.clone();
-                                        let id = id.clone();
-                                        let updated = TrackInput {
-                                            first,
-                                            stereo,
-                                            application: None,
-                                            ..input.clone()
-                                        };
-                                        surface::slot(input_label(&updated), move || {
-                                            edit.edit(Edit::Input(id.clone(), updated.clone()))
-                                        })
-                                    })
-                                    .collect::<Vec<_>>(),
-                            ),
-                        )
-                        .into_element()
-                },
-            ))
+        let query = signal(String::new());
+        let mut sources = Vec::new();
+        for stereo in [input.stereo, !input.stereo] {
+            for first in (1..=32 - u16::from(stereo)).step_by(if stereo { 2 } else { 1 }) {
+                sources.push(TrackInput {
+                    first,
+                    stereo,
+                    application: None,
+                    ..input.clone()
+                });
+            }
         }
+        let items = sources
+            .iter()
+            .enumerate()
+            .map(|(index, source)| {
+                let format = message(if source.stereo { "Stereo" } else { "Mono" });
+                let label = input_label(source);
+                let selected = input.application.is_none()
+                    && input.first == source.first
+                    && input.stereo == source.stereo;
+                nsh_base::CommandItem::new(index.to_string(), label)
+                    .keywords([format])
+                    .checked(selected)
+            })
+            .collect::<Vec<_>>();
+        let edit = s.clone();
+        let channel = id.clone();
+        let mut menu = view().gap_1().child(
+            heron_native_ui::search::menu(message("Search inputs"), query, move || items.clone())
+                .empty(
+                    text(move || {
+                        crate::i18n::formatted(
+                            "No results for “{query}”",
+                            &[("query", query.get())],
+                        )
+                    })
+                    .p(px(8.))
+                    .text_size(px(12.))
+                    .text_color(rgb(palette().muted)),
+                )
+                .on_select(move |key: &SharedString| {
+                    if let Ok(index) = key.parse::<usize>()
+                        && let Some(source) = sources.get(index)
+                    {
+                        surface::close_popup();
+                        edit.edit(Edit::Input(channel.clone(), source.clone()));
+                    }
+                }),
+        );
         if cfg!(any(windows, target_os = "macos")) {
             let selected = id.clone();
             menu = menu.child(surface::menu_slot(

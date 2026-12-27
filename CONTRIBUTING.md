@@ -47,10 +47,11 @@ Fill in the repository pull request template, and:
 - Complete the governance review in the pull request template, using `N/A` only
   with a short reason.
 - Match existing style and architecture; do not drive-by reformat unrelated code.
-- Keep Electron IPC, UI work, filesystem access, allocation, and blocking
-  synchronization out of real-time audio callbacks.
-- Do not cross the renderer / native boundary incorrectly: the renderer talks
-  only through the typed `window.heron` preload API.
+- Keep UI work, filesystem access, allocation and blocking synchronization
+  out of real-time audio callbacks.
+- Expose native components through the typed NSH registry. Keep project
+  handles and plug-in instances in Rust. Run `mise run check:native-ui` after
+  changing a component API or the TSX view.
 - Ensure submissions are compatible with the
   [GNU General Public License v3.0](LICENSE). Do not paste code of unknown
   origin or with a conflicting license.
@@ -94,9 +95,9 @@ prefer a second reviewer who knows the affected subsystem before merge—
 especially for high-risk areas:
 
 - Real-time audio callbacks and lock-free in-process native paths
-- `unsafe` Rust, FFI, and native addon boundaries
+- `unsafe` Rust, FFI, and native window boundaries
 - Device and driver integration
-- Security-sensitive surface (preload API, IPC validation, plug-in hosting)
+- Security-sensitive surfaces such as file parsing, updates and plug-in hosting
 
 Tests generated or extended by AI must be checked by a human. Green CI is not
 sufficient if assertions miss the real requirement or quietly weaken coverage.

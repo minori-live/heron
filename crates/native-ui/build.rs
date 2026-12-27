@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, env, fmt::Write, fs, path::PathBuf};
 
-const CSS: &str = "../../packages/ui/src/styles/tokens.css";
-const DOMAIN: &str = "../../packages/ui/src/styles/domain-palette.css";
+const CSS: &str = "../../assets/styles/tokens.css";
+const DOMAIN: &str = "../../assets/styles/domain-palette.css";
 const ROLES: &[(&str, &str)] = &[
     ("daw_meter_well", "daw-meter-well"),
     ("daw_meter_safe", "daw-meter-safe"),
@@ -12,6 +12,14 @@ const ROLES: &[(&str, &str)] = &[
     ("daw_surface", "daw-surface"),
     ("daw_raised", "daw-surface-raised"),
     ("daw_canvas", "daw-canvas"),
+    ("emphasis", "color-emphasis"),
+    ("emphasis_hover", "color-emphasis-hover"),
+    ("emphasis_text", "color-emphasis-text"),
+    ("danger", "color-danger"),
+    ("danger_text", "color-danger-text"),
+    ("danger_hover", "color-danger-hover"),
+    ("warning_fill", "color-warning"),
+    ("action_text", "color-action-text"),
     ("action_hover", "color-action-hover"),
     ("daw_text", "daw-text"),
     ("meter_well", "daw-meter-well"),
@@ -27,10 +35,24 @@ const ROLES: &[(&str, &str)] = &[
     ("face_empty", "domain-face-empty-fill"),
     ("face_empty_edge", "domain-face-empty-border"),
     ("face_empty_ink", "domain-face-empty-ink"),
+    ("face_send_top", "domain-face-send-top"),
+    ("face_send_bottom", "domain-face-send-bottom"),
+    ("face_send_edge", "domain-face-send-border"),
+    ("face_send_ink", "domain-face-send-ink"),
     ("face_audio_top", "domain-face-audio-top"),
     ("face_audio_bottom", "domain-face-audio-bottom"),
     ("face_audio_edge", "domain-face-audio-border"),
+    ("face_instrument_top", "domain-face-instrument-top"),
     ("face_instrument", "domain-face-instrument-bottom"),
+    ("face_instrument_edge", "domain-face-instrument-border"),
+    ("face_bypassed_top", "domain-face-bypassed-top"),
+    ("face_bypassed_bottom", "domain-face-bypassed-bottom"),
+    ("face_bypassed_edge", "domain-face-bypassed-border"),
+    ("face_bypassed_ink", "domain-face-bypassed-ink"),
+    ("face_failed_top", "domain-face-failed-top"),
+    ("face_failed_bottom", "domain-face-failed-bottom"),
+    ("face_failed_edge", "domain-face-failed-border"),
+    ("face_failed_ink", "domain-face-failed-ink"),
     ("face_neutral", "domain-face-neutral-bottom"),
     ("face_neutral_edge", "domain-face-neutral-border"),
     ("lane", "daw-lane"),
@@ -45,6 +67,8 @@ const ROLES: &[(&str, &str)] = &[
     ("wave_peak", "domain-waveform-peak"),
     ("wave_guide", "domain-waveform-guide"),
     ("clip_body", "domain-clip-body-top"),
+    ("clip_bottom", "domain-clip-body-bottom"),
+    ("clip_ink", "domain-clip-ink"),
     ("canvas", "color-canvas"),
     ("sunken", "color-canvas-subtle"),
     ("workspace", "daw-workspace"),

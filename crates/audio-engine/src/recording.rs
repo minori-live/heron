@@ -717,7 +717,7 @@ mod tests {
         assert_eq!(snapshot.channels, 2);
         assert_eq!(snapshot.frame_count, (WAVEFORM_BASE_FRAMES + 1) as i64);
         assert_eq!(snapshot.bucket_count, 2);
-        let peaks = decode_peaks(snapshot.peaks.as_inline().expect("inline peaks"));
+        let peaks = decode_peaks(&snapshot.peaks.bytes);
         assert_eq!(peaks.len(), 8);
         assert_eq!(peaks[0], -0.75);
         assert_eq!(peaks[1], 0.25);
@@ -738,7 +738,7 @@ mod tests {
         let snapshot = waveform.snapshot(0, frames, 1);
         assert_eq!(snapshot.bucket_count, 1);
         assert!(snapshot.frames_per_bucket >= WAVEFORM_BASE_FRAMES as u32);
-        let peaks = decode_peaks(snapshot.peaks.as_inline().expect("inline peaks"));
+        let peaks = decode_peaks(&snapshot.peaks.bytes);
         assert_eq!(peaks, vec![0.5, 0.5]);
     }
 

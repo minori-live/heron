@@ -84,7 +84,7 @@ impl Container {
         owns_display: bool,
     ) -> Result<Self, String> {
         let window = unsafe {
-            // SAFETY: display is live and parent is the registered Electron X11 window.
+            // SAFETY: display is live and parent is the registered X11 window.
             XCreateSimpleWindow(
                 display,
                 parent,
@@ -142,7 +142,7 @@ impl Container {
             );
             // Chromium may create its compositor child after this XEmbed
             // container. Keep the native editor above that sibling when
-            // Electron sends the post-attachment layout.
+            // The host sends the post-attachment layout.
             XRaiseWindow(self.display, self.window);
             XFlush(self.display);
         }

@@ -3,6 +3,7 @@ use super::{
     ActorCommand, ActorRequest, ControlCommand, ControlResult, EmbeddedUiHost, HashMap, HostEvent,
     Instant, clap, queue_background_graph_build, vst3_host_request_payload,
 };
+use heron_dsp_runtime::protocol::ParameterGesture;
 
 impl EmbeddedUiHost {
     /// Drain queued CLAP parameter edits for an instance that no render graph
@@ -509,6 +510,22 @@ impl EmbeddedUiHost {
         };
         let result = match command {
             ActorCommand::Parameter(command) => runtime.apply_parameter_command(command),
+            ActorCommand::Control(ControlCommand::SetPluginParameter {
+                instance_id,
+                parameter_key,
+                value,
+                gesture,
+            }) => {
+                let (result, id) =
+                    runtime.set_keyed_parameter(&instance_id, &parameter_key, value, gesture);
+                if gesture != ParameterGesture::Perform
+                    && let Some(id) = id
+                    && let Some(host) = self.embedded_editor_hosts.get_mut(&instance_id)
+                {
+                    host.parameter_result(runtime, &instance_id, id, gesture, &result);
+                }
+                result
+            }
             ActorCommand::Control(ControlCommand::Ping) => {
                 for (instance_id, latency, tail) in runtime.take_timing_changes() {
                     if let Some(plugin) = self.ara_graph.as_mut().and_then(|graph| {
@@ -564,9 +581,6 @@ impl EmbeddedUiHost {
                 }
                 let (callback_generation, transport_state) = self.audio_engine.heartbeat_snapshot();
                 ControlResult::Heartbeat {
-                    ipc_generation: 0,
-                    tokio_generation: 0,
-                    winit_generation: 0,
                     callback_generation,
                     transport_state,
                 }

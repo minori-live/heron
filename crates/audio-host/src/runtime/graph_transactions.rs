@@ -1,7 +1,7 @@
 use super::{
-    ControlResult, GraphCandidateSnapshot, GraphDeploymentSnapshot, GraphDeploymentStatus,
-    GraphOperationOutcome, GraphOperationSnapshot, GraphTransactionRequest, GraphTransactionValue,
-    IPC_PROTOCOL_VERSION, LiveMixerGraph, ResourceKind, ResourceRef, RpcError, RpcErrorCategory,
+    ControlResult, GRAPH_PROTOCOL_VERSION, GraphCandidateSnapshot, GraphDeploymentSnapshot,
+    GraphDeploymentStatus, GraphOperationOutcome, GraphOperationSnapshot, GraphTransactionRequest,
+    GraphTransactionValue, LiveMixerGraph, ResourceKind, ResourceRef, RpcError, RpcErrorCategory,
     RpcErrorCode, RpcErrorDetails, RpcFailure, RpcMutationOutcome, RpcRequestMeta, RpcResult,
     RpcRetry, RpcSuccess, engine,
 };
@@ -166,7 +166,7 @@ fn graph_protocol_error(meta: &RpcRequestMeta) -> RpcError {
         user_message_key: "errors.protocolMismatch".to_owned(),
         resource: meta.target.clone(),
         details: Some(RpcErrorDetails::ProtocolMismatch {
-            expected_version: IPC_PROTOCOL_VERSION,
+            expected_version: GRAPH_PROTOCOL_VERSION,
             received_version: Some(meta.protocol_version),
         }),
     }
@@ -269,7 +269,7 @@ pub(super) fn validate_graph_meta(
     helper_epoch: &str,
     requires_mutation: bool,
 ) -> Result<ValidatedGraphMeta, Box<RpcError>> {
-    if meta.protocol_version != IPC_PROTOCOL_VERSION {
+    if meta.protocol_version != GRAPH_PROTOCOL_VERSION {
         return Err(Box::new(graph_protocol_error(meta)));
     }
     let Some(engine) = meta.target.clone() else {
@@ -428,7 +428,7 @@ mod tests {
 
     fn meta() -> RpcRequestMeta {
         RpcRequestMeta {
-            protocol_version: IPC_PROTOCOL_VERSION,
+            protocol_version: GRAPH_PROTOCOL_VERSION,
             request_id: "request-1".to_owned(),
             target: Some(resource(ResourceKind::AudioEngine, "42", 1)),
             expected_revision: Some(7),
@@ -507,7 +507,7 @@ mod tests {
         assert_eq!(validated.operation_id.as_deref(), Some("operation-1"));
 
         let mut invalid = valid.clone();
-        invalid.protocol_version = IPC_PROTOCOL_VERSION + 1;
+        invalid.protocol_version = GRAPH_PROTOCOL_VERSION + 1;
         assert_eq!(
             validate_graph_meta(&invalid, "42", true).unwrap_err().code,
             RpcErrorCode::ProtocolMismatch

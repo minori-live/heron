@@ -159,6 +159,27 @@ the primary action expected by a DAW user. Opening the editor, bypassing,
 replacing, moving, and deleting are distinct commands. A `controlAlias` is a
 control-routing identity, not a replacement for the user-facing plug-in name.
 
+Studio and Live share the same insert picker. Open an empty Audio FX or
+instrument slot and browse by vendor, plug-in and channel mode. Search flattens
+this tree into individual modes with their vendor and plug-in names. The
+selected row determines the processor layout, including host-provided dual
+mono. For a replacement, use the signal **entering** the slot. Neither its
+current output nor any later processor determines the available modes.
+
+At rest the name fills the slot. Hover or keyboard focus reveals the available
+actions without changing the row height. Moving between the name and an action
+keeps the controls visible. Bypass changes the face of the entire slot. In
+Studio, dropping a processor back into the same gap leaves undo and redo intact.
+Live limits structural edits to the stopped Project layer.
+
+Click a loaded instrument or effect name to open its editor. Selecting that
+instance again brings its window forward. The desktop shows one plug-in
+editor at a time across Studio, Live, Analysis and the settings preview.
+Changing the selected slot closes the previous editor before attaching the
+next one. The host toolbar switches between the plug-in view and searchable
+parameters. Inline zoom controls keep the targets clear of native surfaces.
+In Studio, Side-chain opens its own window for the same reason.
+
 ## Project asset library
 
 The accepted baseline is a project asset library, not a disk-wide media manager.
@@ -231,12 +252,37 @@ Heron may measure and recommend. It must not automatically increase the buffer,
 bypass a high-load plug-in, change routing, or make another creative trade-off
 in response to load.
 
+## Dialogs and form navigation
+
+Use the main desktop release as the visual reference for NSH. Studio and
+Live forms use a shared frame. Keep the title and close control visible
+when the content scrolls. MIDI import
+and offline bounce also keep their action rows in view. An open picker
+handles Escape before the surrounding dialog. Dismissing a draft leaves the
+document unchanged. During an export, use Cancel bounce to stop rendering.
+
+Closing an edited project and opening a recovered project use a dedicated
+alert with a warning marker, the project name and the consequences of each
+decision. Closing offers Save, Don't save and Cancel. Escape cancels the
+decision. Clicking behind the alert leaves the decision pending.
+
+System and project settings use section and page navigation alongside
+the form. Keep the page actions visible while the form scrolls and stack
+field descriptions above their controls when space is tight.
+
+Live MIDI settings return to the device or routing form that opened them.
+Keep pending device values while visiting MIDI settings. Applying those
+values must preserve MIDI edits made during that visit.
+
 ## Device-loss decision
 
 Losing the active audio device is blocking and opens a dialog immediately. The
 dialog lists usable replacements while a bounded background attempt continues
 for the old device. If the old device recovers, audio may resume, but a later
 explicit selection still wins and switches to the selected device.
+
+Keep this decision open until the user selects replacements or confirms
+the restored devices. Escape and backdrop clicks cannot dismiss it.
 
 The dialog remains stable while device results refresh. A device appearing,
 disappearing, or reconnecting must not move the focused action or silently
@@ -276,8 +322,7 @@ duplicates cannot. Both lanes participate in cycles, target filtering, Solo,
 scheduling, delay compensation, low-latency planning and diagnostics, even if
 only the right lane has a consumer.
 
-Studio/Live nullable columns and checks are generated from Drizzle; uniqueness
-uses effective defaults. Invalid routes roll back. Native preparation resolves
-route variants before publication, retaining graph abort/reconciliation rules.
-The callback only mixes into prepared buffers. Historical migration-generation
-repairs are PR history, not a new exception to the migration workflow.
+Validate route uniqueness and channel widths in Studio and Live. Reject
+invalid routes before publication. Native preparation resolves route variants
+and retains graph abort and reconciliation rules. The callback only mixes
+into prepared buffers.

@@ -1,4 +1,4 @@
-use heron_dsp_runtime::protocol::{LiveMidiNote, MidiNoteBatch};
+use heron_dsp_runtime::protocol::LiveMidiNote;
 use heron_project_document::{OpenMode, StudioDocument, midi::MidiNoteChange};
 
 #[test]
@@ -113,8 +113,6 @@ fn track_order_notes_and_region_gestures_survive_undo_and_reopen() {
     assert_eq!(reopened.workspace_notes().unwrap()["keys"], "Pedal up");
     assert_eq!(
         reopened.musical_arrangement().unwrap().midi_clips[0].notes,
-        MidiNoteBatch::Inline {
-            notes: vec![notes(60), notes(64), notes(67)]
-        }
+        vec![notes(60), notes(64), notes(67)]
     );
 }

@@ -1,6 +1,6 @@
 //! Direct manipulation of mixer parameters uses the same scale for Studio and Live.
 use crate::palette;
-use nsh_core::{AccessibilityActionDef, AccessibilityValue, element::input, prelude::*};
+use nsh_core::{AccessibilityActionDef, AccessibilityValue, prelude::*};
 use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -161,6 +161,16 @@ impl Parameter {
         view()
             .w(px(width))
             .h(px(height))
+            .rounded(px(if self.kind == Kind::Gain {
+                5.
+            } else {
+                width / 2.
+            }))
+            .cursor(Cursor::RowResize)
+            .focusable(true)
+            .style_with(crate::motion::fast)
+            .hover(|s| s.bg(rgba(0xffffff0c)))
+            .focus_visible(|s| s.bg(rgba((palette().focus << 8) | 48)))
             .accessible(true)
             .role(AccessibilityRole::Adjustable)
             .label(name)
@@ -217,8 +227,6 @@ impl Parameter {
     }
     fn readout(self: &Rc<Self>) -> impl IntoElement + use<> {
         let edit = self.clone();
-        let submit = self.clone();
-        let p = self.clone();
         dynamic(move || {
             if edit.pending_numeric.get() {
                 let initial = edit.value.get_untracked();
@@ -227,36 +235,34 @@ impl Parameter {
                 } else {
                     format!("{initial:.1}")
                 };
-                let s = submit.clone();
-                input()
-                    .w(px(50.))
-                    .h(px(21.))
-                    .value(formatted)
-                    .auto_focus(true)
-                    .on_submit(move |raw: &str| {
-                        if let Ok(mut v) = raw.trim().parse::<f64>() {
-                            if s.kind == Kind::Pan {
-                                v /= if v < 0. { 64. } else { 63. }
-                            }
-                            s.apply(v);
-                        }
-                        s.pending_numeric.set(false);
-                    })
-                    .into_element()
-            } else {
                 let s = edit.clone();
-                let p = p.clone();
-                view()
-                    .h(px(22.))
-                    .w(px(33.))
-                    .px(px(3.))
-                    .rounded(px(4.))
-                    .bg(rgb(palette().data_control))
-                    .border_1()
-                    .border_color(rgb(palette().mix_divider))
-                    .items_center()
-                    .justify_center()
-                    .on_press(move || s.pending_numeric.set(true))
+                super::inline_editor(formatted, edit.pending_numeric, move |raw| {
+                    if let Ok(mut v) = raw.parse::<f64>() {
+                        if s.kind == Kind::Pan {
+                            v /= if v < 0. { 64. } else { 63. }
+                        }
+                        s.apply(v);
+                    }
+                })
+                .w(px(50.))
+                .h(px(21.))
+                .into_element()
+            } else {
+                let editing = edit.pending_numeric;
+                let p = edit.clone();
+                readout_button()
+                    .label(super::local("Edit volume", "编辑音量"))
+                    .cursor(Cursor::Text)
+                    .on_press(move |event: &PressEvent| {
+                        if event.clicks >= 2 {
+                            editing.set(true)
+                        }
+                    })
+                    .on_key_down(move |e: &KeyEvent| {
+                        if matches!(e.key.as_ref(), "Enter" | "F2") {
+                            editing.set(true)
+                        }
+                    })
                     .child(
                         text(move || p.kind.label(p.value.get()))
                             .font_family("Cascadia Mono")
@@ -267,6 +273,26 @@ impl Parameter {
             }
         })
     }
+}
+
+fn readout_button() -> nsh_core::element::View {
+    let p = palette();
+    view()
+        .h(px(22.))
+        .w(px(33.))
+        .px(px(3.))
+        .rounded(px(4.))
+        .bg(rgb(p.data_control))
+        .border_1()
+        .border_color(rgb(p.mix_divider))
+        .items_center()
+        .justify_center()
+        .accessible(true)
+        .focusable(true)
+        .role(AccessibilityRole::Button)
+        .style_with(crate::motion::fast)
+        .hover(move |s| s.bg(rgb(p.hover)))
+        .focus_visible(move |s| s.border_color(rgb(p.focus)))
 }
 const RAIL: f32 = 164.;
 fn rail(value: f64, reading: super::meter::Reading) -> Painter {
@@ -384,17 +410,8 @@ pub fn fader(
     let v = param.value;
     let (reading, reset) = super::meter::display(meters);
     let draw = dynamic(move || canvas(rail(v.get(), reading.get())).w(px(94.)).h(px(177.)));
-    let peak = view()
-        .w(px(33.))
-        .h(px(22.))
-        .border_1()
-        .border_color(rgb(palette().mix_divider))
-        .rounded(px(4.))
-        .bg(rgb(palette().data_control))
-        .items_center()
-        .justify_center()
-        .accessible(true)
-        .role(AccessibilityRole::Button)
+    let peak = readout_button()
+        .cursor_pointer()
         .label(super::local("Reset peak", "重置峰值"))
         .on_press(reset)
         .child(
@@ -536,6 +553,8 @@ pub fn send_level(
     });
     let label = name.clone();
     view()
-        .tooltip(text(move || format!("{label} · {:+.1} dB", v.get())).into_element())
+        .tooltip(crate::feedback::tip(text(move || {
+            format!("{label} · {:+.1} dB", v.get())
+        })))
         .child(param.control(name, 22., 22., draw, false))
 }

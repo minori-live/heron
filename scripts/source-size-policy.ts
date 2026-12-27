@@ -6,19 +6,17 @@ import { pathToFileURL } from "node:url"
 export const REVIEW_LINE_LIMIT = 800
 export const HARD_LINE_LIMIT = 1200
 
-const SOURCE_ROOTS = ["apps", "packages", "crates", "scripts"] as const
+const SOURCE_ROOTS = ["crates", "scripts", "docs/.vitepress/theme"] as const
 const SOURCE_EXTENSIONS = new Set([".rs", ".ts", ".tsx", ".vue"])
 const EXCLUDED_DIRECTORIES = new Set([
   ".git",
-  ".vitepress",
+  ".nsh",
   "coverage",
   "dist",
   "node_modules",
   "out",
-  "playwright-report",
   "release",
   "target",
-  "test-results",
   "third_party"
 ])
 

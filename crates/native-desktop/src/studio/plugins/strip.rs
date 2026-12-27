@@ -3,27 +3,24 @@ use crate::i18n::message;
 use heron_native_ui::strip as surface;
 
 fn empty(s: Rc<Session>, target: Target) -> AnyElement {
-    let trigger = surface::empty_slot(
-        message(if target.instrument {
-            "Instrument"
-        } else {
-            "Add insert"
-        }),
-        false,
-        || {},
-    );
-    surface::popup(trigger, move || {
+    let trigger = if target.instrument {
+        surface::empty_instrument(message("Choose instrument")).into_element()
+    } else {
+        surface::empty_slot(message("Add audio effect"), false).into_element()
+    };
+    surface::picker_popup(trigger, move || {
         picker::panel(s.clone(), target.clone()).into_element()
     })
     .into_element()
 }
+
 pub(crate) fn input_slot(s: Rc<Session>, state: &Snapshot, id: &str) -> AnyElement {
     if let Some(slot) = state
         .plugins
         .iter()
         .find(|p| p.slot.channel == id && p.slot.instrument)
     {
-        occupied(s, slot.clone(), state).into_element()
+        occupied(s, slot, state, &[], None)
     } else {
         empty(
             s,
@@ -36,12 +33,14 @@ pub(crate) fn input_slot(s: Rc<Session>, state: &Snapshot, id: &str) -> AnyEleme
         )
     }
 }
+
 pub(crate) fn inserts(s: Rc<Session>, state: &Snapshot, id: &str, drag: &InsertDrag) -> AnyElement {
-    let slots = state
+    let mut slots = state
         .plugins
         .iter()
         .filter(|p| p.slot.channel == id && !p.slot.instrument)
         .collect::<Vec<_>>();
+    slots.sort_by_key(|p| p.slot.slot);
     let next = slots.last().map_or(0, |s| s.slot.slot.saturating_add(1));
     view()
         .child(
@@ -49,16 +48,11 @@ pub(crate) fn inserts(s: Rc<Session>, state: &Snapshot, id: &str, drag: &InsertD
                 .iter()
                 .enumerate()
                 .map(|(index, &p)| {
-                    let row = view()
-                        .flex_row()
-                        .items_center()
-                        .child(drag.grip(s.clone(), p.slot.id.clone(), &p.slot.name))
-                        .child(view().flex_1().child(occupied(s.clone(), p.clone(), state)));
                     drag.row(
                         id,
                         Some(&p.slot.id),
                         slots.get(index + 1).map(|p| p.slot.id.as_str()),
-                        row.into_element(),
+                        occupied(s.clone(), p, state, &slots, Some(drag.clone())),
                     )
                 })
                 .collect::<Vec<_>>(),
@@ -80,141 +74,153 @@ pub(crate) fn inserts(s: Rc<Session>, state: &Snapshot, id: &str, drag: &InsertD
         .into_element()
 }
 
-fn occupied(s: Rc<Session>, p: StudioPlugin, state: &Snapshot) -> AnyElement {
-    let palette = heron_native_ui::palette();
-    let slot = p.slot.clone();
+fn occupied(
+    s: Rc<Session>,
+    p: &StudioPlugin,
+    state: &Snapshot,
+    chain: &[&StudioPlugin],
+    drag: Option<InsertDrag>,
+) -> AnyElement {
+    let slot = &p.slot;
     let id = slot.id.clone();
-    let sid = id.clone();
-    let sopen = s.clone();
-    let switch = s.clone();
-    if id == heron_project_document::studio_plugins::METRONOME_SLOT {
-        let name = slot.name;
-        return nsh_base::button()
-            .items_center()
-            .justify_center()
-            .h(px(28.))
-            .bg(rgb(palette.face_instrument))
-            .rounded(px(5.))
-            .accessibility_label(name.clone())
-            .on_press({
-                let name = name.clone();
-                move || access_slot(s.clone(), id.clone(), name.clone(), false)
-            })
-            .child(
-                text(name)
-                    .text_size(px(9.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(0xffffff)),
-            )
-            .into_element();
-    }
-    let title = slot.name.clone();
-    let open_name = slot.name.clone();
-    let unavailable = s.unavailable_plugins;
-    let err_id = id.clone();
-    let sources = crate::plugin_routing::Sources::studio(state).for_channel(&slot.channel);
-    let chain: Vec<_> = state
-        .plugins
-        .iter()
-        .filter(|other| other.slot.channel == slot.channel && !other.slot.instrument)
-        .map(|o| o.slot.id.clone())
-        .collect();
-    let index = chain.iter().position(|o| o == &id);
+    let name = slot.name.clone();
+    let instrument = slot.instrument;
     let enabled = p.enabled;
-    view()
-        .flex_row()
-        .h(px(22.))
-        .items_center()
-        .child(view().w(px(20.)).child(surface::state_button(
-            message(if enabled { "Bypass" } else { "Enable" }),
-            "⏻",
-            enabled,
-            palette.input,
+    let badge = crate::plugin_routing::badge(slot.audio.mode);
+    let protected = id == heron_project_document::studio_plugins::METRONOME_SLOT;
+    let options = (!protected).then(|| slot_options(s.clone(), slot.clone(), state, chain));
+    let unavailable = s.unavailable_plugins;
+    dynamic(move || {
+        let missing = unavailable.with(|map| map.contains_key(&id));
+        let open = s.clone();
+        let key = id.clone();
+        surface::insert(
+            surface::Insert {
+                name: name.clone(),
+                instrument,
+                badge,
+                enabled,
+                missing,
+                grip: drag.as_ref().map(|d| d.grip(s.clone(), id.clone(), &name)),
+                toggle: if instrument || protected {
+                    None
+                } else {
+                    let switch = s.clone();
+                    let key = id.clone();
+                    Some(Rc::new(move || {
+                        switch.edit(Edit::Plugin(PluginEdit::Enable {
+                            id: key.clone(),
+                            enabled: !enabled,
+                        }))
+                    }))
+                },
+                remove: if protected {
+                    None
+                } else {
+                    let remove = s.clone();
+                    let key = id.clone();
+                    Some(Rc::new(move || {
+                        remove.edit(Edit::Plugin(PluginEdit::Remove(key.clone())))
+                    }))
+                },
+                options: options.clone(),
+            },
+            move || access_slot(open.clone(), key.clone()),
+        )
+    })
+    .into_element()
+}
+
+fn slot_options(
+    session: Rc<Session>,
+    slot: PluginSlot,
+    state: &Snapshot,
+    chain: &[&StudioPlugin],
+) -> Rc<dyn Fn() -> AnyElement> {
+    let sources = crate::plugin_routing::Sources::studio(state).for_channel(&slot.channel);
+    let index = chain.iter().position(|p| p.slot.id == slot.id);
+    let up = index
+        .and_then(|i| i.checked_sub(1))
+        .and_then(|i| chain.get(i))
+        .map(|p| p.slot.id.clone());
+    let down = index
+        .and_then(|i| chain.get(i + 1))
+        .map(|p| p.slot.id.clone());
+    Rc::new(move || {
+        let replace = session.clone();
+        let target = Target {
+            channel: slot.channel.clone(),
+            index: slot.slot,
+            instrument: slot.instrument,
+            replacing: Some(slot.id.clone()),
+        };
+        let label = message("Replace plug-in");
+        let trigger = view()
+            .accessible(true)
+            .focusable(true)
+            .role(AccessibilityRole::Button)
+            .cursor_pointer()
+            .w_full()
+            .min_h(px(28.))
+            .px(px(10.))
+            .rounded(px(4.))
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .label(label.clone())
+            .style_with(heron_native_ui::motion::fast)
+            .hover(|s| s.bg(rgb(heron_native_ui::palette().hover)))
+            .app_class("focus-visible:outline-2")
+            .child(text(label).text_size(px(12.)))
+            .child(text("›").text_size(px(15.)));
+        let mut menu = view().gap_1().child(text(slot.name.clone()).text_xs());
+        if let Some(reason) = session
+            .unavailable_plugins
+            .with_untracked(|m| m.get(&slot.id).cloned())
+        {
+            menu = menu.child(text(reason).text_xs())
+        }
+        let open = session.clone();
+        let key = slot.id.clone();
+        menu = menu.child(surface::menu_action(
+            message("Open plug-in editor"),
             move || {
-                switch.edit(Edit::Plugin(PluginEdit::Enable {
-                    id: sid.clone(),
-                    enabled: !enabled,
+                access_slot(open.clone(), key.clone());
+            },
+        ));
+        menu = menu.child(surface::picker_popup(trigger, move || {
+            picker::panel(replace.clone(), target.clone()).into_element()
+        }));
+        for (label, other) in [("Move up", &up), ("Move down", &down)] {
+            if let Some(other) = other {
+                let s = session.clone();
+                let a = slot.id.clone();
+                let b = other.clone();
+                menu = menu.child(surface::menu_action(message(label), move || {
+                    s.edit(Edit::Plugin(PluginEdit::Swap {
+                        id: a.clone(),
+                        other: b.clone(),
+                    }))
+                }))
+            }
+        }
+        let route = session.clone();
+        let route_id = slot.id.clone();
+        menu.child(crate::plugin_routing::panel(
+            crate::plugin_routing::Slot {
+                locator: slot.locator.clone(),
+                builtin: slot.builtin.clone(),
+                instrument: slot.instrument,
+                audio: slot.audio.clone(),
+            },
+            sources.clone(),
+            move |audio| {
+                route.edit(Edit::Plugin(PluginEdit::Audio {
+                    id: route_id.clone(),
+                    audio,
                 }))
             },
-        )))
-        .child(view().flex_1().child(dynamic(move || {
-            let missing = unavailable.with(|map| map.contains_key(&err_id));
-            let s = sopen.clone();
-            let id = err_id.clone();
-            let name = open_name.clone();
-            surface::slot(
-                if missing {
-                    format!("! {name}")
-                } else {
-                    name.clone()
-                },
-                move || access_slot(s.clone(), id.clone(), name.clone(), missing),
-            )
-        })))
-        .child(
-            view()
-                .w(px(18.))
-                .child(surface::menu_slot("⌄".into(), move || {
-                    let delete = s.clone();
-                    let remove_id = id.clone();
-                    let mut menu = view().gap_1().child(text(title.clone()).text_xs());
-                    if let Some(reason) = unavailable.with_untracked(|m| m.get(&id).cloned()) {
-                        menu = menu.child(text(reason).text_xs())
-                    }
-                    let replace = s.clone();
-                    let target = Target {
-                        channel: slot.channel.clone(),
-                        index: slot.slot,
-                        instrument: slot.instrument,
-                        replacing: Some(id.clone()),
-                    };
-                    menu = menu.child(surface::menu_slot(message("Replace plug-in"), move || {
-                        picker::panel(replace.clone(), target.clone()).into_element()
-                    }));
-                    for (label, other) in [
-                        (
-                            "Move up",
-                            index
-                                .and_then(|i| i.checked_sub(1))
-                                .and_then(|i| chain.get(i)),
-                        ),
-                        ("Move down", index.and_then(|i| chain.get(i + 1))),
-                    ] {
-                        if let Some(other) = other {
-                            let s = s.clone();
-                            let a = id.clone();
-                            let b = other.clone();
-                            menu = menu.child(surface::slot(message(label), move || {
-                                s.edit(Edit::Plugin(PluginEdit::Swap {
-                                    id: a.clone(),
-                                    other: b.clone(),
-                                }))
-                            }))
-                        }
-                    }
-                    let route = s.clone();
-                    let route_id = id.clone();
-                    menu.child(crate::plugin_routing::panel(
-                        s.tasks,
-                        crate::plugin_routing::Slot {
-                            locator: slot.locator.clone(),
-                            builtin: slot.builtin.clone(),
-                            instrument: slot.instrument,
-                            audio: slot.audio.clone(),
-                        },
-                        sources.clone(),
-                        move |audio| {
-                            route.edit(Edit::Plugin(PluginEdit::Audio {
-                                id: route_id.clone(),
-                                audio,
-                            }))
-                        },
-                    ))
-                    .child(surface::slot(message("Remove"), move || {
-                        delete.edit(Edit::Plugin(PluginEdit::Remove(remove_id.clone())))
-                    }))
-                    .into_element()
-                })),
-        )
+        ))
         .into_element()
+    })
 }

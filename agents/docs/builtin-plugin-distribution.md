@@ -47,7 +47,7 @@ are standalone producer assets. Heron never downloads them for its application.
 
 Plug-in Sentry integration is deferred. The producer publishes runtime bundles
 and installers; Heron does not download, validate or upload plug-in symbols.
-Heron's application source maps and native addon symbol uploads continue.
+Heron packages symbols for the native desktop and its own binaries.
 See [crash reporting](crash-reporting.md#release-symbol-uploads) for application symbols.
 
 ## Automatic upgrade PRs
@@ -69,12 +69,12 @@ unchanged, and recover a missing PR after a successful branch push. Downgrades
 and same-version source or asset-name changes are rejected against both main and
 the pending upgrade.
 
-## First cutover and validation
+## Release validation
 
 Producer CI and signing configuration must be operational before Heron selects
-the release. Validate old projects, built-in VST3 probe/editor and audio smoke,
-and full `mise run check`. Universal verification also checks downloaded plug-in
-slices. Windows native runtime builds retain their ASIO requirements.
+the release. Verify project save and reopen, run `mise run test:builtin-vst3`,
+check the editor and audio path, and run `mise run check`. Check the downloaded
+plug-in slices for universal builds. Windows runtime builds retain ASIO.
 
 The producer's release operations document lists Apple, validation and
 AAX configuration. AAX remains disabled until its signed bundles pass the
@@ -98,12 +98,11 @@ Validate manifests, identities and architecture before replacing staging.
 Recovery/publication share a permanent gate file locked exclusively by an open
 OS descriptor. Never delete or replace the gate; process exit releases its lock.
 PID records, timeouts and stale-lock deletion are not ownership authority.
-Download/extraction stays outside the gate. Build-only `fs-native-extensions`
-provides precompiled locking and `unzipper` extraction; neither enters runtime
-or renderer. Failure preserves the previously published staging state.
+Download and extract outside the gate. Keep locking and extraction tools in
+the build. Preserve the previously published staging state on failure.
 
 Probes own actual buses, parameters and editor capabilities. Saved built-ins
 removed from inventory remain unavailable with state retained. Native Class IDs,
-parameter IDs and state semantics stay compatible across the source/release split;
-no project migration is implied. Plug-in upgrades arrive through application
-updates, with a maintainer merge as the consumer version-change point.
+parameter IDs and state semantics must remain stable across plug-in updates.
+Plug-in upgrades arrive through application updates, with a maintainer merge
+as the consumer version-change point.

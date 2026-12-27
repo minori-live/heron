@@ -1,6 +1,6 @@
 import { computed, type ComputedRef } from "vue"
 import { useData } from "vitepress"
-import type { DownloadId } from "./home-downloads"
+import type { DownloadId } from "./home-downloads.ts"
 
 export type ProductKey = "studio" | "live" | "plugins"
 export type InstallProduct = "daw" | "plugins"
@@ -172,10 +172,10 @@ const en: HomeCopy = {
     daw: {
       macos: {
         command: {
-          label: "Or install with Homebrew",
-          lines: ["brew install --cask minori-live/tap/heron"]
+          label: "Or install with Nix",
+          lines: ["nix profile install github:minori-live/heron"]
         },
-        note: "Requires macOS 14.2 or later. Homebrew keeps Heron up to date."
+        note: "Requires macOS 14.2 or later. Open the disk image and drag Heron Native.app to Applications."
       },
       windows: {
         note: "Install the 64-bit ASIO® driver from your audio-interface manufacturer for low-latency work."
@@ -185,7 +185,7 @@ const en: HomeCopy = {
           label: "Or install with Nix",
           lines: ["nix profile install github:minori-live/heron"]
         },
-        note: "AppImage downloads work too: chmod +x Heron-*.AppImage && ./Heron-*.AppImage. Your desktop audio configuration decides which devices Heron can open."
+        note: "For an AppImage, mark the downloaded file as executable before opening it. Available audio devices depend on your desktop configuration."
       }
     },
     plugins: {
@@ -296,10 +296,10 @@ const zh: HomeCopy = {
     daw: {
       macos: {
         command: {
-          label: "或使用 Homebrew 安装",
-          lines: ["brew install --cask minori-live/tap/heron"]
+          label: "或使用 Nix 安装",
+          lines: ["nix profile install github:minori-live/heron"]
         },
-        note: "需要 macOS 14.2 或更高版本。Homebrew 会保持 Heron 为最新版本。"
+        note: "需要 macOS 14.2 或更高版本。打开磁盘映像，将 Heron Native.app 拖入“应用程序”。"
       },
       windows: {
         note: "进行低延迟工作时，请安装音频接口厂商提供的 64 位 ASIO® 驱动。"
@@ -309,7 +309,7 @@ const zh: HomeCopy = {
           label: "或使用 Nix 安装",
           lines: ["nix profile install github:minori-live/heron"]
         },
-        note: "也可以使用 AppImage：chmod +x Heron-*.AppImage && ./Heron-*.AppImage。桌面音频配置决定了 Heron 可以打开哪些设备。"
+        note: "使用 AppImage 时，请先为下载的文件添加可执行权限。可用的音频设备取决于桌面配置。"
       }
     },
     plugins: {

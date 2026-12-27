@@ -14,7 +14,6 @@ use std::{
         atomic::{AtomicU64, Ordering},
         mpsc as std_mpsc,
     },
-    thread,
     time::{Duration, Instant},
 };
 
@@ -27,13 +26,13 @@ use crate::{
 };
 use heron_audio_plugin::PluginProcessFailure;
 use heron_dsp_runtime::protocol::{
-    AudioBackend, BinaryPayload, ControlCommand, ControlResult, GraphCandidateSnapshot,
+    AudioBackend, ControlCommand, ControlResult, GRAPH_PROTOCOL_VERSION, GraphCandidateSnapshot,
     GraphDeploymentSnapshot, GraphDeploymentStatus, GraphOperationOutcome, GraphOperationSnapshot,
-    GraphTransactionRequest, GraphTransactionValue, HostEvent, IPC_PROTOCOL_VERSION,
-    LiveMixerGraph, MixerChannelMeter, PluginFailureCategory, PluginFailureOutcome,
-    PluginFailureStage, PluginRuntimeFailure, RecordingStartConfig, ResourceKind, ResourceRef,
-    RpcError, RpcErrorCategory, RpcErrorCode, RpcErrorDetails, RpcFailure, RpcMutationOutcome,
-    RpcRequestMeta, RpcResult, RpcRetry, RpcSuccess, TransportState,
+    GraphTransactionRequest, GraphTransactionValue, HostEvent, LiveMixerGraph, MixerChannelMeter,
+    PluginFailureCategory, PluginFailureOutcome, PluginFailureStage, PluginRuntimeFailure,
+    RecordingStartConfig, ResourceKind, ResourceRef, RpcError, RpcErrorCategory, RpcErrorCode,
+    RpcErrorDetails, RpcFailure, RpcMutationOutcome, RpcRequestMeta, RpcResult, RpcRetry,
+    RpcSuccess, TransportState,
 };
 use heron_vst3_host::Vst3HostRequest;
 use tokio::sync::{mpsc, oneshot};
@@ -62,7 +61,6 @@ use plugin_actor::{
     BounceJobRegistry, TrackFreezeJobRegistry, Vst3ActorDeps, audio_plugin_actor, dispatch_actor,
     dispatch_parameter, is_background_io_command, is_vst3_command, slow_request_threshold,
 };
-use runtime_config::RuntimeConfig;
 use ui_runtime::{EmbeddedUiHost, UiEvent, UiMailboxWaker};
 
 static MIDI_INPUT: OnceLock<MidiInputActor> = OnceLock::new();

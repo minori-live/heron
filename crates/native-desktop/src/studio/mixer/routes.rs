@@ -1,6 +1,8 @@
 use super::{Snapshot, message, surface};
-use crate::plugin_routing::Sources;
+use crate::{i18n::formatted, plugin_routing::Sources};
+use heron_native_ui::{palette, search};
 use heron_project_document::bus_lane;
+use nsh_base::CommandItem;
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
@@ -139,22 +141,80 @@ impl Routes {
     }
 
     pub(in crate::studio) fn menu(&self, select: impl Fn(String, bool) + 'static) -> AnyElement {
-        let routes = Rc::new(self.clone());
+        let query = signal(String::new());
+        let browsing = computed(move || query.with(|q| q.trim().is_empty()));
         let select: Rc<dyn Fn(String, bool)> = Rc::new(select);
-        let mut menu = view().gap_1();
+        let mut categories = Vec::new();
+        let mut destinations = Vec::new();
         for (stereo, label) in [(false, "Mono"), (true, "Stereo")] {
-            let routes = Rc::clone(&routes);
-            let select = Rc::clone(&select);
-            menu = menu.child(surface::menu_slot(message(label), move || {
-                DestinationList {
-                    entries: routes.destinations(stereo),
-                    stereo,
-                    select: Rc::clone(&select),
-                }
-                .view()
-            }));
+            let entries = self.destinations(stereo);
+            if entries.is_empty() {
+                continue;
+            }
+            let label = message(label);
+            let list = Rc::new(DestinationList {
+                entries,
+                stereo,
+                select: select.clone(),
+            });
+            for entry in &list.entries {
+                let row = CommandItem::new(destinations.len().to_string(), entry.name.clone())
+                    .keywords([label.clone()]);
+                destinations.push((row, entry.key.clone(), stereo));
+            }
+            categories.push((label, list));
         }
-        menu.into_element()
+        // Search the same legal destinations as the format-first hierarchy.
+        // Format is part of a choice: two buses may share the same first lane.
+        let destinations = Rc::new(destinations);
+        let rows = destinations.clone();
+        let has_categories = !categories.is_empty();
+        let picker = search::menu(message("Search destinations"), query, move || {
+            if browsing.get() {
+                Vec::new()
+            } else {
+                rows.iter().map(|(item, ..)| item.clone()).collect()
+            }
+        })
+        .empty(when(
+            move || !browsing.get() || !has_categories,
+            move || {
+                text(move || {
+                    if browsing.get() {
+                        message("No results")
+                    } else {
+                        formatted("No results for “{query}”", &[("query", query.get())])
+                    }
+                })
+                .p(px(8.))
+                .text_size(px(12.))
+                .text_color(rgb(palette().muted))
+            },
+        ))
+        .on_select(move |id: &SharedString| {
+            if let Ok(index) = id.parse::<usize>()
+                && let Some((_, key, stereo)) = destinations.get(index)
+            {
+                surface::close_popup();
+                select(key.clone(), *stereo);
+            }
+        });
+        view()
+            .child(picker)
+            // These must be Menu descendants, not content of Command's
+            // empty slot, which does not forward the submenu context.
+            .child(when(
+                move || browsing.get(),
+                move || {
+                    let mut menu = view().gap_1();
+                    for (label, list) in &categories {
+                        let list = list.clone();
+                        menu = menu.child(surface::menu_slot(label.clone(), move || list.rows()));
+                    }
+                    menu
+                },
+            ))
+            .into_element()
     }
 }
 
@@ -165,38 +225,8 @@ struct DestinationList {
 }
 
 impl DestinationList {
-    fn view(self) -> AnyElement {
-        let list = Rc::new(self);
-        let query = signal(String::new());
-        view()
-            .gap_1()
-            .child(
-                nsh_core::element::input()
-                    .h(px(25.))
-                    .placeholder(message("Search destinations"))
-                    .on_change(move |text: &str| query.set(text.into())),
-            )
-            .child(
-                scroll()
-                    .max_h(px(292.))
-                    .child(dynamic(move || list.rows(&query.get().to_lowercase()))),
-            )
-            .into_element()
-    }
-
-    fn rows(self: &Rc<Self>, search: &str) -> AnyElement {
+    fn rows(self: &Rc<Self>) -> AnyElement {
         let mut rows = view().gap_1();
-        if !search.is_empty() {
-            for entry in self
-                .entries
-                .iter()
-                .filter(|entry| entry.name.to_lowercase().contains(search))
-            {
-                rows = rows.child(self.item(entry));
-            }
-            return rows.into_element();
-        }
-
         for output in self.entries.iter().filter(|entry| entry.lane.is_none()) {
             rows = rows.child(self.item(output));
         }
@@ -226,7 +256,7 @@ impl DestinationList {
                 for entry in list.entries.iter().filter(|entry| in_group(entry)) {
                     rows = rows.child(list.item(entry));
                 }
-                scroll().max_h(px(292.)).child(rows).into_element()
+                rows.into_element()
             })
             .into_element(),
         )
@@ -236,7 +266,7 @@ impl DestinationList {
         let select = Rc::clone(&self.select);
         let key = destination.key.clone();
         let stereo = self.stereo;
-        surface::slot(destination.name.clone(), move || {
+        surface::menu_action(destination.name.clone(), move || {
             select(key.clone(), stereo)
         })
         .into_element()

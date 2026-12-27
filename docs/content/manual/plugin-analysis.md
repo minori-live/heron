@@ -7,7 +7,7 @@ description: Measure an independent effect chain's response, distortion, model a
 
 For a feature overview, see the [Plugin Analysis introduction](../daw/plugin-analysis.md).
 
-Choose **Help → Plugin Analysis…** to open an independent analysis window. You do
+Choose **Help → Plug-in analysis** to open an independent analysis window. You do
 not need a project. Add effects using the Mixer plug-in picker and slots, then
 open their native or parameter editors. The silent experiment chains do not
 change your project.
@@ -119,8 +119,8 @@ Reports record actual input level and conditions. Nonlinear responses depend
 on level and signal history. Increase settle/tail duration for long delays and
 reverbs. Noise or large repeat differences reduce frequency/phase confidence.
 
-Memory changes belong to the Electron main process, including shared libraries
-and concurrent work. They are estimates rather than exact plug-in allocations.
+Memory changes cover the whole Heron application, including shared libraries
+and concurrent work. They cannot be attributed to a single plug-in.
 Concurrent playback and system load also affect processing time.
 
 The chain and report last until the window closes. Closing releases editors and

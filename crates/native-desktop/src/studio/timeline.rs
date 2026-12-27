@@ -25,6 +25,7 @@ pub(super) fn musical_playhead(
 
 mod clips;
 pub(in crate::studio) mod commands;
+mod context;
 pub(in crate::studio) mod drop;
 mod globals;
 pub(in crate::studio) mod grid;
@@ -40,6 +41,60 @@ pub(super) use inspector::region_inspector;
 
 use nsh_core::prelude::*;
 use std::rc::Rc;
+
+impl Session {
+    fn focus_arrangement(&self) {
+        self.piano_focus.set(false);
+        self.media_focus.set(false);
+    }
+
+    pub(super) fn deselect_removed_clip(&self, id: &str) {
+        if self.selected_region.with_untracked(|active| active == id) {
+            self.selected_region.set(String::new());
+        }
+        if self.roll.open.with_untracked(|open| open.contains(id)) {
+            self.roll.open.update(|open| {
+                open.remove(id);
+            });
+            if self.selected_midi.with_untracked(|active| active == id) {
+                self.selected_midi.set(
+                    self.roll
+                        .open
+                        .with_untracked(|open| open.first().cloned().unwrap_or_default()),
+                );
+            }
+        }
+    }
+
+    // Keep the arrangement selection current even when the piano roll is unmounted.
+    pub(super) fn select_midi_clip(&self, id: &str, additive: bool) {
+        self.selected_region.set(String::new());
+        self.selected_midi.set(self.roll.choose_clip(id, additive));
+    }
+
+    pub(super) fn select_audio_clip(&self, id: Option<String>) {
+        self.roll.open.set(Default::default());
+        self.roll.select_notes(Default::default());
+        self.selected_midi.set(String::new());
+        self.selected_region.set(id.unwrap_or_default());
+    }
+
+    fn open_selected_midi(&self) {
+        if let Some(start) = self.state.with_untracked(|state| {
+            state
+                .as_ref()?
+                .musical
+                .midi_clips
+                .iter()
+                .filter(|c| self.roll.open.with_untracked(|open| open.contains(&c.id)))
+                .map(|c| c.start_tick)
+                .min()
+        }) {
+            self.roll.offset.set(start);
+        }
+        self.panels.dock.set(Some(super::Dock::PianoRoll));
+    }
+}
 
 pub(super) fn panel(session: Rc<Session>) -> impl IntoElement {
     let v = session.viewport;
@@ -128,6 +183,8 @@ pub(super) fn panel(session: Rc<Session>) -> impl IntoElement {
                 let mut lane = view()
                     .relative()
                     .flex_1()
+                    .focusable(true)
+                    .label(format!("{} · {}", message("Arrangement"), ch.name))
                     .h(px(h))
                     .overflow_hidden()
                     .bg(rgb(if index % 2 == 0 {
@@ -138,9 +195,9 @@ pub(super) fn panel(session: Rc<Session>) -> impl IntoElement {
                     .border_b_1()
                     .border_color(rgb(p.border))
                     .on_press(move |e: &PressEvent| {
+                        s.focus_arrangement();
                         s.selected.set(track.clone());
-                        s.selected_region.set(String::new());
-                        s.selected_midi.set(String::new());
+                        s.select_audio_clip(None);
                         if midi && e.clicks >= 2 {
                             let tick = g.tick(e.position.x.0);
                             let start = tick / QUARTER * QUARTER;
@@ -180,36 +237,41 @@ pub(super) fn panel(session: Rc<Session>) -> impl IntoElement {
                             index + 1,
                             targets.clone(),
                         ))
-                        .child(lane),
+                        .child(context::lane(lane, &session, ch, map.clone())),
                 );
             }
             let extra = 300.;
-            rows = rows.child(
-                view()
-                    .flex_row()
-                    .h(px(extra))
-                    .child(
-                        view()
-                            .w(px(rail()))
-                            .bg(rgb(p.surface))
-                            .border_r_1()
-                            .border_color(rgb(p.border)),
-                    )
-                    .child(
-                        view()
-                            .flex_1()
-                            .relative()
-                            .overflow_hidden()
-                            .child(lines(g, &marks, extra))
-                            .child(cursor(&session, map.clone(), g, extra)),
-                    ),
-            );
+            let background = view()
+                .flex_row()
+                .flex_grow(1.)
+                .min_h(px(extra))
+                // Restoring focus to this entire spacer scrolls real tracks
+                // out of view after "Add track". The panel owns keyboard focus.
+                .accessible(true)
+                .label(message("Arrangement"))
+                .child(
+                    view()
+                        .w(px(rail()))
+                        .bg(rgb(p.surface))
+                        .border_r_1()
+                        .border_color(rgb(p.border)),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .relative()
+                        .overflow_hidden()
+                        .child(lines(g, &marks, extra))
+                        .child(cursor(&session, map.clone(), g, extra)),
+                );
+            rows = rows.child(context::background(background, &session));
             let importer = session.clone();
             Some(
                 stack
                     .child(
                         scroll()
                             .element_ref(&v.canvas)
+                            .scrollbar(heron_native_ui::vertical_scrollbar())
                             .content_offset(point(px(0.), px(v.offset.get_untracked())))
                             .flex_1()
                             .min_h(px(0.))
@@ -445,6 +507,10 @@ fn ruler(session: Rc<Session>, map: Rc<TempoMap>, g: Grid, marks: &[Beat]) -> im
 }
 
 fn horizontal_scroll(v: Viewport, g: Grid, map: &TempoMap, state: &Snapshot) -> impl IntoElement {
+    use nsh_core::element::{ImageSrc, svg};
+
+    const BAR_HEIGHT: f32 = 15.;
+    const END_GAP: f32 = 2.;
     let p = palette();
     let rate = PROJECT_SAMPLE_RATE;
     let midi_end = state
@@ -480,7 +546,7 @@ fn horizontal_scroll(v: Viewport, g: Grid, map: &TempoMap, state: &Snapshot) -> 
     let bound = end.max(g.first.saturating_add(visible));
     let max = bound.saturating_sub(visible);
     let width = g.width + rail();
-    let trough = (width - 34.).max(16.);
+    let trough = (width - 2. * (BAR_HEIGHT + END_GAP)).max(16.);
     let content = (bound as f64 / QUARTER as f64 * f64::from(g.quarter)) as f32 + rail();
     let thumb = (trough * width / content.max(width)).clamp(16., trough);
     let travel = (trough - thumb).max(1.);
@@ -497,22 +563,33 @@ fn horizontal_scroll(v: Viewport, g: Grid, map: &TempoMap, state: &Snapshot) -> 
         })
     };
     let arrow = |left| {
+        // Match the thumb's 3px insets without relying on the font's baseline.
+        let path = if left {
+            "M4 7.5 11 3V12Z"
+        } else {
+            "M11 7.5 4 3V12Z"
+        };
+        let markup = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 15 15"><path fill="#{:06x}" d="{path}"/></svg>"##,
+            p.faint
+        );
         nsh_base::button()
-            .w(px(15.))
-            .h(px(14.))
+            .w(px(BAR_HEIGHT))
+            .h_full()
+            .flex_shrink_0()
             .items_center()
             .justify_center()
             .bg(rgb(p.surface))
+            .accessibility_label(message(if left { "Scroll left" } else { "Scroll right" }))
             .on_press(move || step(left))
             .child(
-                text(if left { "◀" } else { "▶" })
-                    .font_family("Cascadia Mono")
-                    .text_size(px(9.))
-                    .text_color(rgb(p.faint)),
+                svg(ImageSrc::svg_markup(&markup))
+                    .w(px(BAR_HEIGHT))
+                    .h(px(BAR_HEIGHT)),
             )
     };
     view()
-        .h(px(15.))
+        .h(px(BAR_HEIGHT))
         .flex_shrink_0()
         .flex_row()
         .items_center()
@@ -523,20 +600,20 @@ fn horizontal_scroll(v: Viewport, g: Grid, map: &TempoMap, state: &Snapshot) -> 
             view()
                 .flex_1()
                 .relative()
-                .h(px(14.))
+                .h_full()
                 .on_press(move |e: &PressEvent| {
                     v.origin.set(
-                        (((e.position.x.0 - thumb / 2.) / travel).clamp(0., 1.) * max as f32)
-                            as u64,
+                        (((e.position.x.0 - END_GAP - thumb / 2.) / travel).clamp(0., 1.)
+                            * max as f32) as u64,
                     )
                 })
                 .child(
                     view()
                         .absolute()
                         .top(px(3.))
-                        .left(px(x + 2.))
+                        .bottom(px(3.))
+                        .left(px(x + END_GAP))
                         .w(px(thumb))
-                        .h(px(9.))
                         .rounded(px(5.))
                         .bg(rgba(p.text << 8 | 130))
                         .on_pan_end(move |e: &PanEvent| {

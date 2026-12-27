@@ -1,0 +1,11 @@
+{
+  "extends": "./.nsh/tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "heron": ["./target/heron.d.ts"],
+      "nsh": ["./.nsh/types/nsh/index.d.ts"],
+      "nsh/*": ["./.nsh/types/nsh/*.d.ts"]
+    }
+  },
+  "include": ["App.tsx"]
+}

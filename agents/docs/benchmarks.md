@@ -8,26 +8,6 @@ In the initial Windows MVCC run, the 1 GiB synthetic stereo BWF took 1.71 s to i
 
 ### Studio import and multitrack playback
 
-On a Windows Ryzen 9 5950X, each run imported the same 64 MiB WAV into a fresh 48 kHz project on `C:` and immediately saved it. The Electron path used `AudioImportService.import([wav], operationId)` with `AssetMaterializer`, the built `project-worker.mjs`, and `ProjectService.save()`. The native path sent `import-audio` and `save` through `NativeStudioSession` to `StudioDocument`. Each run used a fresh Node 26.13.1 process with Heron 0.9.1, PGlite 0.5.17 and Turso core 0.8.4. Fixture generation, project creation and UI were outside the timers. The WAV had a 44-byte header and 16,777,205 stereo PCM16 frames with both channels set to `round(327 × sin(2π × (frame % 128) / 128))` at 48 kHz. Both paths returned the expected frame count.
-
-| DSP add-on | Application storage path | WAV import, runs 1 / 2 | Immediate save, runs 1 / 2 |
-| ---------- | ------------------------ | ---------------------: | -------------------------: |
-| Release    | Electron / PGlite        |        2.533 / 2.599 s |            1.254 / 1.417 s |
-| Release    | Native Studio / Turso    |        1.895 / 2.172 s |            0.031 / 0.056 s |
-| Debug      | Electron / PGlite        |        8.393 / 8.598 s |            0.778 / 1.110 s |
-| Debug      | Native Studio / Turso    |      10.670 / 11.615 s |            0.043 / 0.040 s |
-
-Both paths used the same binary within each build profile. The release run at `c9125e24` used `cargo build --release --locked --jobs 2 -p heron-dsp-node --lib` and set `NAPI_RS_NATIVE_LIBRARY_PATH` to a `.node` copy of `target/release/heron_dsp_node.dll`. The four processes ran in native, Electron, Electron, native order. Six Rust compiler processes were active at the start of each run, and average host CPU usage during import and save ranged from 37% to 54%. The debug measurements used `a8db6087`.
-
-The same release binary and application paths also processed a **1 GiB WAV once per storage path**. Extending the 128-frame repeating signal above to 268,435,445 stereo frames produced 2,147,499,944 bytes of canonical float32 BWF. Electron ran first with 86 GiB of free physical memory and 36% average host CPU usage. Native Studio followed with 90 GiB free and 24% average host CPU usage. A separate process reopened each saved file with a fresh profile and verified the frame count and original source SHA-256 from the saved catalog.
-
-| Application storage path | WAV import | Immediate save |   Saved `.hrs` file |
-| ------------------------ | ---------: | -------------: | ------------------: |
-| Electron / PGlite        |   39.279 s |        8.721 s | 1,055,959,040 bytes |
-| Native Studio / Turso    |   27.747 s |        0.041 s | 2,147,966,888 bytes |
-
-In a separate native debug import with other compilation active, file size sampling observed the complete 64 MiB source snapshot at 1.46 s, 128 MiB of decoded float32 BWF at 8.62 s, and the first `.hrs` growth at 9.28 s. The project reached its final import size at 13.46 s and the call returned at 13.49 s. The longest gap between observations was 0.65 s.
-
 Run `cargo run --release --locked -p heron-project-document --example studio_import -- <new-directory>`. The example writes a 1 GiB, 48 kHz stereo PCM16 WAV, times the same `StudioDocument::import_audio` call used by the desktop, saves, and prepares a 16-track arrangement. Each track plays 349.525 seconds from a different range of the same stereo float BWF. All tracks start together.
 
 On a Windows Ryzen 9 5950X, importing 268,435,445 frames took 37.447 seconds and saving immediately afterward took 0.110 seconds. Fixture generation was outside the timed import. The canonical BWF occupied 2,147,499,944 bytes. The Windows process working set peaked at 24.54 MiB over the complete example. The saved project with all 16 regions occupied 2,148,061,096 bytes and reopening and checking its catalog took 0.104 seconds.
@@ -73,27 +53,29 @@ Real-time ids carry `budget=<microseconds>us`, the 48 kHz callback deadline for
 that buffer (`frames * 1_000_000 / 48_000`). Deadline utilization is the
 measured mean divided by that budget. A value above 1 overruns the buffer.
 
-For native analysis stages, plug-in preparation, report transport, and chart
-latency, see [Plugin Analysis performance measurements](plugin-analysis-performance.md).
+For native analysis stages and workload interpretation, see
+[Plugin Analysis performance measurements](plugin-analysis-performance.md).
 
 ## Commands
 
-```text
-mise run bench:quick
-mise run bench
-mise run bench:save
-mise run bench:compare
+Run `mise run bench:quick` for a short local sample or `mise run bench` for
+all configured suites. Use `mise run bench:save` before an edit and
+`mise run bench:compare` afterwards to compare against the `main` baseline.
+
+Use a named suite to keep runs comparable. For example, measure the mixer
+and save a local Criterion baseline before changing it.
+
+```sh
+cargo bench --locked --bench mixer_graph -- --save-baseline main
+cargo bench --locked --bench mixer_graph -- --baseline main
 ```
 
-`mise run bench:save` stores a baseline named `main` under each crate's
-`target/criterion` directory. `mise run bench:compare` compares against those
-baselines. The directories are ignored by Git and should not be copied between
-machines. `mise run check` compiles every benchmark without measuring it and
-runs the real-time allocation invariants.
+Keep Criterion results in the ignored target directory on the same machine.
+The allocation invariants are separate functional tests.
 
-The live cpal runtime and graph renderer live in `heron-audio-engine`.
+`heron-audio-engine` owns cpal streams and audio graph processing.
 Development builds optimize that crate and its measured real-time dependency
-closure at level 3; UI, IPC, NAPI, and orchestration crates use Cargo's default
+closure at level 3. UI and orchestration crates use Cargo's default
 unoptimized development profile with full debug information.
 
 For compile-performance changes, record a clean build, warm workspace check,
@@ -107,37 +89,33 @@ not rebuild `heron-audio-engine`, and a representative workflow regression over
 The packaged desktop application also exposes a short native DSP test from
 **Help → Audio Performance Benchmark…**. Unlike the Criterion suite, this test
 does not require a Rust toolchain or repository checkout. It renders three
-reference mixer graphs on a native worker thread, then measures the local N-API
-bridge. Each graph processes a deterministic stereo
+reference mixer graphs on a native worker thread, then measures host request
+latency and throughput. Each graph processes a deterministic stereo
 signal through independent instances of the bundled Heron Gain VST3: 8 instances
 for low-latency tracking, 32 for a production mix, and 64 for a dense session.
 Using a bundled effect keeps results reproducible while including the real VST3
 ABI, buffer adaptation, and plug-in scheduling path. The two suites run
 sequentially so they do not distort each other. The report includes:
 
-- p95, p99, maximum block processing time, deadline utilization, and deadline
-  misses for low-latency tracking, production mix, and dense-session scenarios,
-  including the VST3 instance count for each;
-- real-time factor as a secondary diagnostic rather than the score;
-- inline sequential request/reply latency;
-- concurrent in-process request routing and direct telemetry read throughput;
-- debug/release profile, resolved Tokio runtime settings, and the actual
-  MessagePack body size;
-- the processor, logical-core count, platform, and measurement time.
+- p99 processing time, block budget, late blocks, sample rate, block size and
+  VST3 instance count for each scenario
+- worst p99 deadline utilization, overall real-time factor and elapsed time
+- p50, p99 and operations per second for sequential requests, concurrent
+  response routing and direct telemetry reads
 
-The headline rating uses the worse of p99 block-deadline stability and the
-release native-bridge targets. Debug bridge numbers are explicitly diagnostic and do not
-lower the rating.
-Real-time factor alone can make a deliberately heavy graph look informative
-while hiding jitter that actually causes dropouts. This report helps users
-evaluate both practical buffer stability and local native-boundary overhead. It does
-not open an audio device and is not a substitute for the repeatable Criterion
-regression suite. The bundled gain workload measures realistic hosting overhead,
-not the algorithmic cost of arbitrary third-party synthesis, convolution, or
-oversampling plug-ins.
+The headline rating uses the lower score from deadline stability and host
+requests. Debug builds show the request measurements for diagnostics and
+base the rating on DSP alone.
+
+Inspect p99 block times and missed deadlines for jitter. The bounded request
+test uses 256-byte payloads, four warmups, fifty sequential echoes and thirty-two
+concurrent requests. Telemetry uses the host snapshot. These measurements
+describe the embedded host. Device stability requires a separate hardware run.
+The bundled Gain workload cannot predict the cost of arbitrary third-party
+synthesis, convolution or oversampling plug-ins.
 
 Criterion writes an HTML index under each bench crate's `target/criterion`
-directory (`dsp-core`, `dsp-render`, `dsp-resample`, `dsp-runtime`, `dsp-node`,
+directory (`dsp-core`, `dsp-render`, `dsp-resample`, `dsp-runtime`
 and `audio-engine`). CSV measurements sit below the corresponding benchmark
 directories. CPU groups report audio frames per second. Media and project-graph
 groups also report bytes per second where the whole buffer is processed.
@@ -154,8 +132,7 @@ Record the following beside any result shared in an issue or pull request:
 
 Use the same machine, Rust toolchain, target triple, power plan, and background
 load for both sides of a comparison. Close the desktop application, browsers,
-indexers, and other sustained workloads. Run the quick suite once before saving
-a baseline so compilation and basic fixture generation are already warm.
+indexers and other sustained workloads. Warm up the suite before recording a baseline.
 
 The stable CPU groups use a 3% noise threshold. Disk, writer, finalize, and seek
 refill groups use a 10% threshold and are trend data: an apparent regression
@@ -171,22 +148,9 @@ deadline utilization and deadline misses as the first stability signal. A p99
 utilization of 30% means 99% of measured blocks completed within roughly 30% of
 the available callback budget.
 
-IPC latency and throughput answer different questions. Small inline payloads
-show request-routing overhead. Cold shared latency includes lazy region
-creation and handle transfer. Warm sequential throughput is an effective
-request/reply number and must not be presented as the channel's saturated
-bandwidth. The 1/4/8/16 in-flight cases measure saturated duplex behavior and
-response routing; telemetry reads represent the 30 Hz meter/transport polling
-path. Shared-memory results still include the intentional one copy in each
-direction at the native-addon/Node Buffer boundary.
-
-The Windows reference release targets are 750 MiB/s for warm sequential 4 MiB
-duplex, 1.5 GiB/s at eight in-flight, and p99 inline RTT at or below 1 ms.
-During saturation, priority heartbeat p99 must remain at or below 500 ms and
-the audio callback generation must continue advancing. Always report arena
-offers and MessagePack body bytes with bandwidth: a 4 MiB attachment request
-whose body is no longer below 8 KiB indicates a regression back into payload
-serialization.
+Sequential request latency measures how long one caller waits. Concurrent
+throughput measures completed requests per unit time under queue pressure.
+Record the payload and concurrency when comparing results.
 
 At 48 kHz the engine must still sustain at least 48,000 rendered frames per
 second; at 96 kHz it must sustain at least 96,000. Divide frame throughput by

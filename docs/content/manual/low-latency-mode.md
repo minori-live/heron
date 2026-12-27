@@ -105,7 +105,6 @@ want to judge final timing, effects, and mix balance with full compensation.
 
 ## Session behavior
 
-- Restarting the isolated audio helper keeps the current session policy.
 - Closing, switching, or reopening a project disables the mode.
 - The plug-in budget is an application setting and remains available across
   projects and application restarts.

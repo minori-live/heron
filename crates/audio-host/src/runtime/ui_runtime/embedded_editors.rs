@@ -5,7 +5,7 @@ use std::{
 };
 
 use heron_dsp_runtime::protocol::{
-    ControlResult, PluginEditorAction, PluginEditorCompareSlot, PluginEditorMode,
+    ControlResult, ParameterGesture, PluginEditorAction, PluginEditorCompareSlot, PluginEditorMode,
     PluginEditorPreference, PluginEditorSidechainBus, PluginEditorSidechainSource,
     PluginEditorSidechainSourceKind, PluginEditorToolbarState, PluginStateEnvelope,
 };
@@ -25,7 +25,7 @@ use super::{
 #[path = "embedded_editors/native_editor.rs"]
 mod native_editor;
 
-use native_editor::{EmbeddedNativeEditor, electron_dimension};
+use native_editor::{EmbeddedNativeEditor, logical_dimension};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::runtime) enum EditorPluginState {
@@ -149,16 +149,6 @@ struct ParameterEdit {
     after: f64,
 }
 
-fn parameter_value(runtime: &Vst3Runtime, instance_id: &str, parameter_id: u32) -> Option<f64> {
-    let parameter_key = format!("vst3:{parameter_id}");
-    runtime
-        .parameters(instance_id)
-        .ok()?
-        .into_iter()
-        .find(|parameter| parameter.parameter_key == parameter_key)
-        .map(|parameter| parameter.normalized)
-}
-
 #[path = "embedded_editors/operation_error.rs"]
 mod operation_error;
 use operation_error::EditorOperationError;
@@ -169,25 +159,10 @@ fn apply_parameter_value(
     parameter_id: u32,
     normalized: f64,
 ) -> Result<(), EditorOperationError> {
-    use heron_dsp_runtime::protocol::ParameterGesture;
-    runtime.set_parameter_from_editor(
-        instance_id,
-        parameter_id,
-        normalized,
-        ParameterGesture::Begin,
-    )?;
-    runtime.set_parameter_from_editor(
-        instance_id,
-        parameter_id,
-        normalized,
-        ParameterGesture::Perform,
-    )?;
-    runtime.set_parameter_from_editor(
-        instance_id,
-        parameter_id,
-        normalized,
-        ParameterGesture::End,
-    )?;
+    use ParameterGesture::{Begin, End, Perform};
+    for gesture in [Begin, Perform, End] {
+        runtime.set_parameter_from_editor(instance_id, parameter_id, normalized, gesture)?;
+    }
     Ok(())
 }
 
@@ -227,16 +202,64 @@ pub(in crate::runtime) struct EmbeddedEditorHost {
 }
 
 impl EmbeddedEditorHost {
+    // Host sliders use plain values. History records the controller's actual
+    // normalized endpoints, just as it does for the plug-in's own editor.
+    pub(super) fn parameter_result(
+        &mut self,
+        runtime: &Vst3Runtime,
+        instance: &str,
+        id: u32,
+        gesture: ParameterGesture,
+        result: &ControlResult,
+    ) {
+        if !self.open || self.preference.mode != PluginEditorMode::Parameters {
+            return;
+        }
+        if !matches!(result, ControlResult::Accepted) {
+            self.pending_edits.remove(&id);
+            return;
+        }
+        match gesture {
+            ParameterGesture::Begin => self.begin_edit(runtime, instance, id),
+            ParameterGesture::End => self.end_edit(runtime, instance, id),
+            ParameterGesture::Perform => {}
+        }
+    }
+
+    fn begin_edit(&mut self, runtime: &Vst3Runtime, instance: &str, id: u32) {
+        if let Some(before) = runtime.editor_parameter_value(instance, id) {
+            self.pending_edits.entry(id).or_insert(before);
+        }
+    }
+
+    fn end_edit(&mut self, runtime: &Vst3Runtime, instance: &str, parameter_id: u32) {
+        if let Some(before) = self.pending_edits.remove(&parameter_id)
+            && let Some(after) = runtime.editor_parameter_value(instance, parameter_id)
+            && (before - after).abs() > f64::EPSILON
+        {
+            push_edit(
+                &mut self.undo,
+                ParameterEdit {
+                    parameter_id,
+                    before,
+                    after,
+                },
+            );
+            self.redo.clear();
+            update_compare_slot(runtime, instance, self);
+        }
+    }
+
     fn snapshot(&self, instance_id: &str) -> EmbeddedEditorHostSnapshot {
         let (width, height, resizable, attached) = self.attachment.as_ref().map_or(
             (
-                electron_dimension(self.width, self.display_scale),
-                electron_dimension(self.height, self.display_scale),
+                logical_dimension(self.width, self.display_scale),
+                logical_dimension(self.height, self.display_scale),
                 false,
                 false,
             ),
             |attachment| {
-                let (width, height) = attachment.electron_extent();
+                let (width, height) = attachment.logical_extent();
                 (width, height, attachment.resizable, true)
             },
         );
@@ -314,7 +337,7 @@ fn attach_embedded_native_editor(
         host.top_inset,
         Rc::clone(events),
     )?;
-    let (width, height) = attachment.electron_extent();
+    let (width, height) = attachment.logical_extent();
     events.borrow_mut().push_back(EmbeddedEditorHostEvent {
         instance_id: instance_id.to_owned(),
         width,
@@ -343,11 +366,11 @@ impl EmbeddedUiHost {
             return Err("the native plug-in editor is already attached".into());
         }
         let parent = unsafe {
-            // SAFETY: the N-API caller owns this live Electron window and unregisters it
+            // SAFETY: the caller owns this live native window and unregisters it
             // only after the plug-in has detached.
             NativeParentHandle::from_raw(registration.parent_window)
         }
-        .ok_or_else(|| "the Electron editor parent handle is null".to_owned())?;
+        .ok_or_else(|| "the editor parent handle is null".to_owned())?;
         self.embedded_editor_hosts.insert(
             registration.instance_id,
             EmbeddedEditorHost {
@@ -382,7 +405,7 @@ impl EmbeddedUiHost {
         let host = self
             .embedded_editor_hosts
             .get_mut(instance_id)
-            .ok_or_else(|| "the Electron editor host surface is not registered".to_owned())?;
+            .ok_or_else(|| "the editor host surface is not registered".to_owned())?;
         host.width = width.max(1);
         host.height = height.max(1);
         host.top_inset = top_inset;
@@ -506,7 +529,7 @@ impl EmbeddedUiHost {
         );
         let host = hosts
             .get_mut(instance_id)
-            .ok_or_else(|| "the Electron editor host surface is not registered".to_owned())?;
+            .ok_or_else(|| "the editor host surface is not registered".to_owned())?;
         match action {
             PluginEditorAction::Mode { mode } => {
                 if mode != host.preference.mode {
@@ -634,7 +657,7 @@ impl EmbeddedUiHost {
                 host.preference.zoom_percent = zoom_percent;
                 if let Some(attachment) = host.attachment.as_mut() {
                     attachment.set_zoom(zoom_percent);
-                    let (width, height) = attachment.electron_extent();
+                    let (width, height) = attachment.logical_extent();
                     events.borrow_mut().push_back(EmbeddedEditorHostEvent {
                         instance_id: instance_id.to_owned(),
                         width,
@@ -716,7 +739,7 @@ impl EmbeddedUiHost {
         let plugin_type_key = runtime.plugin_type_key(instance_id).map(str::to_owned);
         let host = hosts
             .get_mut(instance_id)
-            .ok_or_else(|| "the Electron editor host surface is not registered".to_owned())?;
+            .ok_or_else(|| "the editor host surface is not registered".to_owned())?;
         match action {
             PluginEditorAction::Mode { mode } => {
                 if mode != host.preference.mode {
@@ -881,28 +904,11 @@ impl EmbeddedUiHost {
             for gesture in gestures {
                 match gesture {
                     EditorParameterGesture::Begin { parameter_id } => {
-                        if let Some(before) = parameter_value(runtime, &instance_id, parameter_id) {
-                            host.pending_edits.entry(parameter_id).or_insert(before);
-                        }
+                        host.begin_edit(runtime, &instance_id, parameter_id);
                     }
                     EditorParameterGesture::Perform { .. } => {}
                     EditorParameterGesture::End { parameter_id } => {
-                        let before = host.pending_edits.remove(&parameter_id);
-                        let after = parameter_value(runtime, &instance_id, parameter_id);
-                        if let (Some(before), Some(after)) = (before, after)
-                            && (before - after).abs() > f64::EPSILON
-                        {
-                            push_edit(
-                                &mut host.undo,
-                                ParameterEdit {
-                                    parameter_id,
-                                    before,
-                                    after,
-                                },
-                            );
-                            host.redo.clear();
-                            update_compare_slot(runtime, &instance_id, host);
-                        }
+                        host.end_edit(runtime, &instance_id, parameter_id);
                     }
                 }
             }
@@ -926,7 +932,7 @@ impl EmbeddedUiHost {
         };
         let Some(host) = self.embedded_editor_hosts.get_mut(&instance_id) else {
             return control_error! {
-                message: "Electron editor host surface is not registered".into(),
+                message: "Native editor host surface is not registered".into(),
             };
         };
         if !host.open {
@@ -988,7 +994,7 @@ impl EmbeddedUiHost {
         };
         let Some(host) = hosts.get_mut(&instance_id) else {
             return control_error! {
-                message: "Electron editor host surface is not registered".into(),
+                message: "Native editor host surface is not registered".into(),
             };
         };
         if !host.open {

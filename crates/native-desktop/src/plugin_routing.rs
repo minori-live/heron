@@ -26,13 +26,42 @@ pub(crate) fn preferred(class: &Class) -> PluginAudio {
     }
 }
 
-fn label(mode: Mode) -> &'static str {
+pub(crate) fn badge(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Mono => "M",
+        Mode::Stereo => "S",
+        Mode::MonoToStereo => "M→S",
+        Mode::DualMono => "2×M",
+    }
+}
+
+pub(crate) fn label(mode: Mode) -> &'static str {
     match mode {
         Mode::Mono => "Mono",
         Mode::Stereo => "Stereo",
         Mode::MonoToStereo => "Mono to stereo",
         Mode::DualMono => "Dual mono",
     }
+}
+
+/// The processor may supply mono and let the host duplicate it. Dual mono
+/// uses two independent VST3 processors and cannot carry an ARA factory.
+pub(crate) fn layout(
+    modes: &[Mode],
+    mode: Mode,
+    instrument: bool,
+    format: PluginFormat,
+    ara: bool,
+) -> Option<PluginAudio> {
+    let mono = !instrument && modes.contains(&Mode::Mono);
+    let duplicate_mono_output = mono && mode == Mode::MonoToStereo && !modes.contains(&mode);
+    let dual = mono && mode == Mode::DualMono && !ara && format == PluginFormat::Vst3;
+    let native = modes.contains(&mode) && mode != Mode::DualMono;
+    (native || duplicate_mono_output || dual).then_some(PluginAudio {
+        mode,
+        duplicate_mono_output,
+        ..Default::default()
+    })
 }
 
 pub(crate) struct Sources {
@@ -128,7 +157,7 @@ pub(crate) struct Slot {
     pub audio: PluginAudio,
 }
 impl Slot {
-    fn inspect(&self) -> Result<Class, String> {
+    pub(crate) fn inspect(&self) -> Result<Class, String> {
         let id = self
             .builtin
             .as_deref()
@@ -145,12 +174,53 @@ impl Slot {
     }
 }
 
+pub(crate) fn sidechain_inputs(class: Class, format: PluginFormat) -> Vec<LivePluginAuxInputBus> {
+    class
+        .buses
+        .into_iter()
+        .filter(|bus| {
+            bus.direction == "input" && bus.kind == "aux" && (1..=2).contains(&bus.channels)
+        })
+        .filter_map(|bus| {
+            let input_port_key = match (bus.port_key, format) {
+                (Some(key), _) => key,
+                (None, PluginFormat::Vst3) => format!("vst3:audio:input:{}", bus.index),
+                (None, PluginFormat::Clap) => return None,
+            };
+            Some(LivePluginAuxInputBus {
+                input_port_key,
+                name: bus.name,
+                channels: bus.channels as u8,
+                source_channel_id: None,
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn route_sidechain(
+    audio: &PluginAudio,
+    bus: &LivePluginAuxInputBus,
+    source: Option<String>,
+) -> PluginAudio {
+    let mut audio = audio.clone();
+    audio
+        .buses
+        .retain(|b| b.input_port_key != bus.input_port_key);
+    if source.is_some() {
+        audio.buses.push(LivePluginAuxInputBus {
+            source_channel_id: source,
+            ..bus.clone()
+        });
+    }
+    audio
+}
+
 pub(crate) fn panel(
-    tasks: WindowTasks,
     slot: Slot,
     sources: Vec<(String, String)>,
     change: impl Fn(PluginAudio) + 'static,
 ) -> impl IntoElement {
+    let tasks = WindowTasks::here();
     let slot = Rc::new(slot);
     let result = signal(None::<Result<Class, String>>);
     let scanning = signal(false);
@@ -193,40 +263,29 @@ pub(crate) fn panel(
                 Some(Err(error)) => rows.push(text(error).into_element()),
                 Some(Ok(class)) => {
                     for mode in [Mode::Mono, Mode::MonoToStereo, Mode::Stereo, Mode::DualMono] {
-                        let mono = class.supported_audio_modes.contains(&Mode::Mono);
-                        let duplicates = mode == Mode::MonoToStereo
-                            && !slot.instrument
-                            && mono
-                            && !class.supported_audio_modes.contains(&mode);
-                        let dual = mode == Mode::DualMono
-                            && !slot.instrument
-                            && class.ara.is_none()
-                            && slot.locator.format == PluginFormat::Vst3
-                            && mono;
-                        if !(duplicates || dual || class.supported_audio_modes.contains(&mode)) {
+                        let Some(layout) = layout(
+                            &class.supported_audio_modes,
+                            mode,
+                            slot.instrument,
+                            slot.locator.format,
+                            class.ara.is_some(),
+                        ) else {
                             continue;
-                        }
+                        };
                         let mut audio = slot.audio.clone();
                         audio.mode = mode;
-                        audio.duplicate_mono_output = duplicates;
+                        audio.duplicate_mono_output = layout.duplicate_mono_output;
                         let change = change.clone();
                         rows.push(
                             action(label(mode), move || change(audio.clone())).into_element(),
                         );
                     }
-                    for bus in class.buses.into_iter().filter(|b| {
-                        b.direction == "input" && b.kind == "aux" && (1..=2).contains(&b.channels)
-                    }) {
-                        let key = match (bus.port_key, slot.locator.format) {
-                            (Some(key), _) => key,
-                            (None, PluginFormat::Vst3) => format!("vst3:audio:input:{}", bus.index),
-                            (None, PluginFormat::Clap) => continue,
-                        };
+                    for bus in sidechain_inputs(class, slot.locator.format) {
                         let current = slot
                             .audio
                             .buses
                             .iter()
-                            .find(|b| b.input_port_key == key)
+                            .find(|b| b.input_port_key == bus.input_port_key)
                             .and_then(|b| b.source_channel_id.as_ref());
                         let name = current
                             .and_then(|id| sources.iter().find(|(s, _)| s == id))
@@ -236,16 +295,7 @@ pub(crate) fn panel(
                         for (source, name) in std::iter::once((None, message("None")))
                             .chain(sources.iter().map(|(id, n)| (Some(id.clone()), n.clone())))
                         {
-                            let mut audio = slot.audio.clone();
-                            audio.buses.retain(|b| b.input_port_key != key);
-                            if source.is_some() {
-                                audio.buses.push(LivePluginAuxInputBus {
-                                    input_port_key: key.clone(),
-                                    name: bus.name.clone(),
-                                    channels: bus.channels as u8,
-                                    source_channel_id: source,
-                                });
-                            }
+                            let audio = route_sidechain(&slot.audio, &bus, source);
                             let change = change.clone();
                             rows.push(action(name, move || change(audio.clone())).into_element());
                         }

@@ -83,22 +83,26 @@ async fn portable_rack_restores_native_state_and_bounces_midi_with_isolated_proc
     }
     let rack = Rack::default();
     let sequence = async {
-        audio
-            .request(ControlCommand::StartAudioEngine {
-                config: AudioEngineConfig {
-                    backend: "mock".into(),
-                    input_device_id: "custom:mock-duplex".into(),
-                    output_device_id: "custom:mock-duplex".into(),
-                    buffer_size: 128,
-                    session_sample_rate: Some(48_000),
-                },
-            })
-            .await
-            .unwrap();
+        let start = |rate| ControlCommand::StartAudioEngine {
+            config: AudioEngineConfig {
+                backend: "mock".into(),
+                input_device_id: "custom:mock-duplex".into(),
+                output_device_id: "custom:mock-duplex".into(),
+                buffer_size: 128,
+                session_sample_rate: Some(rate),
+            },
+        };
+        audio.request(start(44_100)).await.unwrap();
         rack.deploy(&audio, &doc, &state, "play".into())
             .await
             .unwrap();
-        let gain = rack.active.borrow()["gain"].handle.clone();
+        let gain = rack
+            .open_slot(&audio, &doc, &state, "gain", "editor".into())
+            .await
+            .unwrap();
+        assert_eq!(gain, rack.active.borrow()["gain"].handle);
+        assert!(!rack.retires(&gain, &state, 44_100));
+        assert!(!rack.retires("analysis-instance", &state, 48_000));
         let ControlResult::PluginParameters { parameters } = audio
             .request(ControlCommand::PluginParameters {
                 instance_id: gain.clone(),
@@ -121,6 +125,15 @@ async fn portable_rack_restores_native_state_and_bounces_midi_with_isolated_proc
             })
             .await
             .unwrap();
+        // A new device rate replaces the editor's processor before the first
+        // save. Its pending -12 dB edit still has to reach the saved document.
+        assert!(rack.retires(&gain, &state, 48_000));
+        audio.request(start(48_000)).await.unwrap();
+        rack.deploy(&audio, &doc, &state, "change-rate".into())
+            .await
+            .unwrap();
+        assert!(plugin_instance::state(&audio, &gain).await.is_err());
+        let gain = rack.active.borrow()["gain"].handle.clone();
         rack.capture(&audio, &doc, &mut state, "capture".into())
             .await
             .unwrap();

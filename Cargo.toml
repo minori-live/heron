@@ -3,7 +3,6 @@ members = [
     "crates/audio-plugin",
     "crates/clap-host",
     "crates/dsp-core",
-    "crates/dsp-node",
     "crates/dsp-resample",
     "crates/dsp-runtime",
     "crates/dsp-render",
@@ -48,12 +47,6 @@ criterion = { version = "0.8.2", features = ["csv_output", "html_reports"] }
 fearless_simd = "1.1.0"
 fearless_simd_macros = "0.1.0"
 libc = "0.2"
-# Standalone Rust tests and benchmarks link the N-API crates without a Node
-# host on macOS and Linux. Keep symbol lookup dynamic even with older napi 3.x
-# releases where `dyn-symbols` was not part of the default feature set.
-napi = { version = "3", features = ["napi8", "dyn-symbols", "tokio_rt"] }
-napi-build = "2"
-napi-derive = "3"
 objc2 = "0.6.4"
 objc2-app-kit = { version = "0.3.2", default-features = false }
 objc2-core-audio = { version = "0.3.2", default-features = false }
@@ -75,7 +68,6 @@ serde_bytes = "0.11"
 serde_json = "1"
 thiserror = "2"
 tokio = { version = "1.53.1", default-features = false, features = ["macros", "rt-multi-thread", "sync", "time"] }
-ts-rs = { version = "12", features = ["serde-compat", "no-serde-warnings"] }
 windows = "0.62.2"
 heron-dsp-core = { path = "crates/dsp-core" }
 heron-dsp-resample = { path = "crates/dsp-resample" }
@@ -148,5 +140,5 @@ debug = true
 [profile.release]
 codegen-units = 1
 lto = "thin"
-# Crashpad captures the embedded addon; Sentry needs matching native debug info.
+# Keep matching debug information for native Crashpad reports.
 debug = 2

@@ -36,6 +36,11 @@ pub(crate) fn console(s: Rc<Session>) -> impl IntoElement {
         // Remount parameter readouts from the committed snapshot when a gesture settles.
         let busy = s.busy.get();
         let channels = ordered(&state);
+        let selected = channels
+            .iter()
+            .find(|c| c.id == selected)
+            .or_else(|| channels.first())
+            .map_or("", |ch| ch.id.as_str());
         let layout = surface::Layout {
             inserts: channels
                 .iter()
@@ -65,7 +70,7 @@ pub(crate) fn console(s: Rc<Session>) -> impl IntoElement {
         let insert_drag = plugins::InsertDrag::new();
         let strips = channels
             .into_iter()
-            .map(|ch| channel_strip(s.clone(), &state, ch, layout, &selected, &insert_drag))
+            .map(|ch| channel_strip(s.clone(), &state, ch, layout, selected, &insert_drag))
             .collect();
         Some(
             view()
@@ -87,6 +92,24 @@ pub(crate) fn console(s: Rc<Session>) -> impl IntoElement {
                     scroll.clone(),
                 )),
         )
+    })
+}
+
+pub(super) fn add_channel(s: &Rc<Session>, kind: &str, label: &str) {
+    let index = s.state.with_untracked(|state| {
+        state.as_ref().map_or(1, |state| {
+            state
+                .channels
+                .iter()
+                .filter(|c| c.kind == kind && c.id != "metronome")
+                .count()
+                + 1
+        })
+    });
+    s.edit(Edit::AddChannel {
+        id: format!("{kind}-{}", s.next_operation()),
+        name: format!("{} {index}", message(label)),
+        kind: kind.into(),
     })
 }
 
@@ -119,21 +142,7 @@ fn add_controls(s: Rc<Session>) -> impl IntoElement {
             .map(|(kind, label, add)| {
                 let s = s.clone();
                 surface::add_channel_button(message(label), message(add), move || {
-                    let index = s.state.with_untracked(|state| {
-                        state.as_ref().map_or(1, |state| {
-                            state
-                                .channels
-                                .iter()
-                                .filter(|c| c.kind == kind && c.id != "metronome")
-                                .count()
-                                + 1
-                        })
-                    });
-                    s.edit(Edit::AddChannel {
-                        id: format!("{kind}-{}", s.next_operation()),
-                        name: format!("{} {index}", message(label)),
-                        kind: kind.into(),
-                    })
+                    add_channel(&s, kind, label)
                 })
             })
             .collect::<Vec<_>>(),

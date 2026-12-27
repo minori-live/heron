@@ -7,7 +7,6 @@ use super::{
 
 /// Unsolicited helper notifications use a separate channel so editor and
 /// runtime events cannot head-of-line block control responses.
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum HostEvent {
@@ -53,12 +52,12 @@ pub enum HostEvent {
         preference: PluginEditorPreference,
     },
     /// Native editor windows closed without a matching ClosePluginEditor RPC
-    /// (user close, GPU device loss/OOM). Electron reconciles open-editor state.
+    /// (user close, GPU device loss/OOM). The desktop reconciles open-editor state.
     PluginEditorClosed {
         instance_id: String,
     },
-    /// A route intent emitted by host-owned editor chrome. Electron main is the
-    /// only process allowed to turn it into a persisted project command.
+    /// A route intent emitted by host-owned editor chrome. The document owner
+    /// turns it into a persisted project command.
     PluginSidechainRouteRequested {
         request_id: u64,
         instance_id: String,

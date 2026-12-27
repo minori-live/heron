@@ -22,7 +22,7 @@ IDs are not global control addresses.
 ## Delivery and persistence
 
 The native MIDI actor copies control events into a bounded dispatch queue and
-issues a coalesced nonblocking wake. Main decodes relative formats and applies
+issues a coalesced nonblocking wake. The host decodes relative formats and applies
 declarative transform profiles before fan-out. Continuous values coalesce to the
 latest per binding; commands and toggles preserve order. Overflow is observable
 and never backpressures MIDI/audio.
@@ -32,7 +32,7 @@ S-curve or step segments. Relative profiles define base step and event-rate
 acceleration. Profiles contain data, never executable formulas. Built-ins are
 immutable and referenced user profiles cannot be deleted.
 
-Hardware Mixer edits occupy a main-owned overlay; plug-in edits occupy runtime
+Hardware Mixer edits occupy a host-owned overlay. Plug-in edits occupy runtime
 state. They mark unsaved Studio state without adding Undo. Explicit mouse edits
 win for the same field. Save captures the overlay and plug-in state in one worker
 transaction; success clears it, failure leaves it dirty/retryable. Discard drops
@@ -46,12 +46,12 @@ outside the implemented baseline.
 
 ## Active-note display
 
-The MIDI actor owns counted notes keyed by port/channel/key. Main samples its
-snapshot at 33 ms with one request in flight; that cadence never drives control
-delivery. Note Off, velocity-zero Note On, all-notes-off, reset and disconnect
+The MIDI actor owns counted notes keyed by port/channel/key. The UI samples
+its snapshot independently of control delivery. Note Off, velocity-zero
+Note On, all-notes-off, reset and disconnect
 reconcile the map. Sustain does not extend Note On activity.
 
-Renderer route filtering selects monitored/record-armed Instrument routes and
+The view filters monitored and record-armed Instrument routes and
 handles removal before deriving chords and key-signature spelling. Notes wholly
 between snapshots may be invisible; the next snapshot recovers display gaps.
 Chord recognition and formatting never run in the callback. Hardware/latency

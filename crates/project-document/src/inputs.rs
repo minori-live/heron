@@ -63,7 +63,6 @@ pub struct MidiTrackInput {
     pub port_name: Option<String>,
     /// Zero-based wire channel. None listens to all 16 channels.
     pub channel: Option<u8>,
-    #[serde(default = "MidiTrackInput::default_monitoring")]
     pub monitoring: bool,
 }
 impl Default for MidiTrackInput {
@@ -73,15 +72,11 @@ impl Default for MidiTrackInput {
             port_id: None,
             port_name: None,
             channel: None,
-            monitoring: Self::default_monitoring(),
+            monitoring: true,
         }
     }
 }
 impl MidiTrackInput {
-    fn default_monitoring() -> bool {
-        true
-    }
-
     fn valid(&self) -> bool {
         self.channel.is_none_or(|n| n < 16) && self.port_id.as_ref().is_none_or(|id| !id.is_empty())
     }

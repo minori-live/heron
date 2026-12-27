@@ -1,7 +1,7 @@
 # Application audio capture
 
-Application inputs are graph-local sources. They do not install a virtual
-microphone and do not expose a platform callback to the renderer.
+Application inputs are graph-local sources. Keep platform callbacks inside the
+host. An application route needs no virtual microphone.
 
 The persisted identity is the normalized executable path/name plus the
 `includeProcessTree` policy. PIDs, audio-session IDs, endpoint IDs, and route

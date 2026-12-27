@@ -137,9 +137,8 @@ fn two_tracks_recover_independently_from_the_same_interrupted_capture() {
 
 #[test]
 fn interrupted_midi_capture_recovers_notes_and_controls_in_a_single_undoable_region() {
-    use heron_dsp_runtime::{
-        midi_journal::{MidiJournalHeader, MidiJournalRecord, MidiJournalWriter},
-        protocol::{MidiEventBatch, MidiNoteBatch},
+    use heron_dsp_runtime::midi_journal::{
+        MidiJournalHeader, MidiJournalRecord, MidiJournalWriter,
     };
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("take.hrs");
@@ -210,9 +209,7 @@ fn interrupted_midi_capture_recovers_notes_and_controls_in_a_single_undoable_reg
         ),
         (&cfg.clip_id, &cfg.track_id, 960, 360)
     );
-    let MidiNoteBatch::Inline { notes } = &clip.notes else {
-        panic!()
-    };
+    let notes = &clip.notes;
     assert_eq!(
         (
             notes[0].start_tick,
@@ -222,9 +219,7 @@ fn interrupted_midi_capture_recovers_notes_and_controls_in_a_single_undoable_reg
         ),
         (120, 240, 3, 50)
     );
-    let MidiEventBatch::Inline { events } = &clip.events else {
-        panic!()
-    };
+    let events = &clip.events;
     assert_eq!(
         (events[0].tick, events[0].kind.as_str()),
         (130, "control-change")

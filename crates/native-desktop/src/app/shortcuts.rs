@@ -1,5 +1,6 @@
-use super::action;
+use super::settings::small_action;
 use crate::i18n::{caption, message};
+use heron_native_ui::palette;
 use nsh_core::{
     element::{KeyOptions, desktop::MenuItem, input, keystroke_label, on_key_with},
     keymap::{Keystroke, When},
@@ -124,7 +125,6 @@ impl Bindings {
     pub fn new() -> Self {
         let values = Storage::get_item(KEY)
             .and_then(|s| serde_json::from_str::<Overrides>(&s).ok())
-            .or_else(|| crate::preferences::get().keyboard.as_ref().map(legacy))
             .filter(|m| validate(m).is_ok())
             .unwrap_or_default();
         Self(signal(values))
@@ -133,118 +133,120 @@ impl Bindings {
         self.0.with(|m| key_for(m, id, default).to_owned())
     }
     pub fn settings(self, status: Signal<String>) -> impl IntoElement {
-        let mut buttons = view().gap_1().child(caption(
-            "Use mod for Command or Ctrl. Leave a shortcut blank to clear it.",
-        ));
+        let mut groups = view();
         let mut entries = Vec::new();
-        for &(id, label, default) in COMMANDS {
-            let draft = signal(self.get(id, default));
-            entries.push((id, default, draft));
-            buttons = buttons.child(
-                view()
-                    .flex_row()
-                    .gap_2()
-                    .items_center()
-                    .child(caption(label).w(px(185.)))
-                    .child(
-                        input()
-                            .label(message(label))
-                            .value(draft)
-                            .w(px(180.))
-                            .bg(|| rgb(heron_native_ui::palette().sunken))
-                            .on_change(move |s: &str| draft.set(s.into())),
-                    ),
-            );
+        for (group, prefixes) in [
+            ("Project", &["project."][..]),
+            ("Edit", &["edit."][..]),
+            ("Transport", &["transport.", "recording."][..]),
+            (
+                "Application",
+                &["application.", "window.", "view.", "help."][..],
+            ),
+        ] {
+            let mut rows = view()
+                .gap(px(1.))
+                .rounded(px(10.))
+                .border_1()
+                .border_color(|| rgb(palette().border))
+                .bg(|| rgb(palette().border))
+                .overflow_hidden();
+            for &(id, label, default) in COMMANDS {
+                if !prefixes.iter().any(|prefix| id.starts_with(*prefix)) {
+                    continue;
+                }
+                let draft = signal(self.get(id, default));
+                entries.push((id, default, draft));
+                rows = rows.child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(10.))
+                        .py(px(9.))
+                        .px(px(10.))
+                        .bg(|| rgb(palette().daw_surface))
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .gap(px(2.))
+                                .child(
+                                    caption(label)
+                                        .text_size(px(9.))
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                )
+                                .child(
+                                    text(id)
+                                        .truncate()
+                                        .text_size(px(7.))
+                                        .text_color(|| rgb(palette().muted)),
+                                ),
+                        )
+                        .child(
+                            input()
+                                .label(message(label))
+                                .value(draft)
+                                .flex_1()
+                                .min_w(px(0.))
+                                .max_w(px(196.))
+                                .h(px(32.))
+                                .px(px(9.))
+                                .rounded(px(6.))
+                                .text_size(px(9.))
+                                .border_1()
+                                .border_color(|| rgb(palette().strong))
+                                .bg(|| rgb(palette().daw_hover))
+                                .text_color(|| rgb(palette().daw_text))
+                                .caret_color(|| rgb(palette().action))
+                                .app_class("focus-visible:outline-2")
+                                .on_change(move |s: &str| draft.set(s.into())),
+                        ),
+                );
+            }
+            groups = groups.child(super::settings::form_row(
+                group,
+                "Keyboard and MIDI bindings are stored for this device.",
+                rows,
+            ));
         }
         let defaults = entries.clone();
-        buttons.child(
-            view()
-                .flex_row()
-                .gap_2()
-                .child(action("Restore defaults", move || {
-                    for &(_, default, draft) in &defaults {
-                        draft.set(default.into());
+        let toolbar = view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(16.))
+            .py(px(10.))
+            .child(
+                caption("Use mod for Command or Ctrl. Leave a shortcut blank to clear it.")
+                    .flex_1()
+                    .min_w(px(122.))
+                    .text_size(px(9.))
+                    .text_color(|| rgb(palette().muted)),
+            )
+            .child(small_action("Reset all", false, move || {
+                for &(_, default, draft) in &defaults {
+                    draft.set(default.into());
+                }
+            }))
+            .child(small_action("Apply shortcuts", true, move || {
+                let values = entries
+                    .iter()
+                    .filter_map(|&(id, default, draft)| {
+                        let v = draft.get_untracked().trim().to_lowercase();
+                        (v != default).then(|| (id.to_owned(), v))
+                    })
+                    .collect::<Overrides>();
+                let result = validate(&values)
+                    .and_then(|()| serde_json::to_string(&values).map_err(|e| e.to_string()))
+                    .and_then(|json| Storage::set_item(KEY, &json).map_err(|e| e.to_string()));
+                match result {
+                    Ok(()) => {
+                        self.0.set(values);
+                        status.set(String::new());
                     }
-                }))
-                .child(action("Apply shortcuts", move || {
-                    let values = entries
-                        .iter()
-                        .filter_map(|&(id, default, draft)| {
-                            let v = draft.get_untracked().trim().to_lowercase();
-                            (v != default).then(|| (id.to_owned(), v))
-                        })
-                        .collect::<Overrides>();
-                    let result = validate(&values)
-                        .and_then(|()| serde_json::to_string(&values).map_err(|e| e.to_string()))
-                        .and_then(|json| Storage::set_item(KEY, &json).map_err(|e| e.to_string()));
-                    match result {
-                        Ok(()) => {
-                            self.0.set(values);
-                            status.set(String::new());
-                        }
-                        Err(e) => status.set(e),
-                    }
-                })),
-        )
+                    Err(e) => status.set(e),
+                }
+            }));
+        view().child(toolbar).child(groups)
     }
-}
-
-fn legacy(source: &serde_json::Value) -> Overrides {
-    let mut out = Overrides::new();
-    for &(id, _, _) in COMMANDS {
-        let Some(v) = source.get(id) else {
-            continue;
-        };
-        if v.is_null() {
-            out.insert(id.to_owned(), String::new());
-            continue;
-        }
-        let Some(code) = v["code"].as_str() else {
-            continue;
-        };
-        let key = match code {
-            "Comma" => ",",
-            "Period" => ".",
-            "Slash" => "/",
-            "Semicolon" => ";",
-            "Quote" => "'",
-            "BracketLeft" => "[",
-            "BracketRight" => "]",
-            "Backslash" => "\\",
-            "Minus" => "-",
-            "Equal" => "=",
-            "Backquote" => "`",
-            "ArrowUp" => "up",
-            "ArrowDown" => "down",
-            "ArrowLeft" => "left",
-            "ArrowRight" => "right",
-            _ => code
-                .strip_prefix("Key")
-                .or_else(|| code.strip_prefix("Digit"))
-                .unwrap_or(code),
-        }
-        .to_lowercase();
-        let Some(mods) = v["modifiers"].as_array() else {
-            continue;
-        };
-        let Some(mut parts) = mods
-            .iter()
-            .map(|m| match m.as_str() {
-                Some("primary") => Some("mod"),
-                Some("control") => Some("ctrl"),
-                Some("alt") => Some("alt"),
-                Some("shift") => Some("shift"),
-                _ => None,
-            })
-            .collect::<Option<Vec<_>>>()
-        else {
-            continue;
-        };
-        parts.push(&key);
-        let key = parts.join("+");
-        if chord(&key).is_ok() {
-            out.insert(id.to_owned(), key);
-        }
-    }
-    out
 }

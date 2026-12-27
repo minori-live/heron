@@ -5,10 +5,11 @@ implemented subsystems. A capability belongs in **Current capabilities** only
 after its implementation, tests, documentation, and required human evidence
 all satisfy the definition of done below.
 
-Heron remains experimental. Before 1.0, project archives, preferences, and
-internal protocols may change without a migration guarantee. A change still
-has to preserve the single-commit, typed-error, and recovery rules documented
-for the affected boundary.
+Heron remains experimental. Only the current Studio and Live formats are
+supported. Format changes must preserve the single-commit, typed-error and
+recovery rules for the affected boundary. Historical milestone evidence
+applies to the builds tested at that time. Validate the current NSH desktop
+on target hardware before claiming live readiness.
 
 ## Product sequence
 
@@ -188,7 +189,7 @@ for at least two hours without reading source or developer documentation.
       the recoverable working copy.
       Manual recovery-choice check confirmed by the maintainer on 2026-09-06:
       recovering the working copy restores newer changes, opening the saved
-      archive restores the saved version, and cancellation leaves both copies
+      document restores the saved version, and cancellation leaves both copies
       unchanged.
 - [x] Existing recording and playback of prepared accompaniment do not regress,
       although new recording workflows are not part of the Live exit criteria.
@@ -261,7 +262,7 @@ a layer edits its resolved Mixer without activating audio. All entities remain
 Project-owned in this stage. Complete state Capture can update its defining layer
 or create an active Patch override in the same transaction
 ([Live Capture](live-documents.md#save-capture-and-exit)). Scoped Channels/bindings, routing
-overrides, document MIDI control execution, plug-in editors, complete recursive
+overrides, document MIDI control execution, complete recursive
 entity deletion and Studio import remain open. Completing this editing stage does not close Live project
 delivery.
 
@@ -271,16 +272,9 @@ Tracked in [issue #135](https://github.com/minori-live/heron/issues/135).
 
 - [ ] Add enforceable architecture checks wherever a rule can be checked
       mechanically; issue-linked exceptions must not expand silently.
-      Review on 2026-09-06 found existing gates for native imports, IPC wrappers,
-      main-domain dependencies, database access, UI ownership, source size, and
-      real-time allocations. The task-boundary and source-size policy tests
-      passed locally; the source-size gate reports zero hard violations.
-      Remaining enforcement gaps include shared-package dependency direction
-      and validation of issue-linked, bounded policy exceptions.
-      Pull request #176 added a gate against the engine re-acquiring a mirrored
-      `Native*` model or a serialization dependency, and gave local and CI
-      validation one shared task list so the two cannot disagree about what a
-      full run covers. Neither closes the two gaps named above.
+      Check crate dependencies, component ownership, document access, source
+      size and real-time allocations. Record the exact scope of any exception
+      and validate its bounds.
 - [ ] Complete automated validation deferred during the closure review,
       including Mixer, shared-control, architecture, and UI checks. Restore the
       project-managed dependency setup and record the results; inspection and
@@ -314,8 +308,7 @@ The architecture and ownership contract is defined by
 
 - `.hrs` as the default extension for new Studio documents while `.heron`
   remains an equally supported Studio extension;
-- independent `.hrl` create, open, save, working-copy recovery, schema,
-  template, and migration paths;
+- independent `.hrl` create, open, save, schema and working-copy recovery paths;
 - one-time full Mixer import from a Studio document when creating a Live
   document, without linking, synchronization, or merge;
 - fixed Project, Set, and Patch ownership, field-level inheritance, validated
@@ -330,7 +323,7 @@ The architecture and ownership contract is defined by
   is refined before implementation and cannot contain executable content.
 
 This milestone exits only after the carried-forward work is complete and the
-complete journey works on every supported release platform, archive and
+complete journey works on every supported release platform, storage and
 activation failures preserve the documented recoverable
 state, and a real target user can prepare and complete a representative
 performance without editing a Studio timeline.

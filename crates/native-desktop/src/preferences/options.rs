@@ -46,17 +46,15 @@ impl Options {
         Ok(())
     }
     pub fn recording_precision(&self) -> heron_project_document::takes::RecordingPrecision {
-        self.recording_precision
-            .or(super::get().recording_precision)
-            .unwrap_or_default()
+        self.recording_precision.unwrap_or_default()
     }
     pub fn runtime(&self) -> EmbeddedRuntimeConfig {
-        let previous = super::get().runtime();
+        let defaults = EmbeddedRuntimeConfig::auto();
         EmbeddedRuntimeConfig {
-            worker_threads: self.workers.unwrap_or(previous.worker_threads).clamp(1, 8),
+            worker_threads: self.workers.unwrap_or(defaults.worker_threads).clamp(1, 8),
             max_blocking_threads: self
                 .blocking_threads
-                .unwrap_or(previous.max_blocking_threads)
+                .unwrap_or(defaults.max_blocking_threads)
                 .clamp(2, 16),
         }
     }
@@ -67,5 +65,5 @@ pub(crate) fn recovery_root(default: PathBuf) -> PathBuf {
         .ok()
         .and_then(|v| v.swap)
         .map(|p| p.join("heron-native"))
-        .unwrap_or_else(|| super::get().recovery_root(default))
+        .unwrap_or(default)
 }

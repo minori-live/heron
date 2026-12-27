@@ -38,7 +38,7 @@ fn sample(mode: &'static str) -> impl IntoElement {
 }
 
 pub(super) fn themes(mode: Signal<String>, status: Signal<String>) -> impl IntoElement {
-    view().flex_row().w_full().gap(px(9.)).child(
+    view().flex_row().flex_wrap().w_full().gap(px(9.)).child(
         [
             (
                 "light",
@@ -60,7 +60,7 @@ pub(super) fn themes(mode: Signal<String>, status: Signal<String>) -> impl IntoE
             ),
         ]
         .map(|(id, label, desc, icon)| {
-            option_card(
+            view().flex_1().min_w(px(120.)).child(option_card(
                 move || message(label),
                 move || message(desc),
                 icon,
@@ -70,7 +70,7 @@ pub(super) fn themes(mode: Signal<String>, status: Signal<String>) -> impl IntoE
                     Ok(()) => mode.set(id.into()),
                     Err(e) => status.set(e.to_string()),
                 },
-            )
+            ))
         })
         .into_iter()
         .collect::<Vec<_>>(),

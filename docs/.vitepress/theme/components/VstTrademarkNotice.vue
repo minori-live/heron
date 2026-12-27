@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue"
 import { useData } from "vitepress"
-import { VstCompatibleLogo } from "@heron/ui"
+import VstCompatibleLogo from "./VstCompatibleLogo.vue"
 
 const { isDark, localeIndex } = useData()
 const appearance = computed(() => (isDark.value ? "on-dark" : "on-light"))

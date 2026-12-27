@@ -1,6 +1,6 @@
 use super::*;
-use crate::{i18n::message, plugin_instance::Choice};
-use heron_native_ui::strip as surface;
+use crate::plugin_instance::Choice;
+use heron_dsp_runtime::protocol::PluginAudioMode;
 
 #[derive(Clone)]
 pub(super) struct Target {
@@ -35,77 +35,38 @@ impl Target {
 }
 
 pub(super) fn panel(s: Rc<Session>, target: Target) -> impl IntoElement {
-    let tasks = crate::tasks::WindowTasks::here();
-    let options = signal(Vec::<Choice>::new());
-    let pending = signal(false);
-    let query = signal(String::new());
-    let alert = signal(String::new());
-    let instrument = target.instrument;
-    let scan = move |bundled| {
-        if pending.get_untracked() {
-            return;
-        }
-        pending.set(true);
-        tasks.spawn(async move {
-            let result = if bundled {
-                plugin_instance::bundled().await.map(Some)
+    let mono = s.state.with_untracked(|state| {
+        state
+            .as_ref()
+            .is_some_and(|state| input_is_mono(state, &target))
+    });
+    crate::plugin_picker::panel(target.instrument, mono, move |choice| {
+        target.add(&s, choice)
+    })
+}
+
+// Replacing an insert must not include its own output or a later insert
+// in the width calculation. An instrument feeds the first effect.
+fn input_is_mono(state: &Snapshot, target: &Target) -> bool {
+    let channel = &target.channel;
+    if let Some(previous) = state
+        .plugins
+        .iter()
+        .map(|p| &p.slot)
+        .filter(|p| &p.channel == channel && (p.instrument || p.slot < target.index))
+        .max_by_key(|p| (!p.instrument, p.slot))
+    {
+        return previous.audio.mode == PluginAudioMode::Mono;
+    }
+    state
+        .channels
+        .iter()
+        .find(|c| &c.id == channel)
+        .is_some_and(|ch| {
+            if ch.input_bus.is_some() {
+                !ch.bus_stereo
             } else {
-                plugin_instance::choices().await
-            };
-            match result {
-                Ok(Some(list)) => {
-                    let list: Vec<_> = list
-                        .into_iter()
-                        .filter(|o| o.instrument == instrument)
-                        .collect();
-                    alert.set(if list.is_empty() {
-                        message("No matching plug-ins")
-                    } else {
-                        String::new()
-                    });
-                    options.set(list)
-                }
-                Ok(None) => {}
-                Err(e) => alert.set(e),
+                ch.kind == "audio" && state.inputs.get(channel).is_some_and(|input| !input.stereo)
             }
-            pending.set(false);
         })
-    };
-    scan(true);
-    view()
-        .gap_1()
-        .child(
-            text(message(if target.instrument {
-                "Instrument"
-            } else {
-                "Audio FX"
-            }))
-            .text_xs(),
-        )
-        .child(
-            nsh_core::element::input()
-                .placeholder(message("Search plug-ins"))
-                .h(px(27.))
-                .on_change(move |v: &str| query.set(v.into())),
-        )
-        .child(dynamic(move || {
-            let search = query.get().to_lowercase();
-            view().gap_1().child(
-                options
-                    .get()
-                    .into_iter()
-                    .filter(|p| p.name.to_lowercase().contains(&search))
-                    .map(|choice| {
-                        let s = s.clone();
-                        let t = target.clone();
-                        surface::slot(choice.name.clone(), move || t.add(&s, choice.clone()))
-                            .into_element()
-                    })
-                    .collect::<Vec<_>>(),
-            )
-        }))
-        .child(text(move || alert.get()).text_xs())
-        .child(surface::slot(message("Browse plug-in"), move || {
-            scan(false)
-        }))
 }

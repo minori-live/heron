@@ -1,17 +1,18 @@
-use super::{Shell, action, settings};
+use super::{Shell, settings};
 use crate::{
     document::{Edit, Snapshot},
     i18n::message,
-    studio::Tab,
 };
-use heron_native_ui::palette;
+use heron_native_ui::{feedback, motion, palette};
 use heron_project_document::StudioConfiguration;
 use nsh_base::button;
-use nsh_core::prelude::*;
+use nsh_core::{
+    element::{ImageSrc, svg},
+    prelude::*,
+};
 use std::rc::Rc;
 
 mod form;
-mod navigation;
 
 #[derive(Clone, PartialEq, Eq)]
 struct Values {
@@ -107,100 +108,69 @@ pub(super) fn panel(shell: Rc<Shell>) -> impl IntoElement {
         submitted.set(true);
         studio.edit(Edit::Configuration(v.config, v.numerator, v.denominator));
     };
+    let feedback = text(move || {
+        if !submitted.get() || busy.get() {
+            String::new()
+        } else if !status.with(String::is_empty) {
+            status.get()
+        } else if !has_changes() {
+            message("Changes saved")
+        } else {
+            String::new()
+        }
+    })
+    .max_w(move || px((window().width.0 - 380.).clamp(0., 280.)))
+    .truncate()
+    .text_size(px(8.))
+    .font_weight(FontWeight::SEMIBOLD)
+    .text_color(move || {
+        rgb(if status.with(String::is_empty) {
+            palette().action
+        } else {
+            palette().record
+        })
+    });
+    let label = text(move || {
+        message(if submitted.get() && busy.get() {
+            "Saving…"
+        } else {
+            "Save changes"
+        })
+    })
+    .text_size(px(9.))
+    .text_color(|| rgb(palette().emphasis_text))
+    .font_weight(FontWeight::SEMIBOLD);
+    let save = feedback::primary(button())
+        .min_h(px(24.))
+        .rounded(px(20.))
+        .px(px(20.))
+        .bg(|| rgb(palette().emphasis))
+        .disabled(move || busy.get() || !has_changes() || draft.values().is_none())
+        .accessibility_label(message("Save changes"))
+        .items_center()
+        .justify_center()
+        .on_press(apply)
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(7.))
+                .child(dynamic(save_icon))
+                .child(label),
+        );
     let actions = view()
         .flex_row()
         .items_center()
-        .gap(px(9.))
-        .child(
-            text(move || {
-                if !submitted.get() || busy.get() {
-                    return String::new();
-                }
-                let error = status.get();
-                if !error.is_empty() {
-                    error
-                } else if !has_changes() {
-                    message("Changes saved")
-                } else {
-                    String::new()
-                }
-            })
-            .text_size(px(10.))
-            .text_color(move || {
-                rgb(if status.get().is_empty() {
-                    palette().input
-                } else {
-                    palette().record
-                })
-            }),
-        )
-        .child(when(has_changes, move || {
-            action("Cancel", move || tab.set(Tab::Arrange))
-        }))
-        .child(
-            button()
-                .h(px(25.))
-                .px(px(17.))
-                .rounded(px(13.))
-                .items_center()
-                .justify_center()
-                .accessibility_label(message("Save changes"))
-                .disabled(move || busy.get() || !has_changes() || draft.values().is_none())
-                .bg(move || {
-                    rgb(
-                        if has_changes() && !busy.get() && draft.values().is_some() {
-                            palette().text
-                        } else {
-                            palette().subtle
-                        },
-                    )
-                })
-                .on_press(apply)
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(7.))
-                        .child(navigation::save_icon())
-                        .child(
-                            text(move || {
-                                message(if submitted.get() && busy.get() {
-                                    "Saving…"
-                                } else {
-                                    "Save changes"
-                                })
-                            })
-                            .text_color(|| rgb(palette().canvas))
-                            .text_size(px(10.))
-                            .font_weight(FontWeight::BOLD),
-                        ),
-                ),
-        );
-    view()
-        .flex_1()
-        .min_h(px(0.))
-        .bg(|| rgb(palette().daw_canvas))
-        .child(settings::header("Project settings", tab, actions))
-        .child(
-            view()
-                .flex_1()
-                .min_h(px(0.))
-                .style_with(|s| {
-                    if window().width.0 > 640. {
-                        s.flex_row()
-                    } else {
-                        s
-                    }
-                })
-                .child(navigation::categories())
-                .child(navigation::pages())
-                .child(
-                    scroll()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .min_h(px(0.))
-                        .child(form::general(draft)),
-                ),
-        )
-        .into_element()
+        .gap(px(8.))
+        .child(feedback)
+        .child(save);
+    settings::project(tab, shell.live, actions, form::general(draft)).into_element()
+}
+
+fn save_icon() -> impl IntoElement {
+    let data = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#{:06x}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2Z"/><path d="M7 3v6h9V3M7 21v-8h10v8"/></svg>"##,
+        palette().emphasis_text,
+    );
+    svg(ImageSrc::svg_markup(&data)).w(px(14.)).h(px(14.))
 }

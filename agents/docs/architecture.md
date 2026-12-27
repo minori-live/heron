@@ -1,11 +1,26 @@
 # Architecture and real-time constraints
 
-The shipping Electron desktop embeds its native audio runtime in the main process.
-The native desktop on this branch links the same audio host directly to an
-NSH window. A document worker owns the private Turso connection and the open
-project writer. The platform UI thread services plug-in windows and native
-editor wakeups. Background jobs prepare media, run analysis and encode offline
-output. The audio callback consumes prepared buffers and control queues.
+## NSH desktop
+
+`mise run dev` launches `crates/native-desktop`. Its Cargo build script uses
+`nsh-bundler` to compile `ui/App.tsx` into `OUT_DIR/heron.js`. The executable
+embeds that source and runs it in NSH 0.8's QuickJS runtime. TSX composes the
+start page, workspace navigation, windows and confirmation prompts. In
+`src/app/surface.rs`, `HeronFrame` supplies the inherited theme and `HeronSession`
+owns the workspace. `HeronPane` and `StudioPane` mount native controls by workspace
+handle. TSX chooses the active inspector, sidebar and editor. Rust owns their
+resize gestures. The primary NSH window forwards close requests to the same
+save flow as the File menu. On Windows the embedded host stays hidden.
+`HeronSession` sends the view navigation, translated labels and appearance
+changes. Meter ticks, file handles and document edits stay in Rust.
+
+Rust handles timeline drawing, editing gestures, meters and plug-in editors.
+The host links `audio-host` directly. A document worker owns the private
+Turso connection and the open project writer. The platform UI thread services
+plug-in windows and native editor wakeups. Background jobs prepare media, run
+analysis and encode offline output. The audio callback consumes prepared
+buffers and control queues.
+
 `crates/native-ui` owns the shared NSH controls, visual tokens, icons, fonts,
 and mixer strips. Studio composes its arrangement, inspector, right sidebar,
 and lower Mixer or Piano Roll dock in one window. Live shares the mixer strips
@@ -14,43 +29,26 @@ settings use the document revision and undo history. System preferences belong
 to the user profile.
 
 The native Help menu reads the running host's published mixer graph. Its audio
-benchmark loads private instances of bundled Heron Gain, measures the same
-three DSP sessions as the Electron benchmark, and unloads those instances.
+benchmark loads private instances of bundled Heron Gain, measures three DSP
+sessions and unloads those instances.
 Control latency and throughput use the native Rust request path. The telemetry
 measurement reads the host directly. Both the benchmark and the system
 performance monitor run outside the audio callback.
 
-Run the native host with `mise run dev`. Its executable accepts a
-Studio or Live document path. [Native document storage](project-database.md)
-
-```text
-Vue renderer
-  -> typed window.heron preload API
-  -> Electron main RPC handlers and application services
-  -> @heron/dsp-node (.node dynamic library, same process)
-       -> embedded Rust control runtime
-       -> audio engine and cpal streams
-       -> format-neutral AudioPlugin runtime
-            -> VST3 adapter and ARA sidecar
-            -> CLAP adapter
-       -> direct telemetry and bounded parameter queue
-```
-
-There is no `heron-audio-host` executable, audio-host client addon, OS IPC
-channel, shared-memory arena, watchdog, or helper restart coordinator. The
-renderer/main Electron boundary remains a real process boundary; the
-main/native boundary is N-API within one process.
+The native executable accepts a Studio or Live document path. See
+[native document storage](project-database.md) for the file formats.
+The desktop loads shared source assets from `assets/locales`, `assets/styles`
+and `assets/branding` at build time.
 
 ## Ownership
 
-- Renderer owns presentation and user intent. It never imports native addons.
-- Preload exposes the narrow typed `window.heron` API.
-- Electron main owns resource validation, project state, native runtime
-  lifetime, and application policy.
-- `@heron/dsp-node` owns `EmbeddedAudioHost`, its bounded Tokio control queues,
-  audio engine, AudioPlugin actors, and telemetry.
-- The audio callback owns only real-time-safe state. It must not perform N-API,
-  Electron IPC, filesystem I/O, allocation, logging, or blocking locks. For the
+- The NSH platform loop owns window events and native editor wakeups.
+- Rust application services validate typed commands, resolve explicit resources
+  and own project state, device admission and runtime lifetime.
+- The embedded audio host owns bounded control queues, engine instances,
+  plug-in actors and telemetry.
+- The audio callback owns only real-time-safe state. Keep UI calls, filesystem
+  access, allocation, logging and blocking locks off the callback. For the
   duration of the call it flushes subnormal floats to zero (x86_64 FTZ+DAZ,
   AArch64 FZ) so quiet tails cannot stall the mix.
 
@@ -67,70 +65,44 @@ A missing bundle remains unavailable with its saved state intact. See
 
 ## Dependency contracts
 
-The process diagram is also a dependency direction. Imports and runtime calls
-must point toward an owned contract, never around it.
-
 ```text
-renderer presenter <- props / intent -> renderer controller or store
-renderer controller or store -> typed preload API -> main IPC handler
-main IPC handler -> application service -> project DB and native adapters
-native adapter -> @heron/dsp-node -> embedded runtime -> audio callback
+ui/App.tsx -> HeronFrame, HeronSession, HeronPane and StudioPane
+  -> Rust application services
+  -> project-document -> project-storage and project-container
+  -> audio-host -> embedded control runtime -> prepared audio graph
+       -> VST3 (with ARA where supported) or CLAP
+       -> cpal device streams and bounded telemetry
 ```
 
-- Presenters do not read stores, routing, Electron, the project database, or
-  `window.heron`.
-- Preload adapts the narrow API but owns no application policy or durable state.
-- IPC handlers validate, authorize, resolve explicit resources, and delegate;
-  application services own workflows and commit points.
-- `@heron/contracts` contains serializable boundary types and depends on no UI,
-  Electron, persistence, or native implementation.
-- `@heron/project-model` owns pure project invariants.
+- Keep presentation components independent of storage and device policy.
+- Use the typed component interface in `src/app/surface.rs`. Keep host resources
+  in Rust and reject events for a stale workspace.
+- Shared controls in `crates/native-ui` own visual behavior and accessibility.
+  Document services own validation, lifecycle, history and commit points.
 - Mixer invariants and its persistence projection are independent of Studio
   tracks, clips, and musical maps; Studio adds its own ownership and timeline
   validation to the shared Mixer model.
-- `@heron/project-db` is the only project persistence implementation.
-- `@heron/ui` owns shared visual behavior and accessibility, never product state.
 
-Studio and Live use separate document sessions and PGlite workers over a shared
-Mixer independent of Studio tracks/clips/media. Live currently owns revisioned
-Project, Set/Patch scalar and complete-state editing, recovery, Perform activation
-and selective Capture. Editing selection is independent from audio activation;
-Edit is silent. Native instance generations, graph receipts and a bounded cut
-transition govern activation. [Live documents](live-documents.md) owns the full
-current contract and distinguishes implemented scope from accepted future design.
-[The roadmap](roadmap.md#current--live-project-delivery) owns outstanding delivery
-and native/hardware/soak evidence.
+Studio and Live use separate document sessions. A Live channel does not create
+a Studio track. Keep editing selection independent from audio activation.
+Activation must account for graph receipts and runtime instance generations.
+File actions and shortcuts share the same admission checks as visible controls.
+Configuration drafts keep system preferences separate from project settings.
 
-Both document views compose the presenters in `components/workspace`:
-`DocumentWorkspaceShell`, `WorkspaceTopbar`, `WorkspaceControlGroup`,
-`WorkspaceControlButton`, `WorkspaceMasterControl`, `WorkspaceStatusbar`, and
-`WorkspaceSidePanel`. The side-panel container owns resizing, cancellation,
-keyboard gestures, and width limits; each view supplies its width preference
-and responsive bounds. Studio's leaf adapters provide telemetry and display
-settings to the shared Master/quick-gain presenters, keeping meter updates local.
-File commands use the application menu and shortcuts in both workspaces.
-
-Live puts `MixerSurface` in the resizable right column
-and reserves its center for a future custom performance layout. The Studio
-Mixer adapter and Live Mixer controller share the original strips and controls;
-Live supplies document commands, exact hardware choices, and runtime meters
-only during Perform. Creating a Live channel never calls Studio track creation. Device/MIDI
-configuration uses a draft dialog and does not mutate global audio preferences.
-Audio settings presenters own their layout and styles; document controllers
-retain their distinct device-selection policies. Mixer deletion and instrument
-replacement use shared confirmation decisions; eligibility checks and mutations
-remain with the owning document controller.
+[Live documents](live-documents.md) describes the editing and performance
+contract. [The roadmap](roadmap.md#current--live-project-delivery) tracks
+outstanding workflows, hardware validation and long-duration checks.
 
 Detailed code and review rules live in
 [Engineering standards](engineering-standards.md).
 
 ## Stateful workflow contract
 
-A stateful operation that crosses renderer/main or main/native boundaries must
+A stateful operation crossing a service or worker boundary must
 define its states, explicit resource handles, generation/revision behavior,
 single commit point, prepare/abort cleanup, failure data state, and idempotency
-or operation-status reconciliation. The renderer receives a serializable typed
-result and a documented recoverable or quarantined state.
+or operation-status reconciliation. Return typed outcomes that identify any
+recoverable or quarantined state.
 
 Completion order is not authority. When automatic recovery competes with a
 newer user mutation, an explicit generation determines which result may commit.
@@ -141,47 +113,18 @@ Every workflow with these properties includes state-machine or state-table
 tests. A timeout must not manufacture a failure response when a dispatched
 mutation can still commit.
 
-Project commands read their result inside the SQL transaction. Their retained
-response transfers from the database worker to main, then is released after
-renderer acknowledgement; results are not indefinitely retained per edit.
-Unknown commit outcomes quarantine the graph until an authoritative workspace
-is re-established. See [command receipts](#project-command-receipts-and-admission).
-
 ## Native control and UI events
 
-Plugin Analysis owns a secure auxiliary renderer and two independent volatile effect
-chains. Original and measurement instances share the embedded host, with a bounded
-analysis worker and revision-guarded report publication. It does not claim an
-audio device. See [Plugin Analysis](plugin-analysis.md) for session lifetime and measurement
-limits.
+Use bounded in-process queues for host work. Keep parameter automation on its
+bounded direct path. The UI samples telemetry from a snapshot. Never send an
+audio clock tick, block or meter update through QuickJS as a document change.
+The platform UI thread handles plug-in control and editor work in bounded
+batches. See [editor surfaces](native-call-boundary.md#editor-windows-and-platform-surfaces).
 
-Plugin Analysis plots use the shared `@heron/ui` ECharts adapter, loaded when a
-plot mounts. Numeric and logarithmic curve axes retain the report's measured
-coordinates and gaps. The 2D spectrogram uses custom Cartesian cells with a
-continuous color scale; hover readouts report the FFT window's time, pooled
-frequency band and original peak dBFS. Zoom and pan change display domains only.
-The component owns chart resizing, theme-token resolution and disposal.
-
-Electron main sends MessagePack request envelopes to the addon to preserve one
-typed Rust protocol and one response-validation path. This serialization is a
-local N-API ABI, not an IPC transport. Binary payloads are inline; attachment
-descriptors and shared-memory references are rejected.
-
-The addon places control work on bounded in-process channels. N-API async tasks
-wait outside the JavaScript thread. Parameter automation uses a separate
-bounded direct queue, and telemetry is read directly from the engine snapshot.
-
-Plug-in control and editor calls remain thread-affine. Tokio queues them on a
-bounded mailbox and wakes Electron main through a non-blocking N-API
-threadsafe function. Electron drains at most one bounded batch per turn and
-owns the platform application loop; the embedded runtime never creates or
-pumps a winit event loop. Electron `BaseWindow` owns each native plug-in editor
-surface and a sandboxed `WebContentsView` toolbar; Rust attaches the platform
-native view below that toolbar and returns resize/state requests through a
-bounded queue drained by Electron main. Windows uses a borderless owned native
-popup so plug-in OpenGL rendering remains independent of Chromium composition;
-native owner notifications synchronize its position and visibility. See
-[editor surfaces](native-call-boundary.md#editor-windows-and-platform-surfaces).
+[Plugin Analysis](plugin-analysis.md) uses an auxiliary NSH window and a
+bounded measurement worker. Measurements operate on independent instances
+and leave the device graph alone. Inspecting a retained report changes the
+display domain without rerunning the measurement.
 
 ## Audio plug-in formats
 
@@ -206,7 +149,7 @@ that the probe did not validate. See
 [containment](#graph-publication-and-plug-in-containment).
 
 Before runtime loading, isolated capability probes target the selected native
-identity, and main caches results by the complete plug-in locator. Other classes
+identity, and the host keys results by the complete plug-in locator. Other classes
 in the same artifact do not participate in that selection's deep inspection.
 Catalog enumeration retains its full-artifact scope. See
 [selected capability probes](native-call-boundary.md#selected-capability-probes).
@@ -214,7 +157,7 @@ Catalog enumeration retains its full-artifact scope. See
 `heron-clap-host` is the only owner of CLAP unsafe FFI and depends directly on
 the pinned `clap-sys` version. It separates a main-thread, `!Send + !Sync`
 control instance from a `Send + !Sync` audio endpoint. Factory probing occurs
-in `heron-clap-probe`; live processing remains embedded in Electron main.
+in `heron-clap-probe`. Live processing remains in the desktop process.
 Timer callbacks and Unix POSIX-FD readiness are polled from the existing
 UI/control heartbeat and never from the audio callback. Restart and parameter
 or port rescans publish a temporary processor-less graph, explicitly stop the
@@ -224,19 +167,12 @@ reactivation leaves the committed project intact and the live graph bypassed.
 
 ### Built-in plug-in integration testing
 
-CI uses the pinned released Heron plug-ins for host integration. The
-cross-platform `test:builtin-vst3` task checks the plug-ins' native identities
-and capabilities, historical state restoration, Gain processing in a live
-graph, and EQ integration. CI must not run performance or wall-clock paced
-gates. Linux additionally runs instrumented `test:plugin-analysis` with Heron
-Gain to exercise state cloning, parameter replay, processing and report
-mapping. The Linux Electron end-to-end suite opens independent native Gain
-editors.
-
-CI no longer builds or runs Steinberg VST3 or free-audio CLAP example plug-ins.
-Their local diagnostic scripts remain available. The VST3 SDK remains a
-production host build dependency. Real plug-in tests establish the exercised
-Heron integration, not general plug-in or SDK conformance.
+Use the pinned Heron VST3 suite for integration tests. Check identities and
+capabilities, state restoration, processing in a live graph, EQ integration
+and the independent editor lifecycle. Exercise parameter replay and report
+mapping separately from measurement speed. Keep performance and wall-clock
+paced gates out of CI. Report the actual artifact and scenario under test.
+The VST3 SDK remains a production host build dependency.
 
 The Heron plug-in suite is the basis for future AU, AAX and CLAP integration
 coverage. Current host CI consumes VST3 bundles only; those additional formats
@@ -244,10 +180,9 @@ need their own released artifacts and host checks before they provide evidence.
 
 ## Failure model
 
-An unrecoverable native crash terminates the Electron main process; it cannot
-leave a live renderer talking to a dead audio helper. Ordinary request errors
-remain typed results and do not destroy the runtime. Heartbeats provide
-diagnostics only and never trigger graph/plugin/transport reconstruction.
+A fatal plug-in fault can terminate the desktop process. Ordinary request
+errors remain typed outcomes and leave the runtime available. A diagnostic
+heartbeat must never trigger graph, plug-in or transport reconstruction.
 
 Embedded control requests wait for terminal actor results. Slow-request
 thresholds drive logs and diagnostics but never cancel already-dispatched work
@@ -260,7 +195,7 @@ embedded audio runtime in a live process.
 Rust production paths return typed `Result` values for device, plug-in,
 filesystem, input, and protocol failure. Runtime input is not handled with
 `panic!`, `unwrap()`, or unexplained `expect()`. Panic must never unwind through
-N-API, a plug-in ABI, a platform callback, or the audio callback. A callback
+a plug-in ABI, a platform callback or the audio callback. A callback
 reports failure through bounded state, counters, or a non-blocking control
 signal; it does not recover in place.
 
@@ -270,41 +205,29 @@ signal; it does not recover in place.
 - Use lock-free snapshots or bounded non-blocking queues at callback edges.
 - Build graphs, load plug-ins, access files, and encode responses off callback
   threads.
-- Never hold a callback-visible lock across N-API, Electron, device, plug-in,
+- Never hold a callback-visible lock across UI, device, plug-in,
   or filesystem calls.
 - Overflow and stale-generation outcomes must be explicit and observable.
 
 ## Project command receipts and admission
 
-SQL mutation and resulting snapshot decoding share one database transaction;
-snapshot failure rolls back the write. A retained prepared token therefore means
-no commit and permits abort. The worker retains committed results for token replay.
-Main retains its terminal response before acknowledging the worker; a failed
-acknowledgement is retried by the next command and cannot make a known commit
-unknown. A replaced project handle discards old tokens. Renderer adopts/rejects
-a known result before acknowledging main; later graph interactions retry failed
-acknowledgements. Main-originated sidechain edits acknowledge their own results.
+Resolve the target document and its generation explicitly. Associate each
+mutation with its operation ID, expected revision and input. Reconcile an
+existing receipt before applying a fresh revision check. Reject reuse for a
+different target or input. Never infer a failed commit from a dropped waiter.
 
-Unknown results remain retained and the graph quarantined until an authoritative
-workspace is re-established; reopening creates a fresh workspace. Given mutation
-identity and a complete target generation, replay lookup precedes fresh-work
-body/revision/lifecycle checks. Operation-ID reuse requires the same idempotency
-key and target. A target-scoped key can replay the original under a different
-operation ID; one operation ID cannot cross resource generations.
+The document worker owns transaction boundaries. Read and validate the
+resulting state before commit. Roll back a failed mutation and release any
+prepared resources. If it is unclear whether a command committed, reconcile
+against authoritative state before retrying. Quarantine an uncertain graph
+until it is safe to republish. See [storage](project-database.md) for the
+working-copy, snapshot and recovery contract.
 
-Saving retains the workspace and allows project-backed work. Closing owns teardown
-synchronously and closes main-side admission; renderer admission is only a UX gate.
-Close drains already admitted work before state synchronization and teardown.
-Low-latency configure reserves its graph queue in admission order before revision
-and asynchronous preflight checks, retaining ownership through publication,
-resource advancement and terminal response retention. Rejected fresh work during
-close creates no operation record.
-
-Acknowledgement ends replay eligibility. Terminal/quarantined records remain for
-acknowledgement or reconciliation within bounded retention. Timers, arbitrary
-eviction and larger limits cannot replace ownership transfer. Typed domain errors,
-not message wording, select retry/outcome semantics. Other domains define their
-own receipt lifetime, such as [updates](application-updates.md#receipts-and-recovery).
+Save retains the document session. Closing stops admission, settles admitted
+work and synchronizes state before teardown. Keep the admission decision at
+the service boundary even when controls are disabled. Track resource ownership
+until cleanup completes. Retire receipts according to their documented
+lifetime, independently of UI timeouts.
 
 ## Graph publication and plug-in containment
 
@@ -316,7 +239,7 @@ both errors without replacing the activation outcome. Unknown activation is
 reconciled, never speculatively aborted or reported as still prepared after its
 instances have been consumed.
 
-Electron main reserves the audio session for the entire graph transaction before
+Reserve the audio session for the entire graph transaction before
 preparation can change its rate. A running device session at another rate is
 paused and restarted at the project rate using the existing device preferences;
 device formats and persisted preferences do not change. Matching rates do not
@@ -368,18 +291,16 @@ choice wins. Candidate refresh preserves focus and draft selection. See
 
 ## Native wire model ownership
 
-`dsp-runtime::protocol` owns native wire shapes and serialization. Resolved engine
-state owns indices, tokens, processor handles and generations; real-time state
-owns fixed arrays, atomics and rings. Do not duplicate serialized fields in a
+`dsp-runtime::protocol` owns audio requests and responses. Resolved engine
+state owns indices, tokens, processor handles and generations. Real-time state
+owns fixed arrays, atomics and rings. Do not duplicate protocol fields in a
 parallel engine DTO or add serde to `audio-engine`. Resolved state must represent
-an actual runtime distinction. `Native*` is reserved for napi DTOs in `dsp-node`.
-This native boundary does not replace Drizzle's ownership of database schemas.
+an actual runtime distinction. The historical rationale is in
+[ADR-0011](adr/0011-protocol-owns-the-wire-shape.md).
 
-Generate and commit TypeScript declarations with `mise run codegen:wire-types`;
-`mise run codegen:wire-types:check` checks drift. Do not hand-edit generated files.
-Handwritten binary/telemetry adapters own behavior or tuple interpretation rather
-than a second wire schema. [ADR-0011](adr/0011-protocol-owns-the-wire-shape.md)
-retains the rationale for generation and distinct resolved state.
+NSH component declarations come from the registered Rust components. Run
+`mise run check:native-ui` to regenerate the local declarations and check TSX.
+Do not hand-edit generated declarations.
 
 ## Offline sample-rate conversion
 
@@ -429,7 +350,7 @@ audio engine continues to use `rubato` and is out of scope for this path.
 
 ## Media audition
 
-One control-plane audition can coexist with playback. Main resolves the project
+One control-plane audition can coexist with playback. The host resolves the project
 BWF and routes it to the graph's first stereo Output. Audition shares the clip
 size policy for resident audio and background prefetch. Prepare audio off the
 callback, swap it through the command ring, mix into
